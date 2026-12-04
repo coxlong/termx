@@ -1,0 +1,146 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_mode:
+        description: Android build mode
+        type: choice
+        default: release
+        options:
+          - release
+          - debug
+      publish_release:
+        description: Publish or update branch pre-release with APK
+        type: boolean
+        default: true
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    name: Android APK (${{ inputs.build_mode || 'release' }})
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/**/*.gradle*', 'pubspec.lock') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze code
+        run: flutter analyze
+
+      - name: Run tests
+        run: flutter test
+
+      - name: Build Android APK
+        id: build
+        env:
+          BUILD_MODE: ${{ inputs.build_mode || 'release' }}
+        run: |
+          set -euo pipefail
+          flutter build apk --"$BUILD_MODE"
+
+          SAFE_BRANCH="${GITHUB_REF_NAME//\//-}"
+          APK_NAME="TermX-${SAFE_BRANCH}-${BUILD_MODE}.apk"
+          mkdir -p dist
+          cp "build/app/outputs/flutter-apk/app-${BUILD_MODE}.apk" "dist/${APK_NAME}"
+          (cd dist && sha256sum "${APK_NAME}" > "${APK_NAME}.sha256")
+          APK_SHA256="$(awk '{print $1}' "dist/${APK_NAME}.sha256")"
+          APK_BYTES="$(stat -c '%s' "dist/${APK_NAME}")"
+
+          {
+            echo "safe_branch=${SAFE_BRANCH}"
+            echo "apk_name=${APK_NAME}"
+            echo "apk_path=dist/${APK_NAME}"
+            echo "sha_path=dist/${APK_NAME}.sha256"
+            echo "apk_sha256=${APK_SHA256}"
+            echo "apk_bytes=${APK_BYTES}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TermX-${{ steps.build.outputs.safe_branch }}-${{ inputs.build_mode || 'release' }}-apk
+          path: dist/
+          retention-days: 30
+
+      - name: Publish pre-release
+        if: ${{ inputs.publish_release }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUILD_MODE: ${{ inputs.build_mode || 'release' }}
+          SAFE_BRANCH: ${{ steps.build.outputs.safe_branch }}
+          APK_NAME: ${{ steps.build.outputs.apk_name }}
+          APK_PATH: ${{ steps.build.outputs.apk_path }}
+          SHA_PATH: ${{ steps.build.outputs.sha_path }}
+          APK_SHA256: ${{ steps.build.outputs.apk_sha256 }}
+          APK_BYTES: ${{ steps.build.outputs.apk_bytes }}
+        run: |
+          set -euo pipefail
+          TAG="${SAFE_BRANCH}-latest"
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+          NOTES=$(cat <<EOF
+          Manual build from branch \`${GITHUB_REF_NAME}\` (\`${SHORT_SHA}\`, \`${BUILD_MODE}\`).
+
+          - File: \`${APK_NAME}\`
+          - Size: \`${APK_BYTES}\` bytes
+          - SHA-256: \`${APK_SHA256}\`
+          EOF
+          )
+
+          git tag -f "$TAG" "$GITHUB_SHA"
+          git push -f origin "refs/tags/$TAG"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" \
+              --title "TermX (${GITHUB_REF_NAME} latest)" \
+              --notes "$NOTES" \
+              --prerelease
+            gh release upload "$TAG" "$APK_PATH" "$SHA_PATH" --clobber
+          else
+            gh release create "$TAG" "$APK_PATH" "$SHA_PATH" \
+              --title "TermX (${GITHUB_REF_NAME} latest)" \
+              --notes "$NOTES" \
+              --prerelease
+          fi
+
+          RELEASE_URL="$(gh release view "$TAG" --json url --jq .url)"
+          {
+            echo "## TermX Android APK"
+            echo "- Branch: \`${GITHUB_REF_NAME}\` (\`${SHORT_SHA}\`)"
+            echo "- Mode: \`${BUILD_MODE}\`"
+            echo "- Artifact: \`${APK_NAME}\` (${APK_BYTES} bytes)"
+            echo "- SHA-256: \`${APK_SHA256}\`"
+            echo "- Release: ${RELEASE_URL}"
+          } >> "$GITHUB_STEP_SUMMARY"
