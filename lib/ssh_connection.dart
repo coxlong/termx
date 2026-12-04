@@ -1,0 +1,309 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:dartssh2/dartssh2.dart';
+
+import 'host_store.dart';
+
+enum SshConnectStage {
+  connectingSocket('正在建立网络连接…'),
+  verifyingHost('正在验证服务器指纹…'),
+  authenticating('正在进行身份认证…'),
+  openingSession('正在启动终端会话…');
+
+  const SshConnectStage(this.label);
+  final String label;
+}
+
+class TmuxSessionInfo {
+  const TmuxSessionInfo({
+    required this.name,
+    this.windows = 1,
+    this.attached = false,
+  });
+
+  final String name;
+  final int windows;
+  final bool attached;
+}
+
+String _shellQuoteTmuxArg(String name) {
+  // tmux interprets a trailing semicolon as a separator even in a quoted shell argument.
+  final argument = name.endsWith(';')
+      ? '${name.substring(0, name.length - 1)}\\;'
+      : name;
+  return argument.replaceAll("'", "'\"'\"'");
+}
+
+String buildTmuxCommand(String name, {bool enableMouse = true}) {
+  final quoted = _shellQuoteTmuxArg(name);
+  if (!enableMouse) {
+    return "exec tmux new-session -A -s '$quoted'";
+  }
+  return "exec tmux new-session -A -s '$quoted' ';' set-option -q mouse on";
+}
+
+/// Reference-counted SSH client wrapper so multiple tabs on the same host
+/// can multiplex sessions over one authenticated SSH transport.
+class SshClientLease {
+  SshClientLease(this.client);
+
+  final SSHClient client;
+  int _refCount = 1;
+  bool _disposed = false;
+  bool _dead = false;
+
+  bool get isAlive => !_disposed && !_dead && _refCount > 0 && !client.isClosed;
+
+  bool retain() {
+    if (!isAlive) return false;
+    _refCount++;
+    return true;
+  }
+
+  void markDead() {
+    if (_dead) return;
+    _dead = true;
+    if (!client.isClosed) {
+      unawaited(client.close().catchError((Object _) {}));
+    }
+  }
+
+  Future<void> release() async {
+    if (_disposed) return;
+    _refCount--;
+    if (_refCount <= 0) {
+      _disposed = true;
+      if (!client.isClosed) {
+        await client.close();
+      }
+    }
+  }
+
+  Future<bool> checkAlive() async {
+    if (!isAlive) return false;
+    try {
+      await client.ping().timeout(const Duration(milliseconds: 2500));
+      if (client.isClosed) {
+        markDead();
+        return false;
+      }
+      return true;
+    } catch (_) {
+      markDead();
+      return false;
+    }
+  }
+}
+
+class SshConnection {
+  SshClientLease? _lease;
+  SSHSession? _session;
+  bool _closed = false;
+
+  int? get exitCode => _session?.exitCode;
+  SSHSessionExitSignal? get exitSignal => _session?.exitSignal;
+  SshClientLease? get lease => _lease?.isAlive == true ? _lease : null;
+  bool get isConnected =>
+      !_closed && _session != null && _lease?.isAlive == true;
+
+  Future<void> open({
+    required HostProfile host,
+    required Future<bool> Function(String type, String fingerprint) verifyHost,
+    required SSHPtyConfig pty,
+    String? tmuxSession,
+    bool enableTmuxMouse = true,
+    String? password,
+    List<SSHKeyPair>? keys,
+    void Function(SshConnectStage stage)? onStage,
+  }) async {
+    onStage?.call(SshConnectStage.connectingSocket);
+    final socket = await SSHSocket.connect(
+      host.host,
+      host.port,
+      timeout: const Duration(seconds: 12),
+    );
+    if (_closed) {
+      socket.destroy();
+      return;
+    }
+    onStage?.call(SshConnectStage.authenticating);
+    final client = SSHClient(
+      socket,
+      username: host.username,
+      onVerifyHostKey: (type, fingerprint) {
+        onStage?.call(SshConnectStage.verifyingHost);
+        return verifyHost(type, ascii.decode(fingerprint)).whenComplete(() {
+          if (!_closed) onStage?.call(SshConnectStage.authenticating);
+        });
+      },
+      onPasswordRequest: password == null ? null : () => password,
+      identities: keys,
+      keepAliveInterval: const Duration(seconds: 15),
+      handshakeTimeout: const Duration(minutes: 2),
+      authTimeout: const Duration(seconds: 20),
+      pipelineChannelRequests: true,
+    );
+    final lease = SshClientLease(client);
+    _lease = lease;
+    await client.authenticated;
+    if (_closed) return;
+    await _openChannel(
+      client,
+      pty: pty,
+      tmuxSession: tmuxSession,
+      enableTmuxMouse: enableTmuxMouse,
+      onStage: onStage,
+    );
+  }
+
+  Future<void> openOnLease({
+    required SshClientLease lease,
+    required SSHPtyConfig pty,
+    String? tmuxSession,
+    bool enableTmuxMouse = true,
+    void Function(SshConnectStage stage)? onStage,
+  }) async {
+    if (!lease.retain()) {
+      throw StateError('SSH transport is closed');
+    }
+    _lease = lease;
+    if (_closed) {
+      await lease.release();
+      _lease = null;
+      return;
+    }
+    await _openChannel(
+      lease.client,
+      pty: pty,
+      tmuxSession: tmuxSession,
+      enableTmuxMouse: enableTmuxMouse,
+      onStage: onStage,
+    );
+  }
+
+  Future<void> _openChannel(
+    SSHClient client, {
+    required SSHPtyConfig pty,
+    required String? tmuxSession,
+    required bool enableTmuxMouse,
+    void Function(SshConnectStage stage)? onStage,
+  }) async {
+    onStage?.call(SshConnectStage.openingSession);
+    final session =
+        await (tmuxSession == null
+                ? client.shell(pty: pty)
+                : client.execute(
+                    buildTmuxCommand(tmuxSession, enableMouse: enableTmuxMouse),
+                    pty: pty,
+                  ))
+            .timeout(const Duration(seconds: 15));
+    if (_closed) {
+      session.close();
+    } else {
+      _session = session;
+    }
+  }
+
+  Future<List<TmuxSessionInfo>> listTmuxSessions() async {
+    final client = _lease?.client;
+    if (client == null || client.isClosed || _session == null) return [];
+    final result = await client
+        .runWithResult(
+          "exec tmux list-sessions -F '#{session_name}\t#{session_windows}\t#{session_attached}'",
+        )
+        .timeout(const Duration(seconds: 5));
+    if (result.exitCode != 0) {
+      final error = utf8.decode(result.stderr, allowMalformed: true);
+      if (result.exitCode == 1 &&
+          (error.startsWith('no server running on ') ||
+              (error.startsWith('error connecting to ') &&
+                  error.trimRight().endsWith('(No such file or directory)')))) {
+        return [];
+      }
+      throw StateError('Unable to list tmux sessions');
+    }
+    final lines = const LineSplitter()
+        .convert(utf8.decode(result.stdout, allowMalformed: true))
+        .where((line) => line.isNotEmpty);
+    return [
+      for (final line in lines) _parseTmuxSessionLine(line),
+    ];
+  }
+
+  Future<void> killTmuxSession(String name) async {
+    final client = _lease?.client;
+    if (client == null || client.isClosed) return;
+    final quoted = _shellQuoteTmuxArg(name);
+    await client
+        .runWithResult("exec tmux kill-session -t '$quoted'")
+        .timeout(const Duration(seconds: 5));
+  }
+
+  Future<bool> checkAlive() async {
+    final lease = _lease;
+    if (lease == null || _closed) return false;
+    return lease.checkAlive();
+  }
+
+  Future<void> readOutput(void Function(String) write) async {
+    final session = _session;
+    if (session == null) return;
+    const decoder = Utf8Decoder(allowMalformed: true);
+    await Future.wait([
+      decoder.bind(session.stdout).forEach(write),
+      decoder.bind(session.stderr).forEach(write),
+    ], eagerError: true);
+    // Wait for CHANNEL_CLOSE so exit-status / exit-signal sent after EOF arrives.
+    await session.done.timeout(
+      const Duration(seconds: 2),
+      onTimeout: () {},
+    );
+  }
+
+  void send(String data) {
+    final session = _session;
+    if (!isConnected || session == null) return;
+    try {
+      session.write(utf8.encode(data));
+    } on SSHError {
+      // Channel or transport closed concurrently; read loop handles disconnect.
+    } on StateError {
+      // Stdin stream closed concurrently.
+    }
+  }
+
+  void resize(int columns, int rows, int width, int height) {
+    final session = _session;
+    if (!isConnected || session == null || columns <= 0 || rows <= 0) return;
+    try {
+      session.resizeTerminal(columns, rows, width, height);
+    } on SSHError {
+      // Channel terminated concurrently; ignore stale layout resize.
+    } on StateError {
+      // Channel closed concurrently.
+    }
+  }
+
+  Future<void> close() async {
+    _closed = true;
+    final session = _session;
+    final lease = _lease;
+    _session = null;
+    _lease = null;
+    session?.close();
+    await lease?.release();
+  }
+}
+
+TmuxSessionInfo _parseTmuxSessionLine(String line) {
+  final parts = line.split('\t');
+  final name = parts.first;
+  final windows = parts.length > 1 ? int.tryParse(parts[1]) ?? 1 : 1;
+  final attached = parts.length > 2 && parts[2] != '0';
+  return TmuxSessionInfo(
+    name: name,
+    windows: windows,
+    attached: attached,
+  );
+}

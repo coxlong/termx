@@ -1,0 +1,72 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'host_list.dart';
+import 'host_store.dart';
+import 'settings_store.dart';
+import 'theme/termx_theme.dart';
+
+void main() {
+  runApp(const MainApp());
+}
+
+class MainApp extends StatefulWidget {
+  const MainApp({
+    super.key,
+    this.store,
+    this.settingsController,
+  });
+
+  final HostStore? store;
+  final SettingsController? settingsController;
+
+  @override
+  State<MainApp> createState() => _MainAppState();
+}
+
+class _MainAppState extends State<MainApp> {
+  late final HostStore _store = widget.store ?? HostStore();
+  late final SettingsController _settings =
+      widget.settingsController ?? SettingsController();
+  late final bool _ownsSettings = widget.settingsController == null;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_ownsSettings) {
+      unawaited(_settings.load());
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_ownsSettings) {
+      _settings.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: _settings,
+      builder: (context, _) => MaterialApp(
+        title: 'TermX',
+        debugShowCheckedModeBanner: false,
+        theme: TermxTheme.light(),
+        darkTheme: TermxTheme.dark(),
+        themeMode: _settings.settings.themeMode,
+        builder: (context, child) {
+          final brightness = Theme.of(context).brightness;
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            value: TermxTheme.overlayStyleFor(brightness),
+            child: child ?? const SizedBox.shrink(),
+          );
+        },
+        home: HostList(store: _store, settingsController: _settings),
+      ),
+    );
+  }
+}
