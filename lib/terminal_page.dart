@@ -59,7 +59,8 @@ class _TerminalTab {
 
 class TerminalWorkspaceState extends State<TerminalWorkspace> {
   final _tabs = <_TerminalTab>[];
-  final _hostCredentials = <String, ConnectionCredentials>{};
+  final _hostCredentials =
+      <String, ({HostProfile host, ConnectionCredentials credentials})>{};
   _TerminalTab? _active;
   Future<void> _pendingPrompt = Future.value();
 
@@ -82,18 +83,26 @@ class TerminalWorkspaceState extends State<TerminalWorkspace> {
 
   bool _sameHost(HostProfile a, HostProfile b) => a.id == b.id;
 
+  bool _isCurrentHost(HostProfile host) {
+    final tabs = _tabs.where((tab) => _sameHost(tab.host, host));
+    if (tabs.any((tab) => !tab.host.hasSameConnectionAs(host))) return false;
+    if (host.isTemporary) return tabs.isNotEmpty;
+    return widget.hosts.any(
+      (saved) => _sameHost(saved, host) && saved.hasSameConnectionAs(host),
+    );
+  }
+
   void updateHost(HostProfile updated) {
     var changed = false;
     for (final tab in _tabs) {
       if (tab.host.id != updated.id) continue;
-      final credentialsInvalidated =
-          tab.host.address != updated.address ||
-          tab.host.authMethod != updated.authMethod;
+      if (!tab.host.hasSameConnectionAs(updated)) {
+        clearHostCredentials(updated.id);
+        tab.pane.currentState?.invalidateConnection();
+        tab.status = _TerminalState.disconnected;
+      }
       tab.host = updated;
       changed = true;
-      if (credentialsInvalidated) {
-        _hostCredentials.remove(updated.id);
-      }
     }
     if (changed && mounted) {
       setState(() {});
@@ -103,6 +112,13 @@ class TerminalWorkspaceState extends State<TerminalWorkspace> {
 
   void clearHostCredentials(String hostId) {
     _hostCredentials.remove(hostId);
+  }
+
+  ConnectionCredentials? _readSessionCredentials(HostProfile host) {
+    final saved = _hostCredentials[host.id];
+    return saved != null && saved.host.hasSameConnectionAs(host)
+        ? saved.credentials
+        : null;
   }
 
   void closeHostTabs(String hostId) {
@@ -138,12 +154,11 @@ class TerminalWorkspaceState extends State<TerminalWorkspace> {
   Future<void> openNewSessionForHost(HostProfile host) async {
     final sameHost = _tabs.where((tab) => _sameHost(tab.host, host));
     final localNames = sameHost.map((tab) => tab.tmuxSession).nonNulls.toSet();
-    final connection = sameHost
-        .map((tab) => tab.pane.currentState?._connectedConnection)
-        .nonNulls
-        .firstOrNull;
+    final connection = _findLiveConnection(host);
     final selection = await _prompt(() {
-      if (!mounted) return Future<TmuxSessionSelection?>.value();
+      if (!mounted || !_isCurrentHost(host)) {
+        return Future<TmuxSessionSelection?>.value();
+      }
       return showTmuxSessionSheet(
         context,
         useTmux: host.useTmuxByDefault,
@@ -154,19 +169,23 @@ class TerminalWorkspaceState extends State<TerminalWorkspace> {
       );
     });
     if (!mounted) return;
-    if (selection != null) {
+    if (selection != null && _isCurrentHost(host)) {
       _open(host, selection.name);
     } else if (_tabs.isEmpty) {
       widget.onShowHosts();
     }
   }
 
-  SshClientLease? _findLiveLease(HostProfile host) {
-    for (final tab in _tabs) {
-      if (_sameHost(tab.host, host)) {
-        final lease = tab.pane.currentState?._connectedConnection?.lease;
-        if (lease != null && lease.isAlive) return lease;
+  SshConnection? _findLiveConnection(
+    HostProfile host, {
+    _TerminalTab? preferred,
+  }) {
+    for (final tab in [?preferred, ..._tabs]) {
+      if (!_sameHost(tab.host, host) || !tab.host.hasSameConnectionAs(host)) {
+        continue;
       }
+      final connection = tab.pane.currentState?._connectedConnection;
+      if (connection?.lease?.target == host.sshTarget) return connection;
     }
     return null;
   }
@@ -245,14 +264,11 @@ class TerminalWorkspaceState extends State<TerminalWorkspace> {
         current.host;
     final sameHost = _tabs.where((tab) => _sameHost(tab.host, current.host));
     final localNames = sameHost.map((tab) => tab.tmuxSession).nonNulls.toSet();
-    final connection =
-        current.pane.currentState?._connectedConnection ??
-        sameHost
-            .map((tab) => tab.pane.currentState?._connectedConnection)
-            .nonNulls
-            .firstOrNull;
+    final connection = _findLiveConnection(host, preferred: current);
     final selection = await _prompt(() {
-      if (!mounted) return Future<TmuxSessionSelection?>.value();
+      if (!mounted || !_isCurrentHost(host)) {
+        return Future<TmuxSessionSelection?>.value();
+      }
       return showTmuxSessionSheet(
         context,
         useTmux: host.useTmuxByDefault,
@@ -262,7 +278,9 @@ class TerminalWorkspaceState extends State<TerminalWorkspace> {
         onKillSession: connection?.killTmuxSession,
       );
     });
-    if (mounted && selection != null) _open(host, selection.name);
+    if (mounted && selection != null && _isCurrentHost(host)) {
+      _open(host, selection.name);
+    }
   }
 
   void _handleMenuAction(_TerminalTab active, _TerminalMenuAction action) {
@@ -423,11 +441,14 @@ class TerminalWorkspaceState extends State<TerminalWorkspace> {
                               tmuxSession: tab.tmuxSession,
                               isVisible: widget.isVisible && tab == active,
                               prompt: _prompt,
-                              findLiveLease: () => _findLiveLease(tab.host),
-                              readSessionCredentials: () =>
-                                  _hostCredentials[tab.host.id],
-                              saveSessionCredentials: (creds) =>
-                                  _hostCredentials[tab.host.id] = creds,
+                              findLiveLease: (host) =>
+                                  _findLiveConnection(host)?.lease,
+                              readSessionCredentials: _readSessionCredentials,
+                              saveSessionCredentials: (host, credentials) =>
+                                  _hostCredentials[host.id] = (
+                                    host: host,
+                                    credentials: credentials,
+                                  ),
                               clearSessionCredentials: () =>
                                   _hostCredentials.remove(tab.host.id),
                               onStatusChanged: (status) =>
@@ -537,9 +558,11 @@ class _TerminalPane extends StatefulWidget {
   final String? tmuxSession;
   final bool isVisible;
   final _Prompt prompt;
-  final SshClientLease? Function() findLiveLease;
-  final ConnectionCredentials? Function() readSessionCredentials;
-  final void Function(ConnectionCredentials credentials) saveSessionCredentials;
+  final SshClientLease? Function(HostProfile host) findLiveLease;
+  final ConnectionCredentials? Function(HostProfile host)
+  readSessionCredentials;
+  final void Function(HostProfile host, ConnectionCredentials credentials)
+  saveSessionCredentials;
   final VoidCallback clearSessionCredentials;
   final void Function(_TerminalState state) onStatusChanged;
   final VoidCallback onCloseTab;
@@ -587,7 +610,7 @@ class _TerminalPaneState extends State<_TerminalPane>
     _terminalController.addListener(_onSelectionChanged);
     _scrollController.addListener(_onScrollChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_connect());
+      if (mounted && _connectGeneration == 0) unawaited(_connect());
     });
   }
 
@@ -669,14 +692,23 @@ class _TerminalPaneState extends State<_TerminalPane>
     }
   }
 
+  void _storeRemoteClipboard(String _, String text) {
+    if (mounted &&
+        widget.settingsController.settings.allowRemoteClipboard &&
+        widget.isVisible &&
+        _focusNode.hasPrimaryFocus &&
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+        (ModalRoute.isCurrentOf(context) ?? true) &&
+        text.isNotEmpty &&
+        text.length <= 1024 * 1024) {
+      unawaited(Clipboard.setData(ClipboardData(text: text)));
+    }
+  }
+
   Terminal _createTerminal() => Terminal(
     maxLines: 5000,
     inputHandler: VirtualKeyboardInputHandler(_virtualKeyboard),
-    onClipboardStore: (_, text) {
-      if (text.isNotEmpty && text.length <= 1024 * 1024) {
-        unawaited(Clipboard.setData(ClipboardData(text: text)));
-      }
-    },
+    onClipboardStore: _storeRemoteClipboard,
   )
     ..onOutput = (data) {
       final transformed = _virtualKeyboard.transformOutput(data);
@@ -718,6 +750,16 @@ class _TerminalPaneState extends State<_TerminalPane>
     _autoReconnectEligible = false;
     _connectGeneration++;
     _finish('连接已断开。');
+  }
+
+  void invalidateConnection() {
+    _autoReconnectEligible = false;
+    _connectGeneration++;
+    _closeConnection();
+    setState(() {
+      _state = _TerminalState.disconnected;
+      _message = '连接配置已变更，请重新连接。';
+    });
   }
 
   Future<void> _copySelection() async {
@@ -822,9 +864,9 @@ class _TerminalPaneState extends State<_TerminalPane>
 
     // 1. Multiplex instantly over an existing authenticated SSH client on the same host.
     if (!forcePrompt && reuseLiveLease) {
-      final liveLease = widget.findLiveLease();
+      final liveLease = widget.findLiveLease(host);
       if (liveLease != null && liveLease.isAlive) {
-        final ok = await _openWithLease(liveLease, generation);
+        final ok = await _openWithLease(liveLease, host.sshTarget, generation);
         if (ok || !mounted || generation != _connectGeneration) return;
       }
     }
@@ -857,7 +899,7 @@ class _TerminalPaneState extends State<_TerminalPane>
             savedKey: savedKey,
             savedPassword: savedPassword,
           ) ??
-          widget.readSessionCredentials();
+          widget.readSessionCredentials(host);
       usedAutoCredentials = credentials != null;
     }
     if (!mounted || generation != _connectGeneration) return;
@@ -961,7 +1003,7 @@ class _TerminalPaneState extends State<_TerminalPane>
         return;
       }
 
-      widget.saveSessionCredentials(credentials);
+      widget.saveSessionCredentials(host, credentials);
       if (!host.isTemporary && credentials.pemToRemember != null) {
         unawaited(_rememberKey(host, credentials.pemToRemember!));
       }
@@ -1020,7 +1062,11 @@ class _TerminalPaneState extends State<_TerminalPane>
     }
   }
 
-  Future<bool> _openWithLease(SshClientLease lease, int generation) async {
+  Future<bool> _openWithLease(
+    SshClientLease lease,
+    SshTarget target,
+    int generation,
+  ) async {
     final connection = SshConnection();
     final columns = _terminal.viewWidth;
     final rows = _terminal.viewHeight;
@@ -1035,6 +1081,7 @@ class _TerminalPaneState extends State<_TerminalPane>
     try {
       await connection.openOnLease(
         lease: lease,
+        target: target,
         pty: SSHPtyConfig(type: 'xterm-256color', width: columns, height: rows),
         tmuxSession: widget.tmuxSession,
         enableTmuxMouse: true,

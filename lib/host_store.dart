@@ -12,6 +12,10 @@ final _tmuxInvalidNamePattern = RegExp(r'[.:\x00-\x1f\x7f]');
 final _usernameInvalidPattern = RegExp(r'[\s\x00-\x1f\x7f@]');
 
 typedef ParsedSshTarget = ({String username, String host, int? port});
+typedef SshTarget = ({String username, String host, int port});
+
+String quotePosixShellArgument(String value) =>
+    "'${value.replaceAll("'", "'\"'\"'")}'";
 
 String? normalizeHostAddress(String input) {
   final value = input.trim();
@@ -122,6 +126,14 @@ class HostProfile {
   bool get isTemporary => id.startsWith('quick-');
   String get endpoint => host.contains(':') ? '[$host]:$port' : '$host:$port';
   String get address => '$username@$endpoint';
+  SshTarget get sshTarget => (username: username, host: host, port: port);
+
+  bool hasSameConnectionAs(HostProfile other) =>
+      sshTarget == other.sshTarget && authMethod == other.authMethod;
+
+  String get sshCommand =>
+      'ssh -p $port '
+      '-l ${quotePosixShellArgument(username)} -- ${quotePosixShellArgument(host)}';
   String get effectiveTmuxSession {
     final trimmed = defaultTmuxSession.trim();
     return trimmed.isEmpty ? 'termx' : trimmed;
@@ -174,7 +186,7 @@ class HostProfile {
 }
 
 class HostStore {
-  final _preferences = SharedPreferencesAsync();
+  late final _preferences = SharedPreferencesAsync();
   final _secrets = const FlutterSecureStorage(
     iOptions: IOSOptions(
       accessibility: KeychainAccessibility.unlocked_this_device,
@@ -199,25 +211,43 @@ class HostStore {
 
   Future<String?> readPrivateKey(HostProfile host) async {
     await _pendingSecretWrite;
-    return _secrets.read(key: 'termx.private-key.${host.id}');
+    return _secrets.read(key: _credentialKey('private-key', host));
   }
 
   Future<void> rememberPrivateKey(HostProfile host, String pem) =>
-      _writeSecret('termx.private-key.${host.id}', pem);
+      _writeSecret(_credentialKey('private-key', host), pem);
 
   Future<void> forgetPrivateKey(HostProfile host) =>
-      _writeSecret('termx.private-key.${host.id}', null);
+      _forgetCredential('private-key', host);
 
   Future<String?> readPassword(HostProfile host) async {
     await _pendingSecretWrite;
-    return _secrets.read(key: 'termx.password.${host.id}');
+    return _secrets.read(key: _credentialKey('password', host));
   }
 
   Future<void> rememberPassword(HostProfile host, String password) =>
-      _writeSecret('termx.password.${host.id}', password);
+      _writeSecret(_credentialKey('password', host), password);
 
   Future<void> forgetPassword(HostProfile host) =>
-      _writeSecret('termx.password.${host.id}', null);
+      _forgetCredential('password', host);
+
+  String _credentialKey(String kind, HostProfile host) {
+    final scope = jsonEncode([
+      host.id,
+      host.host,
+      host.port,
+      host.username,
+      host.authMethod.name,
+    ]);
+    return 'termx.credentials.v2.$kind.${base64Url.encode(utf8.encode(scope))}';
+  }
+
+  Future<void> _forgetCredential(String kind, HostProfile host) async {
+    await Future.wait([
+      _writeSecret(_credentialKey(kind, host), null),
+      _writeSecret('termx.$kind.${host.id}', null),
+    ]);
+  }
 
   String _fingerprintKey(HostProfile host) =>
       'termx.host-key.${host.endpoint.toLowerCase()}';

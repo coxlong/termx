@@ -165,17 +165,9 @@ class _HostListState extends State<HostList> {
         await _saveTransformed((hosts) => [...hosts, host]);
         return;
       }
-      final endpointOrAuthChanged =
-          host.address != previous.address ||
-          host.authMethod != previous.authMethod;
-      if (previous.authMethod == AuthMethod.privateKey &&
-          (endpointOrAuthChanged || result.forgetSavedPrivateKey)) {
+      final connectionChanged = !host.hasSameConnectionAs(previous);
+      if (!connectionChanged && result.forgetSavedPrivateKey) {
         await widget.store.forgetPrivateKey(previous);
-      }
-      if (previous.authMethod == AuthMethod.password && endpointOrAuthChanged) {
-        try {
-          await widget.store.forgetPassword(previous);
-        } catch (_) {}
       }
       if (result.privateKeyToSave != null) {
         await widget.store.rememberPrivateKey(host, result.privateKeyToSave!);
@@ -189,6 +181,20 @@ class _HostListState extends State<HostList> {
       _workspace.currentState?.updateHost(host);
       if (result.forgetSavedPrivateKey || result.privateKeyToSave != null) {
         _workspace.currentState?.clearHostCredentials(host.id);
+      }
+      if (connectionChanged) {
+        try {
+          if (previous.authMethod == AuthMethod.password) {
+            await widget.store.forgetPassword(previous);
+          } else {
+            await widget.store.forgetPrivateKey(previous);
+          }
+        } catch (_) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('主机已更新，但无法清除旧连接的凭据。')));
+        }
       }
     });
   }
@@ -210,9 +216,7 @@ class _HostListState extends State<HostList> {
         _openNewSession(host);
         return;
       case _HostAction.copyAddress:
-        await Clipboard.setData(
-          ClipboardData(text: 'ssh ${host.username}@${host.host} -p ${host.port}'),
-        );
+        await Clipboard.setData(ClipboardData(text: host.sshCommand));
         if (mounted) {
           ScaffoldMessenger.of(
             context,
@@ -334,18 +338,24 @@ class _HostListState extends State<HostList> {
       index: _showingTerminals ? 1 : 0,
       sizing: StackFit.expand,
       children: [
-        ExcludeFocus(excluding: _showingTerminals, child: _buildHostList()),
+        ExcludeFocus(
+          excluding: _showingTerminals,
+          child: HeroMode(enabled: !_showingTerminals, child: _buildHostList()),
+        ),
         ExcludeFocus(
           excluding: !_showingTerminals,
-          child: TerminalWorkspace(
-            key: _workspace,
-            store: widget.store,
-            hosts: _hosts ?? const [],
-            settingsController: _settings,
-            isVisible: _showingTerminals,
-            onShowHosts: _showHosts,
-            onTabsChanged: _onTabsChanged,
-            onHostConnected: _onHostConnected,
+          child: HeroMode(
+            enabled: _showingTerminals,
+            child: TerminalWorkspace(
+              key: _workspace,
+              store: widget.store,
+              hosts: _hosts ?? const [],
+              settingsController: _settings,
+              isVisible: _showingTerminals,
+              onShowHosts: _showHosts,
+              onTabsChanged: _onTabsChanged,
+              onHostConnected: _onHostConnected,
+            ),
           ),
         ),
       ],

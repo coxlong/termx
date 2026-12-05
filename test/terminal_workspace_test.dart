@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:dartssh2/dartssh2.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:termx/connection_credentials.dart';
@@ -13,6 +16,7 @@ import 'package:termx/terminal/extra_keys_bar.dart';
 import 'package:termx/terminal/virtual_keyboard.dart';
 import 'package:termx/theme/terminal_palettes.dart';
 import 'package:termx/theme/termx_theme.dart';
+import 'package:termx/tmux_session_dialog.dart';
 import 'package:xterm3/xterm.dart';
 
 class _HostStore implements HostStore {
@@ -21,6 +25,7 @@ class _HostStore implements HostStore {
   List<HostProfile> hosts;
   final forgotKeys = <String>[];
   final forgotPasswords = <String>[];
+  bool failToForgetPassword = false;
 
   @override
   Future<List<HostProfile>> loadHosts() async => hosts;
@@ -39,8 +44,10 @@ class _HostStore implements HostStore {
       forgotKeys.add(host.id);
 
   @override
-  Future<void> forgetPassword(HostProfile host) async =>
-      forgotPasswords.add(host.id);
+  Future<void> forgetPassword(HostProfile host) async {
+    forgotPasswords.add(host.id);
+    if (failToForgetPassword) throw StateError('Secure storage unavailable');
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -48,6 +55,7 @@ class _HostStore implements HostStore {
 
 class _FakeSshClient implements SSHClient {
   Future<void> Function()? onPing;
+  SSHRunResult Function(String command)? onRun;
   bool _closed = false;
   int closeCount = 0;
 
@@ -66,6 +74,30 @@ class _FakeSshClient implements SSHClient {
       await onPing!();
     }
   }
+
+  @override
+  Future<SSHSession> shell({
+    SSHPtyConfig? pty = const SSHPtyConfig(),
+    SSHX11Config? x11,
+    Map<String, String>? environment,
+  }) async => _FakeSshSession();
+
+  @override
+  Future<SSHRunResult> runWithResult(
+    String command, {
+    bool runInPty = false,
+    bool stdout = true,
+    bool stderr = true,
+    Map<String, String>? environment,
+  }) async => onRun!(command);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeSshSession implements SSHSession {
+  @override
+  void close() {}
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -399,7 +431,7 @@ void main() {
 
   test('SshClientLease manages refcounts, markDead, and checkAlive', () async {
     final client = _FakeSshClient();
-    final lease = SshClientLease(client);
+    final lease = SshClientLease(client, target: _host('alpha').sshTarget);
 
     expect(lease.isAlive, isTrue);
     expect(lease.retain(), isTrue);
@@ -565,5 +597,221 @@ void main() {
     expect(store.forgotKeys, ['alpha']);
     expect(store.forgotPasswords, ['alpha']);
     expect(find.byTooltip('已打开的会话'), findsNothing);
+  });
+
+  test('saved credentials are scoped to the connection target', () async {
+    final host = _host('alpha');
+    FlutterSecureStorage.setMockInitialValues({
+      'termx.password.${host.id}': 'legacy-password',
+      'termx.private-key.${host.id}': 'legacy-key',
+    });
+    final store = HostStore();
+    expect(await store.readPassword(host), isNull);
+    final keyHost = host.copyWith(authMethod: AuthMethod.privateKey);
+    expect(await store.readPrivateKey(keyHost), isNull);
+
+    await store.rememberPassword(host, 'stored-password');
+    await store.rememberPrivateKey(keyHost, 'stored-key');
+    expect(
+      await store.readPassword(host.copyWith(name: 'Renamed')),
+      'stored-password',
+    );
+    expect(
+      await store.readPrivateKey(keyHost.copyWith(name: 'Renamed')),
+      'stored-key',
+    );
+    for (final differentTarget in [
+      host.copyWith(host: 'other.example'),
+      host.copyWith(port: 2222),
+      host.copyWith(username: 'other'),
+      keyHost,
+    ]) {
+      expect(await store.readPassword(differentTarget), isNull);
+    }
+    expect(await store.readPrivateKey(keyHost.copyWith(port: 2222)), isNull);
+    await store.forgetPassword(host);
+    expect(await store.readPassword(host), isNull);
+    expect(
+      await const FlutterSecureStorage().read(key: 'termx.password.${host.id}'),
+      isNull,
+    );
+  });
+
+  test('SSH command quotes each argument and puts options first', () {
+    final host = _host('alpha')
+        .copyWith(host: '2001:db8::1', port: 2222, username: "qa'user");
+    expect(host.sshCommand, "ssh -p 2222 -l 'qa'\"'\"'user' -- '2001:db8::1'");
+  });
+
+  testWidgets(
+    'editing the SSH target disconnects the open tab and reports cleanup failures',
+    (tester) async {
+      final store = _HostStore([_host('alpha')])..failToForgetPassword = true;
+      await tester.pumpWidget(MaterialApp(home: HostList(store: store)));
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('alpha'));
+      await _tap(tester, find.text('取消'));
+      await _tap(tester, find.byTooltip('返回主机列表'));
+      await _tap(tester, find.byTooltip('主机选项'));
+      await _tap(tester, find.text('编辑'));
+      await tester.enterText(
+        find.widgetWithText(TextFormField, '用户名'),
+        'other',
+      );
+      await _tap(tester, find.text('保存主机'));
+      expect(store.hosts.single.username, 'other');
+      expect(store.forgotPasswords, ['alpha']);
+      expect(find.text('主机已更新，但无法清除旧连接的凭据。'), findsOneWidget);
+
+      await _tap(tester, find.byTooltip('已打开的会话'));
+      expect(find.text('连接配置已变更，请重新连接。'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'remote clipboard writes require opt-in and the foreground terminal focus',
+    (tester) async {
+      final settings = SettingsController(persist: false);
+      addTearDown(settings.dispose);
+      final writes = <String>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          writes.add(call.arguments['text'] as String);
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HostList(
+            store: _HostStore([_host('alpha'), _host('bravo')]),
+            settingsController: settings,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('alpha'));
+      await _tap(tester, find.text('取消'));
+      final alpha = tester.widget<TerminalView>(find.byType(TerminalView));
+      alpha.focusNode!.requestFocus();
+      await tester.pump();
+      alpha.terminal.onClipboardStore!('c', 'default off');
+      expect(writes, isEmpty);
+
+      settings.setAllowRemoteClipboard(true);
+      await tester.pump();
+      expect(alpha.focusNode!.hasPrimaryFocus, isTrue);
+      alpha.terminal.onClipboardStore!('c', 'focused');
+      expect(writes, ['focused']);
+
+      await _tap(tester, find.byTooltip('返回主机列表'));
+      alpha.terminal.onClipboardStore!('c', 'host list');
+      await _tap(tester, find.text('bravo'));
+      await _tap(tester, find.text('取消'));
+      alpha.terminal.onClipboardStore!('c', 'hidden tab');
+      final bravo = tester
+          .widgetList<TerminalView>(find.byType(TerminalView))
+          .last;
+      bravo.focusNode!.requestFocus();
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      bravo.terminal.onClipboardStore!('c', 'background app');
+      expect(writes, ['focused']);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    },
+  );
+
+  test(
+    'SSH leases reject other targets and tmux termination checks the result',
+    () async {
+      final target = _host('alpha').sshTarget;
+      final client = _FakeSshClient();
+      final lease = SshClientLease(client, target: target);
+      final connection = SshConnection();
+      await expectLater(
+        connection.openOnLease(
+          lease: lease,
+          target: _host('bravo').sshTarget,
+          pty: const SSHPtyConfig(),
+        ),
+        throwsStateError,
+      );
+      await connection.openOnLease(
+        lease: lease,
+        target: target,
+        pty: const SSHPtyConfig(),
+      );
+      client.onRun = (command) {
+        expect(command, contains('#{session_id}'));
+        final stdout = utf8.encode('\$3\t2\t0\twork\n');
+        return SSHRunResult(
+          output: stdout,
+          stdout: stdout,
+          stderr: Uint8List(0),
+          exitCode: 0,
+          exitSignal: null,
+        );
+      };
+      final session = (await connection.listTmuxSessions()).single;
+      expect(session.name, 'work');
+      expect(session.id, r'$3');
+      client.onRun = (command) {
+        expect(command, r"exec tmux kill-session -t '$3'");
+        return SSHRunResult(
+          output: Uint8List(0),
+          stdout: Uint8List(0),
+          stderr: Uint8List(0),
+          exitCode: 1,
+          exitSignal: null,
+        );
+      };
+      await expectLater(
+        connection.killTmuxSession(session.id),
+        throwsStateError,
+      );
+      await connection.close();
+      await expectLater(
+        connection.killTmuxSession(session.id),
+        throwsStateError,
+      );
+      await lease.release();
+    },
+  );
+
+  testWidgets('tmux dialog keeps failed sessions and refreshes after success', (
+    tester,
+  ) async {
+    var loads = 0;
+    final killed = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TmuxSessionDialog(
+            useTmux: true,
+            localNames: const {},
+            loadSessions: () async => ++loads == 1
+                ? [const TmuxSessionInfo(id: r'$3', name: 'work')]
+                : [],
+            onKillSession: (id) async {
+              killed.add(id);
+              if (killed.length == 1) throw StateError('Remote command failed');
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _tap(tester, find.byTooltip('终止此 tmux 会话'));
+    expect(find.text('work'), findsOneWidget);
+    expect(find.text('无法终止 tmux 会话 work'), findsOneWidget);
+    expect(loads, 1);
+    await _tap(tester, find.byTooltip('终止此 tmux 会话'));
+    expect(find.text('work'), findsNothing);
+    expect(loads, 2);
+    expect(killed, [r'$3', r'$3']);
   });
 }

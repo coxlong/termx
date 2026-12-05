@@ -14,7 +14,7 @@ Future<TmuxSessionSelection?> showTmuxSessionSheet(
   required Set<String> localNames,
   String baseSessionName = defaultTmuxSession,
   Future<List<TmuxSessionInfo>> Function()? loadSessions,
-  Future<void> Function(String name)? onKillSession,
+  Future<void> Function(String id)? onKillSession,
 }) => showModalBottomSheet<TmuxSessionSelection>(
   context: context,
   isScrollControlled: true,
@@ -42,7 +42,7 @@ class TmuxSessionDialog extends StatefulWidget {
   final Set<String> localNames;
   final String baseSessionName;
   final Future<List<TmuxSessionInfo>> Function()? loadSessions;
-  final Future<void> Function(String name)? onKillSession;
+  final Future<void> Function(String id)? onKillSession;
 
   @override
   State<TmuxSessionDialog> createState() => _TmuxSessionDialogState();
@@ -53,7 +53,7 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
   final _name = TextEditingController();
   late bool _useTmux = widget.useTmux;
   Future<List<TmuxSessionInfo>>? _sessions;
-  final _removedNames = <String>{};
+  bool _killingSession = false;
 
   @override
   void initState() {
@@ -81,21 +81,22 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
 
   void _open(String? name) => Navigator.pop(context, (name: name));
 
-  Future<void> _killSession(String name) async {
+  Future<void> _killSession(TmuxSessionInfo session) async {
     final onKill = widget.onKillSession;
-    if (onKill == null) return;
+    if (onKill == null || _killingSession) return;
+    setState(() => _killingSession = true);
     try {
-      await onKill(name);
+      await onKill(session.id);
       if (mounted) {
-        setState(() {
-          _removedNames.add(name);
-        });
+        setState(() => _sessions = widget.loadSessions?.call());
       }
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('无法终止 tmux 会话 $name')));
+      ).showSnackBar(SnackBar(content: Text('无法终止 tmux 会话 ${session.name}')));
+    } finally {
+      if (mounted) setState(() => _killingSession = false);
     }
   }
 
@@ -109,12 +110,9 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
       builder: (context, snapshot) {
         final remoteByName = <String, TmuxSessionInfo>{
           for (final info in snapshot.data ?? const <TmuxSessionInfo>[])
-            if (!_removedNames.contains(info.name)) info.name: info,
+            info.name: info,
         };
-        final allNames = <String>{
-          ...widget.localNames.where((n) => !_removedNames.contains(n)),
-          ...remoteByName.keys,
-        };
+        final allNames = {...widget.localNames, ...remoteByName.keys};
         final suggested = _suggestName(allNames);
 
         void submit() {
@@ -255,9 +253,12 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
                       onTap: () => _open(name),
                       onKill:
                           widget.onKillSession != null &&
+                              !_killingSession &&
+                              snapshot.connectionState ==
+                                  ConnectionState.done &&
                               remoteByName.containsKey(name) &&
                               !widget.localNames.contains(name)
-                          ? () => _killSession(name)
+                          ? () => _killSession(remoteByName[name]!)
                           : null,
                     ),
                 ],

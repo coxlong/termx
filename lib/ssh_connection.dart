@@ -17,38 +17,43 @@ enum SshConnectStage {
 
 class TmuxSessionInfo {
   const TmuxSessionInfo({
+    required this.id,
     required this.name,
     this.windows = 1,
     this.attached = false,
   });
 
+  final String id;
   final String name;
   final int windows;
   final bool attached;
 }
+
+final _tmuxSessionId = RegExp(r'^\$[0-9]+$');
 
 String _shellQuoteTmuxArg(String name) {
   // tmux interprets a trailing semicolon as a separator even in a quoted shell argument.
   final argument = name.endsWith(';')
       ? '${name.substring(0, name.length - 1)}\\;'
       : name;
-  return argument.replaceAll("'", "'\"'\"'");
+  return quotePosixShellArgument(argument);
 }
 
 String buildTmuxCommand(String name, {bool enableMouse = true}) {
   final quoted = _shellQuoteTmuxArg(name);
   if (!enableMouse) {
-    return "exec tmux new-session -A -s '$quoted'";
+    return 'exec tmux new-session -A -s $quoted';
   }
-  return "exec tmux new-session -A -s '$quoted' ';' set-option -q mouse on";
+  return "exec tmux new-session -A -s $quoted ';' set-option -q mouse on";
 }
 
 /// Reference-counted SSH client wrapper so multiple tabs on the same host
 /// can multiplex sessions over one authenticated SSH transport.
 class SshClientLease {
-  SshClientLease(this.client);
+  SshClientLease(this.client, {required this.target});
 
   final SSHClient client;
+  final SshTarget target;
   int _refCount = 1;
   bool _disposed = false;
   bool _dead = false;
@@ -144,7 +149,7 @@ class SshConnection {
       authTimeout: const Duration(seconds: 20),
       pipelineChannelRequests: true,
     );
-    final lease = SshClientLease(client);
+    final lease = SshClientLease(client, target: host.sshTarget);
     _lease = lease;
     await client.authenticated;
     if (_closed) return;
@@ -159,11 +164,15 @@ class SshConnection {
 
   Future<void> openOnLease({
     required SshClientLease lease,
+    required SshTarget target,
     required SSHPtyConfig pty,
     String? tmuxSession,
     bool enableTmuxMouse = true,
     void Function(SshConnectStage stage)? onStage,
   }) async {
+    if (lease.target != target) {
+      throw StateError('SSH transport belongs to a different target');
+    }
     if (!lease.retain()) {
       throw StateError('SSH transport is closed');
     }
@@ -207,10 +216,12 @@ class SshConnection {
 
   Future<List<TmuxSessionInfo>> listTmuxSessions() async {
     final client = _lease?.client;
-    if (client == null || client.isClosed || _session == null) return [];
+    if (client == null || !isConnected) {
+      throw StateError('SSH connection is closed');
+    }
     final result = await client
         .runWithResult(
-          "exec tmux list-sessions -F '#{session_name}\t#{session_windows}\t#{session_attached}'",
+          "exec tmux list-sessions -F '#{session_id}\t#{session_windows}\t#{session_attached}\t#{session_name}'",
         )
         .timeout(const Duration(seconds: 5));
     if (result.exitCode != 0) {
@@ -223,21 +234,28 @@ class SshConnection {
       }
       throw StateError('Unable to list tmux sessions');
     }
-    final lines = const LineSplitter()
-        .convert(utf8.decode(result.stdout, allowMalformed: true))
-        .where((line) => line.isNotEmpty);
-    return [
-      for (final line in lines) _parseTmuxSessionLine(line),
-    ];
+    final lines = const LineSplitter().convert(
+      utf8.decode(result.stdout, allowMalformed: true),
+    );
+    return lines.map(_parseTmuxSessionLine).nonNulls.toList();
   }
 
-  Future<void> killTmuxSession(String name) async {
+  Future<void> killTmuxSession(String id) async {
     final client = _lease?.client;
-    if (client == null || client.isClosed) return;
-    final quoted = _shellQuoteTmuxArg(name);
-    await client
-        .runWithResult("exec tmux kill-session -t '$quoted'")
+    if (client == null || !isConnected) {
+      throw StateError('SSH connection is closed');
+    }
+    if (!_tmuxSessionId.hasMatch(id)) {
+      throw ArgumentError.value(id, 'id', 'Invalid tmux session ID');
+    }
+    final result = await client
+        .runWithResult(
+          'exec tmux kill-session -t ${quotePosixShellArgument(id)}',
+        )
         .timeout(const Duration(seconds: 5));
+    if (result.exitCode != 0 || result.exitSignal != null) {
+      throw StateError('Unable to terminate tmux session');
+    }
   }
 
   Future<bool> checkAlive() async {
@@ -296,14 +314,16 @@ class SshConnection {
   }
 }
 
-TmuxSessionInfo _parseTmuxSessionLine(String line) {
+TmuxSessionInfo? _parseTmuxSessionLine(String line) {
   final parts = line.split('\t');
-  final name = parts.first;
-  final windows = parts.length > 1 ? int.tryParse(parts[1]) ?? 1 : 1;
-  final attached = parts.length > 2 && parts[2] != '0';
+  if (parts.length < 4 || !_tmuxSessionId.hasMatch(parts[0])) return null;
+  final windows = int.tryParse(parts[1]);
+  final attached = int.tryParse(parts[2]);
+  if (windows == null || attached == null) return null;
   return TmuxSessionInfo(
-    name: name,
+    id: parts[0],
+    name: parts.skip(3).join('\t'),
     windows: windows,
-    attached: attached,
+    attached: attached != 0,
   );
 }
