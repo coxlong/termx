@@ -1,4 +1,4 @@
-package com.example.termx
+package io.github.coxlong.termx
 
 import io.flutter.embedding.android.FlutterActivity
 

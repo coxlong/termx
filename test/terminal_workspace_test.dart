@@ -821,7 +821,7 @@ void main() {
   ) async {
     PackageInfo.setMockInitialValues(
       appName: 'TermX',
-      packageName: 'com.example.termx',
+      packageName: 'io.github.coxlong.termx',
       version: '2.7.3',
       buildNumber: '42',
       buildSignature: '',

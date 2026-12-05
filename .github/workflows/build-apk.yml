@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - main
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 concurrency:
@@ -52,9 +55,24 @@ jobs:
 
       - name: Build debug APK
         run: |
+          set -euo pipefail
           flutter build apk --debug --no-pub
+          apk=build/app/outputs/flutter-apk/app-debug.apk
+          sdk_root="${ANDROID_HOME:?Android SDK is unavailable}"
+          build_tools="$sdk_root/build-tools/36.0.0"
+          if [[ ! -x "$build_tools/aapt" || ! -x "$build_tools/apksigner" ]]; then
+            sdkmanager 'build-tools;36.0.0'
+          fi
+          badging="$("$build_tools/aapt" dump badging "$apk")"
+          package_id="$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<< "$badging")"
+          if [[ "$package_id" != 'io.github.coxlong.termx' ]]; then
+            echo "::error::Unexpected APK package name: $package_id"
+            exit 1
+          fi
+          echo "Verified APK package name: $package_id"
+          "$build_tools/apksigner" verify --print-certs "$apk"
           mkdir -p dist
-          cp build/app/outputs/flutter-apk/app-debug.apk dist/TermX-debug.apk
+          cp "$apk" dist/TermX-debug.apk
           (cd dist && sha256sum TermX-debug.apk > TermX-debug.apk.sha256)
 
       - name: Upload APK artifact
