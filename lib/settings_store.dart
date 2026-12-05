@@ -13,6 +13,7 @@ class AppSettings {
     this.fontSize = 13.5,
     this.hapticFeedback = true,
     this.showExtraKeys = true,
+    this.allowRemoteClipboard = false,
   });
 
   static const double minFontSize = 9.0;
@@ -23,6 +24,7 @@ class AppSettings {
   final double fontSize;
   final bool hapticFeedback;
   final bool showExtraKeys;
+  final bool allowRemoteClipboard;
 
   AppSettings copyWith({
     ThemeMode? themeMode,
@@ -30,12 +32,14 @@ class AppSettings {
     double? fontSize,
     bool? hapticFeedback,
     bool? showExtraKeys,
+    bool? allowRemoteClipboard,
   }) => AppSettings(
     themeMode: themeMode ?? this.themeMode,
     terminalPalette: terminalPalette ?? this.terminalPalette,
     fontSize: (fontSize ?? this.fontSize).clamp(minFontSize, maxFontSize),
     hapticFeedback: hapticFeedback ?? this.hapticFeedback,
     showExtraKeys: showExtraKeys ?? this.showExtraKeys,
+    allowRemoteClipboard: allowRemoteClipboard ?? this.allowRemoteClipboard,
   );
 }
 
@@ -52,6 +56,7 @@ class SettingsController extends ChangeNotifier {
   static const _fontSizeKey = 'termx.settings.fontSize';
   static const _hapticKey = 'termx.settings.hapticFeedback';
   static const _extraKeysKey = 'termx.settings.showExtraKeys';
+  static const _remoteClipboardKey = 'termx.settings.allowRemoteClipboard';
 
   late final _preferences = SharedPreferencesAsync();
   final bool persist;
@@ -87,12 +92,16 @@ class SettingsController extends ChangeNotifier {
     final fontSize = await _preferences.getDouble(_fontSizeKey);
     final haptic = await _preferences.getBool(_hapticKey);
     final showExtraKeys = await _preferences.getBool(_extraKeysKey);
+    final allowRemoteClipboard = await _preferences.getBool(
+      _remoteClipboardKey,
+    );
     return _settings.copyWith(
       themeMode: _parseEnum(ThemeMode.values, themeModeName),
       terminalPalette: _parseEnum(TerminalPaletteId.values, paletteName),
       fontSize: fontSize,
       hapticFeedback: haptic,
       showExtraKeys: showExtraKeys,
+      allowRemoteClipboard: allowRemoteClipboard,
     );
   }
 
@@ -102,7 +111,8 @@ class SettingsController extends ChangeNotifier {
         next.terminalPalette == _settings.terminalPalette &&
         next.fontSize == _settings.fontSize &&
         next.hapticFeedback == _settings.hapticFeedback &&
-        next.showExtraKeys == _settings.showExtraKeys) {
+        next.showExtraKeys == _settings.showExtraKeys &&
+        next.allowRemoteClipboard == _settings.allowRemoteClipboard) {
       return;
     }
     _hasLocalMutation = true;
@@ -127,6 +137,9 @@ class SettingsController extends ChangeNotifier {
 
   void setShowExtraKeys(bool enabled) =>
       update((s) => s.copyWith(showExtraKeys: enabled));
+
+  void setAllowRemoteClipboard(bool allowed) =>
+      update((s) => s.copyWith(allowRemoteClipboard: allowed));
 
   /// Waits for any queued serialized persistence writes to finish.
   Future<void> flush() => _flushCompleter?.future ?? Future.value();
@@ -168,6 +181,7 @@ class SettingsController extends ChangeNotifier {
         _preferences.setDouble(_fontSizeKey, value.fontSize),
         _preferences.setBool(_hapticKey, value.hapticFeedback),
         _preferences.setBool(_extraKeysKey, value.showExtraKeys),
+        _preferences.setBool(_remoteClipboardKey, value.allowRemoteClipboard),
       ]);
     } catch (_) {
       // Non-fatal persistence failure.

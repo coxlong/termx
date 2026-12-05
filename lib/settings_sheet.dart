@@ -258,6 +258,26 @@ class _SettingsSheet extends StatelessWidget {
                                       value: settings.hapticFeedback,
                                       onChanged: controller.setHapticFeedback,
                                     ),
+                                    Divider(
+                                      height: 1,
+                                      indent: 16,
+                                      endIndent: 16,
+                                      color: palette.border.withValues(
+                                        alpha: 0.7,
+                                      ),
+                                    ),
+                                    SwitchListTile(
+                                      title: const Text('允许远端写入剪贴板'),
+                                      subtitle: const Text('仅当前有焦点的终端可写入'),
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                            horizontal: 16,
+                                            vertical: 2,
+                                          ),
+                                      value: settings.allowRemoteClipboard,
+                                      onChanged:
+                                          controller.setAllowRemoteClipboard,
+                                    ),
                                   ],
                                 ),
                               ),
