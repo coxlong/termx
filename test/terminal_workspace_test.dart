@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:termx/connection_credentials.dart';
 import 'package:termx/host_list.dart';
 import 'package:termx/host_store.dart';
@@ -813,5 +814,26 @@ void main() {
     expect(find.text('work'), findsNothing);
     expect(loads, 2);
     expect(killed, [r'$3', r'$3']);
+  });
+
+  testWidgets('settings show the installed version and build number', (
+    tester,
+  ) async {
+    PackageInfo.setMockInitialValues(
+      appName: 'TermX',
+      packageName: 'com.example.termx',
+      version: '2.7.3',
+      buildNumber: '42',
+      buildSignature: '',
+    );
+    await tester.pumpWidget(MaterialApp(home: HostList(store: _HostStore([]))));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.byTooltip('外观与设置'));
+
+    final version = find.text('2.7.3（构建 42）');
+    await tester.ensureVisible(version);
+    await tester.pumpAndSettle();
+    expect(find.text('应用版本').hitTestable(), findsOneWidget);
+    expect(version.hitTestable(), findsOneWidget);
   });
 }

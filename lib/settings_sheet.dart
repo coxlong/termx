@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:xterm3/xterm.dart';
 
 import 'settings_store.dart';
@@ -281,6 +282,8 @@ class _SettingsSheet extends StatelessWidget {
                                   ],
                                 ),
                               ),
+                              const SizedBox(height: 16),
+                              const _AppVersion(),
                             ],
                           ),
                         ),
@@ -295,6 +298,39 @@ class _SettingsSheet extends StatelessWidget {
       },
     );
   }
+}
+
+class _AppVersion extends StatefulWidget {
+  const _AppVersion();
+
+  @override
+  State<_AppVersion> createState() => _AppVersionState();
+}
+
+class _AppVersionState extends State<_AppVersion> {
+  final _packageInfo = PackageInfo.fromPlatform();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<PackageInfo>(
+    future: _packageInfo,
+    builder: (context, snapshot) {
+      final info = snapshot.data;
+      final String version;
+      if (info != null && info.version.isNotEmpty) {
+        version = info.buildNumber.isEmpty
+            ? info.version
+            : '${info.version}（构建 ${info.buildNumber}）';
+      } else {
+        version = snapshot.connectionState == ConnectionState.done
+            ? '无法读取'
+            : '读取中…';
+      }
+      return ListTile(
+        title: const Text('应用版本'),
+        subtitle: Text(version),
+      );
+    },
+  );
 }
 
 class _SectionLabel extends StatelessWidget {
