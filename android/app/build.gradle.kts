@@ -29,11 +29,19 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        create("release") {
+            storeType = "PKCS12"
+            storeFile = System.getenv("TERMX_SIGNING_KEYSTORE")?.let { file(it) }
+            storePassword = System.getenv("TERMX_SIGNING_PASSWORD")
+            keyAlias = "termx-release"
+            keyPassword = storePassword
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 }
