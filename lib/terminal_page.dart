@@ -578,6 +578,42 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
     );
   }
 
+  Future<void> _killRemoteTmuxSession(_TerminalTab active) async {
+    final l10n = context.l10n;
+    final tmux = active.tmuxSession;
+    final conn = _findLiveConnection(active.host, preferred: active);
+    if (tmux == null || conn == null) {
+      showTermxToast(context, l10n.killRemoteTmuxOffline);
+      return;
+    }
+    try {
+      await conn.killNamedTmuxSession(tmux);
+      if (mounted) _close(active);
+    } catch (_) {
+      if (mounted) showTermxToast(context, l10n.tmuxKillFailed);
+    }
+  }
+
+  Future<void> _renameTmuxSession(_TerminalTab active, String newName) async {
+    final l10n = context.l10n;
+    final oldName = active.tmuxSession;
+    if (oldName == null || newName == oldName) return;
+    final conn = _findLiveConnection(active.host, preferred: active);
+    if (conn == null) {
+      showTermxToast(context, l10n.sessionRenameOffline);
+      return;
+    }
+    try {
+      await conn.renameTmuxSession(oldName, newName);
+      if (!mounted) return;
+      setState(() => active.tmuxSession = newName);
+      _notifyTabsChanged();
+      showTermxToast(context, l10n.sessionRenamed(newName));
+    } catch (_) {
+      if (mounted) showTermxToast(context, l10n.sessionRenameFailed);
+    }
+  }
+
   Future<void> _openSessionActionsSheet() async {
     final active = _active;
     if (active == null) return;
@@ -593,41 +629,14 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
       ),
     );
     if (result == null || !mounted) return;
-    final l10n = context.l10n;
     switch (result.kind) {
       case SessionActionKind.closeTab:
         _close(active);
       case SessionActionKind.killRemote:
-        final tmux = active.tmuxSession;
-        final conn = _findLiveConnection(active.host, preferred: active);
-        if (tmux == null || conn == null) {
-          showTermxToast(context, l10n.killRemoteTmuxOffline);
-          return;
-        }
-        try {
-          await conn.killNamedTmuxSession(tmux);
-          if (mounted) _close(active);
-        } catch (_) {
-          if (mounted) showTermxToast(context, l10n.tmuxKillFailed);
-        }
+        await _killRemoteTmuxSession(active);
       case SessionActionKind.rename:
         final newName = result.newName;
-        final oldName = active.tmuxSession;
-        if (newName == null || oldName == null || newName == oldName) return;
-        final conn = _findLiveConnection(active.host, preferred: active);
-        if (conn == null) {
-          showTermxToast(context, l10n.sessionRenameOffline);
-          return;
-        }
-        try {
-          await conn.renameTmuxSession(oldName, newName);
-          if (!mounted) return;
-          setState(() => active.tmuxSession = newName);
-          _notifyTabsChanged();
-          showTermxToast(context, l10n.sessionRenamed(newName));
-        } catch (_) {
-          if (mounted) showTermxToast(context, l10n.sessionRenameFailed);
-        }
+        if (newName != null) await _renameTmuxSession(active, newName);
     }
   }
 
@@ -636,6 +645,7 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
     if (active == null) return;
     active.pane.currentState?.closeSoftKeyboard();
     final isConnected = active.status == TerminalPaneStatus.connected;
+    final hasTmux = active.tmuxSession != null;
     await showTermxSheet<void>(
       context,
       builder: (sheetCtx) => ListenableBuilder(
@@ -648,83 +658,161 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
           final palette = TermxPalette.of(sheetCtx);
           return TermxSheetFrame(
             title: l10n.workspaceOptions,
-            subtitle: '${active.host.name} · ${active.sessionLabel}',
-            child: TermxSettingsGroup(
+            subtitle: '${active.host.name} / ${active.sessionLabel}',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (isConnected)
-                  TermxSettingsRow(
-                    label: l10n.paste,
-                    leading: Icon(
-                      Icons.content_paste_rounded,
-                      size: TermxSizes.iconMd,
-                      color: palette.ink2,
+                Row(
+                  children: [
+                    Expanded(
+                      child: TermxQuickActionTile(
+                        icon: Icons.add_rounded,
+                        label: l10n.newSession,
+                        iconBg: palette.accentSoft,
+                        iconColor: palette.accent,
+                        onTap: () {
+                          Navigator.pop(sheetCtx);
+                          unawaited(openNewSessionForHost(active.host));
+                        },
+                      ),
                     ),
-                    onTap: () {
+                    const SizedBox(width: TermxSpacing.itemGap),
+                    Expanded(
+                      child: TermxQuickActionTile(
+                        icon: Icons.monitor_heart_outlined,
+                        label: l10n.serverMonitor,
+                        iconBg: palette.liveSoft,
+                        iconColor: palette.okInk,
+                        onTap: () {
+                          Navigator.pop(sheetCtx);
+                          _openMonitorSheet();
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: TermxSpacing.itemGap),
+                    Expanded(
+                      child: TermxQuickActionTile(
+                        icon: Icons.folder_outlined,
+                        label: l10n.fileManager,
+                        iconBg: palette.accentSoft,
+                        iconColor: palette.accent,
+                        onTap: () {
+                          Navigator.pop(sheetCtx);
+                          _setPane(_WorkspacePane.sftp);
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: TermxSpacing.stackGap),
+                TermxSettingsGroup(
+                  children: [
+                    if (hasTmux)
+                      TermxSettingsRow(
+                        label: l10n.renameSession,
+                        leading: Icon(
+                          Icons.drive_file_rename_outline_rounded,
+                          size: TermxSizes.iconMd,
+                          color: palette.ink2,
+                        ),
+                        onTap: () async {
+                          Navigator.pop(sheetCtx);
+                          if (!isConnected) {
+                            if (mounted) {
+                              showTermxToast(
+                                context,
+                                context.l10n.sessionRenameOffline,
+                              );
+                            }
+                            return;
+                          }
+                          final next = await showRenameSessionSheet(
+                            context,
+                            hostName: active.host.name,
+                            currentName: active.tmuxSession!,
+                          );
+                          if (next != null && mounted) {
+                            await _renameTmuxSession(active, next);
+                          }
+                        },
+                      ),
+                    TermxSettingsRow(
+                      label: l10n.reconnect,
+                      leading: Icon(
+                        Icons.refresh_rounded,
+                        size: TermxSizes.iconMd,
+                        color: palette.ink2,
+                      ),
+                      onTap: () {
+                        Navigator.pop(sheetCtx);
+                        active.pane.currentState?.reconnect();
+                      },
+                    ),
+                    TermxSettingsRow(
+                      label: l10n.dockBarToggle,
+                      leading: Icon(
+                        Icons.keyboard_command_key_rounded,
+                        size: TermxSizes.iconMd,
+                        color: palette.ink2,
+                      ),
+                      onTap: () => _dockMinimized.value = !_dockMinimized.value,
+                      trailing: TermxSpringSwitch(
+                        value: !_dockMinimized.value,
+                        onChanged: (show) => _dockMinimized.value = !show,
+                      ),
+                    ),
+                    TermxSettingsRow(
+                      label: l10n.settings,
+                      leading: Icon(
+                        Icons.tune_rounded,
+                        size: TermxSizes.iconMd,
+                        color: palette.ink2,
+                      ),
+                      onTap: () {
+                        Navigator.pop(sheetCtx);
+                        unawaited(
+                          showSettingsSheet(
+                            context,
+                            controller: widget.settingsController,
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: TermxSpacing.stackGap),
+                if (hasTmux && isConnected)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TermxSecondaryButton(
+                          label: l10n.closeTab,
+                          onPressed: () {
+                            Navigator.pop(sheetCtx);
+                            _close(active);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: TermxSpacing.itemGap),
+                      Expanded(
+                        child: TermxDangerSoftButton(
+                          label: l10n.killRemoteTmux,
+                          onPressed: () {
+                            Navigator.pop(sheetCtx);
+                            unawaited(_killRemoteTmuxSession(active));
+                          },
+                        ),
+                      ),
+                    ],
+                  )
+                else
+                  TermxSecondaryButton(
+                    label: l10n.closeTab,
+                    onPressed: () {
                       Navigator.pop(sheetCtx);
-                      unawaited(active.pane.currentState?.pasteClipboard());
+                      _close(active);
                     },
                   ),
-                TermxSettingsRow(
-                  label: l10n.newSession,
-                  leading: Icon(
-                    Icons.add_rounded,
-                    size: TermxSizes.iconMd,
-                    color: palette.accent,
-                  ),
-                  onTap: () {
-                    Navigator.pop(sheetCtx);
-                    unawaited(openNewSessionForHost(active.host));
-                  },
-                ),
-                TermxSettingsRow(
-                  label: l10n.serverMonitor,
-                  leading: Icon(
-                    Icons.monitor_heart_outlined,
-                    size: TermxSizes.iconMd,
-                    color: palette.okInk,
-                  ),
-                  onTap: () {
-                    Navigator.pop(sheetCtx);
-                    _openMonitorSheet();
-                  },
-                ),
-                TermxSettingsRow(
-                  label: l10n.fileManager,
-                  leading: Icon(
-                    Icons.folder_outlined,
-                    size: TermxSizes.iconMd,
-                    color: palette.accent,
-                  ),
-                  onTap: () {
-                    Navigator.pop(sheetCtx);
-                    _setPane(_WorkspacePane.sftp);
-                  },
-                ),
-                TermxSettingsRow(
-                  label: l10n.pureReadingMode,
-                  onTap: () => _dockMinimized.value = !_dockMinimized.value,
-                  trailing: TermxSpringSwitch(
-                    value: _dockMinimized.value,
-                    onChanged: (v) => _dockMinimized.value = v,
-                  ),
-                ),
-                TermxSettingsRow(
-                  label: l10n.settings,
-                  leading: Icon(
-                    Icons.tune_rounded,
-                    size: TermxSizes.iconMd,
-                    color: palette.ink2,
-                  ),
-                  onTap: () {
-                    Navigator.pop(sheetCtx);
-                    unawaited(
-                      showSettingsSheet(
-                        context,
-                        controller: widget.settingsController,
-                      ),
-                    );
-                  },
-                ),
               ],
             ),
           );
@@ -850,6 +938,7 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                             child: Transform.scale(
                               scale: termScale,
                               child: SafeArea(
+                                bottom: false,
                                 child: Column(
                                   children: [
                                     _buildSlimTopBar(chrome, active),

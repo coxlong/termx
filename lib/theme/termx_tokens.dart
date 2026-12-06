@@ -34,8 +34,8 @@ abstract final class TermxSpacing {
   static const double safeEdge = 28;
 
   /// Home host-row swipe reveal travel & tray width.
-  static const double rowSwipeWidth = 132;
-  static const double rowActionsWidth = 146;
+  static const double rowSwipeWidth = 176;
+  static const double rowActionsWidth = 192;
 
   static const EdgeInsets cardPadding = EdgeInsets.all(cardP);
   static const EdgeInsets compactCardPadding = EdgeInsets.all(s35);

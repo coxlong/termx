@@ -292,66 +292,126 @@ class _HostListState extends State<HostList> {
     final l10n = context.l10n;
     final action = await showTermxSheet<_HostAction>(
       context,
-      builder: (sheetCtx) => TermxSheetFrame(
-        title: host.name,
-        subtitle: host.address,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TermxSettingsGroup(
-              children: [
-                TermxSettingsRow(
-                  label: l10n.hostActionOpenNew,
-                  onTap: () => Navigator.pop(sheetCtx, _HostAction.newSession),
-                ),
-                TermxSettingsRow(
-                  label: l10n.hostActionMonitor,
-                  onTap: () => Navigator.pop(sheetCtx, _HostAction.openMonitor),
-                ),
-                TermxSettingsRow(
-                  label: l10n.hostActionSftp,
-                  onTap: () => Navigator.pop(sheetCtx, _HostAction.openSftp),
-                ),
-                TermxSettingsRow(
-                  label: host.pinned
-                      ? l10n.hostActionUnpin
-                      : l10n.hostActionPin,
-                  onTap: () => Navigator.pop(sheetCtx, _HostAction.togglePin),
-                ),
-                TermxSettingsRow(
-                  label: l10n.hostActionCopySsh,
-                  onTap: () => Navigator.pop(sheetCtx, _HostAction.copyAddress),
-                ),
-                TermxSettingsRow(
-                  label: l10n.edit,
-                  onTap: () => Navigator.pop(sheetCtx, _HostAction.edit),
-                ),
-                if (host.authMethod == AuthMethod.privateKey)
-                  TermxSettingsRow(
-                    label: l10n.hostActionForgetKey,
-                    onTap: () => Navigator.pop(sheetCtx, _HostAction.forgetKey),
-                  )
-                else
-                  TermxSettingsRow(
-                    label: l10n.hostActionForgetPassword,
-                    onTap: () =>
-                        Navigator.pop(sheetCtx, _HostAction.forgetPassword),
+      builder: (sheetCtx) {
+        final palette = TermxPalette.of(sheetCtx);
+        return TermxSheetFrame(
+          title: host.name,
+          subtitle: host.address,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: TermxQuickActionTile(
+                      icon: Icons.add_rounded,
+                      label: l10n.hostActionOpenNew,
+                      iconBg: palette.accentSoft,
+                      iconColor: palette.accent,
+                      onTap: () =>
+                          Navigator.pop(sheetCtx, _HostAction.newSession),
+                    ),
                   ),
-                TermxSettingsRow(
-                  label: l10n.hostActionForgetFingerprint,
-                  onTap: () =>
-                      Navigator.pop(sheetCtx, _HostAction.forgetFingerprint),
-                ),
-              ],
-            ),
-            const SizedBox(height: TermxSpacing.stackGap),
-            TermxDangerSoftButton(
-              label: l10n.delete,
-              onPressed: () => Navigator.pop(sheetCtx, _HostAction.delete),
-            ),
-          ],
-        ),
-      ),
+                  const SizedBox(width: TermxSpacing.itemGap),
+                  Expanded(
+                    child: TermxQuickActionTile(
+                      icon: Icons.monitor_heart_outlined,
+                      label: l10n.serverMonitor,
+                      iconBg: palette.liveSoft,
+                      iconColor: palette.okInk,
+                      onTap: () =>
+                          Navigator.pop(sheetCtx, _HostAction.openMonitor),
+                    ),
+                  ),
+                  const SizedBox(width: TermxSpacing.itemGap),
+                  Expanded(
+                    child: TermxQuickActionTile(
+                      icon: Icons.folder_outlined,
+                      label: l10n.fileManager,
+                      iconBg: palette.accentSoft,
+                      iconColor: palette.accent,
+                      onTap: () =>
+                          Navigator.pop(sheetCtx, _HostAction.openSftp),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: TermxSpacing.stackGap),
+              TermxSettingsGroup(
+                children: [
+                  TermxSettingsRow(
+                    label: l10n.edit,
+                    leading: Icon(
+                      Icons.edit_outlined,
+                      size: TermxSizes.iconMd,
+                      color: palette.ink2,
+                    ),
+                    onTap: () => Navigator.pop(sheetCtx, _HostAction.edit),
+                  ),
+                  TermxSettingsRow(
+                    label: host.pinned
+                        ? l10n.hostActionUnpin
+                        : l10n.hostActionPin,
+                    leading: Icon(
+                      Icons.push_pin_outlined,
+                      size: TermxSizes.iconMd,
+                      color: palette.ink2,
+                    ),
+                    onTap: () => Navigator.pop(sheetCtx, _HostAction.togglePin),
+                  ),
+                  TermxSettingsRow(
+                    label: l10n.hostActionCopySsh,
+                    leading: Icon(
+                      Icons.content_copy_rounded,
+                      size: TermxSizes.iconMd,
+                      color: palette.ink2,
+                    ),
+                    onTap: () =>
+                        Navigator.pop(sheetCtx, _HostAction.copyAddress),
+                  ),
+                  if (host.authMethod == AuthMethod.privateKey)
+                    TermxSettingsRow(
+                      label: l10n.hostActionForgetKey,
+                      leading: Icon(
+                        Icons.key_off_outlined,
+                        size: TermxSizes.iconMd,
+                        color: palette.ink2,
+                      ),
+                      onTap: () =>
+                          Navigator.pop(sheetCtx, _HostAction.forgetKey),
+                    )
+                  else
+                    TermxSettingsRow(
+                      label: l10n.hostActionForgetPassword,
+                      leading: Icon(
+                        Icons.lock_reset_rounded,
+                        size: TermxSizes.iconMd,
+                        color: palette.ink2,
+                      ),
+                      onTap: () =>
+                          Navigator.pop(sheetCtx, _HostAction.forgetPassword),
+                    ),
+                  TermxSettingsRow(
+                    label: l10n.hostActionForgetFingerprint,
+                    leading: Icon(
+                      Icons.fingerprint_rounded,
+                      size: TermxSizes.iconMd,
+                      color: palette.ink2,
+                    ),
+                    onTap: () =>
+                        Navigator.pop(sheetCtx, _HostAction.forgetFingerprint),
+                  ),
+                ],
+              ),
+              const SizedBox(height: TermxSpacing.stackGap),
+              TermxDangerSoftButton(
+                label: l10n.delete,
+                onPressed: () => Navigator.pop(sheetCtx, _HostAction.delete),
+              ),
+            ],
+          ),
+        );
+      },
     );
     if (action != null && mounted) await _selectAction(host, action);
   }
@@ -845,8 +905,22 @@ class _HostListState extends State<HostList> {
       },
       onOpenMonitor: () => _openHostMonitor(host),
       onOpenSftp: () => _openHostSftp(host),
-      onTapRow: () => _showHostActionsSheet(host),
-      onLongPressRow: () => _showHostActionsSheet(host),
+      onOpenMore: () => _showHostActionsSheet(host),
+      onTapRow: () {
+        if (isOpen) {
+          final preferred =
+              hostTabs.where((t) => t.isActive).firstOrNull ?? hostTabs.first;
+          _openTab(preferred.tabId);
+        } else {
+          _openHost(host);
+        }
+      },
+      onLongPressRow: () {
+        if (_settings.settings.hapticFeedback) {
+          HapticFeedback.mediumImpact();
+        }
+        _showHostActionsSheet(host);
+      },
       leftContent: leftContent,
       rightContent: rightContent,
     );

@@ -117,6 +117,7 @@ class TermxL10n {
   String confirmDeleteHostTitle(String name) => _t('删除「$name」？', 'Delete "$name"?');
   String get swipeMonitor => _t('资源', 'Monitor');
   String get swipeFiles => _t('文件', 'Files');
+  String get swipeMore => _t('更多', 'More');
 
   // Quick Connect & Host Editor
   String get quickConnectAddress => _t('地址', 'Address');
@@ -179,11 +180,13 @@ class TermxL10n {
   String get backToHosts => _t('返回主机', 'Hosts');
   String get switchWorkspace => _t('切换会话', 'Switch Session');
   String get terminalMenu => _t('更多', 'More');
-  String get workspaceOptions => _t('终端选项', 'Workspace');
+  String get workspaceOptions => _t('会话菜单', 'Session');
   String get newSession => _t('新建会话', 'New Session');
-  String get serverMonitor => _t('服务器状态', 'Server Monitor');
-  String get fileManager => _t('文件管理', 'Files (SFTP)');
-  String get pureReadingMode => _t('纯净阅读模式', 'Reading Mode');
+  String get serverMonitor => _t('资源监控', 'Monitor');
+  String get fileManager => _t('文件管理', 'Files');
+  String get dockBarToggle => _t('底部快捷键栏', 'Shortcut Bar');
+  String get collapseDock => _t('收起快捷键', 'Collapse Shortcuts');
+  String get expandDock => _t('展开快捷键', 'Expand Shortcuts');
   String get sessionActions => _t('会话操作', 'Session');
   String get renameSession => _t('重命名会话', 'Rename Session');
   String get saveSessionName => _t('保存名称', 'Save Name');

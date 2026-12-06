@@ -106,7 +106,7 @@ class ExtraKeysBar extends StatelessWidget {
       onVerticalDragEnd: onMinimizeDock == null
           ? null
           : (details) {
-              if ((details.primaryVelocity ?? 0) > 180) {
+              if ((details.primaryVelocity ?? 0) > 140) {
                 _haptic();
                 onMinimizeDock!();
               }
@@ -176,6 +176,19 @@ class ExtraKeysBar extends StatelessWidget {
                 onToggleKeyboard();
               },
             ),
+            if (onMinimizeDock != null)
+              _DockActionButton(
+                chrome: c,
+                palette: palette,
+                icon: Icons.chevron_right_rounded,
+                tooltip: l10n.collapseDock,
+                enabled: true,
+                compactWidth: true,
+                onTap: () {
+                  _haptic();
+                  onMinimizeDock!();
+                },
+              ),
           ],
         ),
       ),
@@ -499,6 +512,7 @@ class _DockActionButton extends StatelessWidget {
     required this.onTap,
     this.primary = false,
     this.compactSquare = false,
+    this.compactWidth = false,
   });
 
   final TermxTerminalChrome chrome;
@@ -509,6 +523,7 @@ class _DockActionButton extends StatelessWidget {
   final VoidCallback onTap;
   final bool primary;
   final bool compactSquare;
+  final bool compactWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -523,7 +538,7 @@ class _DockActionButton extends StatelessWidget {
       child: Tooltip(
         message: tooltip,
         child: Container(
-          width: TermxSizes.chip,
+          width: compactWidth ? TermxSizes.dockKeyMinW : TermxSizes.chip,
           height: compactSquare ? TermxSizes.dockKey : TermxSizes.chip,
           decoration: BoxDecoration(
             color: primary

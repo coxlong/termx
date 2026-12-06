@@ -1494,3 +1494,75 @@ class TermxDangerSolidButton extends StatelessWidget {
     height: height,
   );
 }
+
+/// Compact sculpted quick-action tile used in 3-column sheet action grids.
+class TermxQuickActionTile extends StatelessWidget {
+  const TermxQuickActionTile({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.iconBg,
+    this.iconColor,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+  final Color? iconBg;
+  final Color? iconColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TermxPalette.of(context);
+    final bg = iconBg ?? palette.accentSoft;
+    final fg = iconColor ?? palette.accent;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: palette.sheetGroup,
+        borderRadius: TermxRadius.brLg,
+        border: palette.cardBorder,
+        boxShadow: palette.cardShadow,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: TermxSpacing.s2,
+              vertical: TermxSpacing.s3,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: TermxSizes.ctrl,
+                  height: TermxSizes.ctrl,
+                  decoration: BoxDecoration(
+                    color: bg,
+                    shape: BoxShape.circle,
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(icon, size: TermxSizes.iconMd, color: fg),
+                ),
+                const SizedBox(height: TermxSpacing.s2),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TermxTypography.caption(
+                    palette.ink,
+                    weight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

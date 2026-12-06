@@ -835,11 +835,27 @@ class TerminalPaneState extends State<TerminalPane>
         );
         final connected = _state == TerminalPaneStatus.connected;
         final kbUp = MediaQuery.viewInsetsOf(context).bottom > 40;
+        final bottomInset = MediaQuery.paddingOf(context).bottom;
+        final browseBottom = bottomInset > 0
+            ? bottomInset + TermxSpacing.s1
+            : TermxSpacing.s25;
+        final disconnectedBottom = bottomInset > 0
+            ? bottomInset + TermxSpacing.s2
+            : TermxSpacing.s3;
         final showFloatingBrowseDock =
             connected && !kbUp && !widget.dockMinimized;
         final showRestoreCapsule = connected && !kbUp && widget.dockMinimized;
         final floatClearance =
-            TermxSizes.dockBrowse + TermxSpacing.s6 + TermxSpacing.s1;
+            TermxSizes.dockBrowse + browseBottom + TermxSpacing.s2;
+        final collapsedClearance =
+            TermxSizes.peekPillH + browseBottom + TermxSpacing.s2;
+        final overlayBottom = kbUp
+            ? TermxSpacing.s3
+            : (showFloatingBrowseDock
+                  ? floatClearance
+                  : (showRestoreCapsule
+                        ? collapsedClearance
+                        : bottomInset + TermxSpacing.s4));
 
         return Column(
           children: [
@@ -871,11 +887,13 @@ class TerminalPaneState extends State<TerminalPane>
                         TermxSpacing.s3,
                         TermxSpacing.s2,
                         TermxSpacing.s3,
-                        showFloatingBrowseDock
-                            ? floatClearance + TermxSpacing.s2
-                            : (showRestoreCapsule
-                                  ? TermxSizes.fileRow
-                                  : TermxSpacing.s3),
+                        kbUp
+                            ? TermxSpacing.s2
+                            : (showFloatingBrowseDock
+                                  ? floatClearance
+                                  : (showRestoreCapsule
+                                        ? collapsedClearance
+                                        : bottomInset + TermxSpacing.s3)),
                       ),
                       readOnly: !connected,
                       deleteDetection: true,
@@ -913,7 +931,7 @@ class TerminalPaneState extends State<TerminalPane>
                     Positioned(
                       left: TermxSpacing.s3,
                       right: TermxSpacing.s3,
-                      bottom: TermxSpacing.s6,
+                      bottom: disconnectedBottom,
                       child: DisconnectedPill(
                         message: _message ?? l10n.disconnected,
                         chrome: chrome,
@@ -925,9 +943,7 @@ class TerminalPaneState extends State<TerminalPane>
                   if (_hasSelection)
                     Positioned(
                       right: TermxSpacing.s3,
-                      bottom: showFloatingBrowseDock
-                          ? floatClearance
-                          : TermxSpacing.s4,
+                      bottom: overlayBottom,
                       child: Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: TermxSpacing.s15,
@@ -977,9 +993,7 @@ class TerminalPaneState extends State<TerminalPane>
                   if (_scrolledUp && !_hasSelection && connected)
                     Positioned(
                       right: TermxSpacing.s3,
-                      bottom: showFloatingBrowseDock
-                          ? floatClearance
-                          : TermxSizes.hostRow,
+                      bottom: overlayBottom,
                       child: Material(
                         color: Colors.transparent,
                         borderRadius: TermxRadius.brPill,
@@ -1044,65 +1058,93 @@ class TerminalPaneState extends State<TerminalPane>
                         ),
                       ),
                     ),
-                  if (showFloatingBrowseDock)
+                  if (connected && !kbUp)
                     Positioned(
                       left: TermxSpacing.s3,
                       right: TermxSpacing.s3,
-                      bottom: TermxSpacing.s4,
-                      child: _buildDock(
-                        settings: settings,
-                        chrome: chrome,
-                        connected: connected,
-                        keyboardUp: false,
-                      ),
-                    ),
-                  if (showRestoreCapsule)
-                    Positioned(
-                      right: TermxSpacing.s35,
-                      bottom: TermxSpacing.s5,
-                      child: GestureDetector(
-                        onVerticalDragEnd: (d) {
-                          if ((d.primaryVelocity ?? 0) < -140) {
-                            widget.onSetDockMinimized(false);
-                          }
-                        },
-                        child: Material(
-                          color: chrome.pillBg,
-                          borderRadius: TermxRadius.brPill,
-                          clipBehavior: Clip.antiAlias,
-                          child: InkWell(
-                            onTap: () => widget.onSetDockMinimized(false),
-                            child: Container(
-                              height: TermxSizes.compactBtn,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: TermxSpacing.s3,
-                              ),
-                              decoration: BoxDecoration(
-                                borderRadius: TermxRadius.brPill,
-                                border: Border.all(color: chrome.pillRing),
-                                boxShadow: chrome.pillShadow,
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.keyboard_arrow_up_rounded,
-                                    size: TermxSizes.iconSm,
-                                    color: chrome.chrome,
-                                  ),
-                                  const SizedBox(width: TermxSpacing.s1),
-                                  Text(
-                                    l10n.controls,
-                                    style: TermxTypography.caption(
-                                      chrome.chrome,
-                                      weight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
+                      bottom: browseBottom,
+                      child: AnimatedSwitcher(
+                        duration: TermxMotion.med,
+                        switchInCurve: TermxMotion.ease,
+                        switchOutCurve: TermxMotion.ease,
+                        transitionBuilder: (child, anim) => FadeTransition(
+                          opacity: anim,
+                          child: ScaleTransition(
+                            scale: Tween<double>(
+                              begin: 0.92,
+                              end: 1.0,
+                            ).animate(anim),
+                            alignment: Alignment.centerRight,
+                            child: child,
                           ),
                         ),
+                        child: widget.dockMinimized
+                            ? Align(
+                                key: const ValueKey('dock-collapsed'),
+                                alignment: Alignment.centerRight,
+                                child: GestureDetector(
+                                  onHorizontalDragEnd: (d) {
+                                    if ((d.primaryVelocity ?? 0) < -120) {
+                                      if (settings.hapticFeedback) {
+                                        HapticFeedback.selectionClick();
+                                      }
+                                      widget.onSetDockMinimized(false);
+                                    }
+                                  },
+                                  onVerticalDragEnd: (d) {
+                                    if ((d.primaryVelocity ?? 0) < -120) {
+                                      if (settings.hapticFeedback) {
+                                        HapticFeedback.selectionClick();
+                                      }
+                                      widget.onSetDockMinimized(false);
+                                    }
+                                  },
+                                  child: Tooltip(
+                                    message: l10n.expandDock,
+                                    child: Container(
+                                      width: TermxSizes.peekPillH,
+                                      height: TermxSizes.peekPillH,
+                                      decoration: BoxDecoration(
+                                        color: chrome.pillBg.withValues(
+                                          alpha: TermxOpacity.dim,
+                                        ),
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: chrome.pillRing,
+                                        ),
+                                        boxShadow: chrome.pillShadow,
+                                      ),
+                                      child: Material(
+                                        color: Colors.transparent,
+                                        shape: const CircleBorder(),
+                                        clipBehavior: Clip.antiAlias,
+                                        child: InkWell(
+                                          onTap: () {
+                                            if (settings.hapticFeedback) {
+                                              HapticFeedback.selectionClick();
+                                            }
+                                            widget.onSetDockMinimized(false);
+                                          },
+                                          child: Icon(
+                                            Icons.chevron_left_rounded,
+                                            size: TermxSizes.iconMd,
+                                            color: chrome.chromeMuted,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              )
+                            : KeyedSubtree(
+                                key: const ValueKey('dock-expanded'),
+                                child: _buildDock(
+                                  settings: settings,
+                                  chrome: chrome,
+                                  connected: connected,
+                                  keyboardUp: false,
+                                ),
+                              ),
                       ),
                     ),
                 ],

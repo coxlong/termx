@@ -394,6 +394,86 @@ class _SessionActionsSheetState extends State<SessionActionsSheet> {
   }
 }
 
+/// Focused sheet for renaming the active tmux session.
+Future<String?> showRenameSessionSheet(
+  BuildContext context, {
+  required String hostName,
+  required String currentName,
+}) => showTermxSheet<String>(
+  context,
+  builder: (_) => _RenameSessionSheet(
+    hostName: hostName,
+    currentName: currentName,
+  ),
+);
+
+class _RenameSessionSheet extends StatefulWidget {
+  const _RenameSessionSheet({
+    required this.hostName,
+    required this.currentName,
+  });
+
+  final String hostName;
+  final String currentName;
+
+  @override
+  State<_RenameSessionSheet> createState() => _RenameSessionSheetState();
+}
+
+class _RenameSessionSheetState extends State<_RenameSessionSheet> {
+  late final _name = TextEditingController(text: widget.currentName);
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final l10n = context.l10n;
+    final next = _name.text.trim();
+    final err = next.isEmpty
+        ? l10n.validateTmuxEmpty
+        : validateTmuxSessionName(next, l10n: l10n);
+    if (err != null) {
+      setState(() => _error = err);
+      return;
+    }
+    Navigator.pop(context, next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return TermxSheetFrame(
+      title: l10n.renameSession,
+      subtitle: '${widget.hostName} / ${widget.currentName}',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TermxSoloInput(
+            controller: _name,
+            autofocus: true,
+            hintText: l10n.renameSession,
+            errorText: _error,
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
+            onSubmitted: (_) => _save(),
+          ),
+          const SizedBox(height: TermxSpacing.stackGap),
+          TermxPrimaryButton(
+            label: l10n.saveSessionName,
+            onPressed: _save,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// First-connection SSH host key fingerprint verification sheet (`m-fp-light.png`).
 Future<bool> showHostKeyVerifySheet(
   BuildContext context, {

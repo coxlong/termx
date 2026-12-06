@@ -431,7 +431,8 @@ void main() {
     final store = _HostStore([_host('alpha')]);
     await tester.pumpWidget(_app(HostList(store: store)));
     await tester.pumpAndSettle();
-    await _tap(tester, find.text('alpha'));
+    await tester.longPress(find.text('alpha'));
+    await tester.pumpAndSettle();
     await _tap(tester, find.text('编辑'));
     await _tap(tester, find.text('启用 tmux'));
     await _tap(tester, find.text('保存'));
@@ -558,6 +559,7 @@ void main() {
     var monitorOpened = false;
     var sftpOpened = false;
     var pasteCount = 0;
+    var minimized = false;
 
     await tester.pumpWidget(
       _app(
@@ -570,6 +572,7 @@ void main() {
             onPaste: () => pasteCount++,
             onOpenMonitor: () => monitorOpened = true,
             onOpenSftp: () => sftpOpened = true,
+            onMinimizeDock: () => minimized = true,
             onSendKey: sentKeys.add,
             onSendText: sentText.add,
             onToggleKeyboard: () => keyboardToggled = true,
@@ -581,6 +584,10 @@ void main() {
     expect(find.byTooltip('粘贴'), findsOneWidget);
     expect(find.byTooltip('服务器状态'), findsOneWidget);
     expect(find.byTooltip('文件管理'), findsOneWidget);
+    expect(find.byTooltip('收起快捷键'), findsOneWidget);
+
+    await _tap(tester, find.byTooltip('收起快捷键'));
+    expect(minimized, isTrue);
 
     await _tap(tester, find.text('ESC'));
     await _tap(tester, find.byTooltip('上'));
@@ -1156,16 +1163,20 @@ Darwin 24.1.0
     expect(find.text('alpha'), findsWidgets);
 
     await _tap(tester, find.byTooltip('返回主机'));
-    await _tap(tester, find.text('alpha').last);
+    await tester.longPress(find.text('alpha').last);
+    await tester.pumpAndSettle();
     await _tap(tester, find.text('编辑'));
     await tester.enterText(find.byType(TextField).at(1), 'alpha-v2');
     await _tap(tester, find.text('保存'));
 
-    await _tap(tester, find.text('termx').first);
+    // Tapping the host row itself jumps straight back into the open terminal tab.
+    await _tap(tester, find.text('alpha-v2').last);
     expect(find.text('alpha-v2'), findsWidgets);
+    expect(find.byTooltip('返回主机'), findsOneWidget);
 
     await _tap(tester, find.byTooltip('返回主机'));
-    await _tap(tester, find.text('alpha-v2').last);
+    await tester.longPress(find.text('alpha-v2').last);
+    await tester.pumpAndSettle();
     await _tap(tester, find.text('删除'));
     await _tap(tester, find.text('删除').last);
 
@@ -1227,7 +1238,8 @@ Darwin 24.1.0
       await _tap(tester, find.text('连接'));
       await _tap(tester, find.text('取消'));
       await _tap(tester, find.byTooltip('返回主机'));
-      await _tap(tester, find.text('alpha').last);
+      await tester.longPress(find.text('alpha').last);
+      await tester.pumpAndSettle();
       await _tap(tester, find.text('编辑'));
       await tester.enterText(
         find.byType(TextField).first,
@@ -1456,10 +1468,11 @@ Darwin 24.1.0
       expect(find.text('资源').hitTestable(), findsNothing);
 
       // Drag inside content area opens swipe actions
-      await tester.dragFrom(Offset(260, rowY), const Offset(-140, 0));
+      await tester.dragFrom(Offset(260, rowY), const Offset(-180, 0));
       await tester.pumpAndSettle();
       expect(find.text('资源').hitTestable(), findsOneWidget);
       expect(find.text('文件').hitTestable(), findsOneWidget);
+      expect(find.text('更多').hitTestable(), findsOneWidget);
 
       // Settings in zh -> switch to en -> verify zero overflow
       await _tap(tester, find.byTooltip('设置'));
@@ -1469,13 +1482,20 @@ Darwin 24.1.0
       expect(find.text('Terminal Theme'), findsOneWidget);
       await _tap(tester, find.byTooltip('Close'));
 
-      // Workspace More sheet: Pure Reading Mode toggles live, no debug safe-zone toggle
-      await _tap(tester, find.text('Connect').first);
+      // Single-tapping host row directly enters workspace (0 modal sheets)
+      await _tap(tester, find.text('dev-workstation'));
       await _tap(tester, find.text('Cancel'));
       await _tap(tester, find.byTooltip('More'));
-      expect(find.text('Reading Mode'), findsOneWidget);
+      expect(find.text('New Session'), findsOneWidget);
+      expect(find.text('Monitor'), findsOneWidget);
+      expect(find.text('Files'), findsOneWidget);
+      expect(find.text('Rename Session'), findsOneWidget);
+      expect(find.text('Reconnect'), findsOneWidget);
+      expect(find.text('Shortcut Bar'), findsOneWidget);
+      expect(find.text('Close Tab'), findsOneWidget);
+      expect(find.text('Paste'), findsNothing);
       expect(find.textContaining('28px'), findsNothing);
-      await _tap(tester, find.text('Reading Mode'));
+      await _tap(tester, find.text('Shortcut Bar'));
     },
   );
 

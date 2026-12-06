@@ -11,6 +11,7 @@ class SwipeableHostRow extends StatefulWidget {
     required this.onSwipeChanged,
     required this.onOpenMonitor,
     required this.onOpenSftp,
+    this.onOpenMore,
     required this.leftContent,
     required this.rightContent,
     this.onTapRow,
@@ -22,6 +23,7 @@ class SwipeableHostRow extends StatefulWidget {
   final ValueChanged<bool> onSwipeChanged;
   final VoidCallback onOpenMonitor;
   final VoidCallback onOpenSftp;
+  final VoidCallback? onOpenMore;
   final Widget leftContent;
   final Widget rightContent;
   final VoidCallback? onTapRow;
@@ -265,6 +267,25 @@ class _SwipeableHostRowState extends State<SwipeableHostRow>
                                   ),
                                 ),
                               ),
+                              if (widget.onOpenMore != null) ...[
+                                const SizedBox(width: TermxSpacing.s15),
+                                Expanded(
+                                  child: Transform.scale(
+                                    scale: tileScale,
+                                    child: _SwipeActionTile(
+                                      icon: Icons.more_horiz_rounded,
+                                      label: l10n.swipeMore,
+                                      background: palette.chipBg,
+                                      foreground: palette.ink2,
+                                      onTap: () {
+                                        widget.onSwipeChanged(false);
+                                        _animateTo(0);
+                                        widget.onOpenMore!();
+                                      },
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
                         ),
