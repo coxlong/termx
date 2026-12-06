@@ -121,8 +121,7 @@ abstract final class TermxSizes {
   static const double iconXl = 36;
   static const double logoFooter = 18;
   static const double logoHome = 28;
-  static const double emptyLogo = 58;
-  static const double emptyEmblem = 92;
+  static const double emptyLogo = 76;
   static const double spinnerSm = 24;
   static const double spinnerLg = 40;
   static const double spinnerStroke = 2.5;

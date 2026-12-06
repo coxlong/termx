@@ -196,11 +196,11 @@ class _TermxLogoPainter extends CustomPainter {
     canvas.scale(size.width / 512.0, size.height / 512.0);
 
     final outerRect = RRect.fromLTRBR(
-      24,
-      24,
-      488,
-      488,
-      const Radius.circular(118),
+      4,
+      4,
+      508,
+      508,
+      const Radius.circular(124),
     );
     final outerBg = Paint()
       ..shader = LinearGradient(
@@ -208,13 +208,13 @@ class _TermxLogoPainter extends CustomPainter {
         end: const Alignment(0.75, 1.0),
         colors: [palette.lgPlate1, palette.lgBg1, palette.lgBg2],
         stops: const [0.0, 0.52, 1.0],
-      ).createShader(const Rect.fromLTWH(24, 24, 464, 464));
+      ).createShader(const Rect.fromLTWH(4, 4, 504, 504));
     canvas.drawRRect(outerRect, outerBg);
     canvas.drawRRect(
       outerRect,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 6
+        ..strokeWidth = 4
         ..color = palette.lgRim,
     );
 

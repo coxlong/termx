@@ -190,7 +190,6 @@ class _HostListState extends State<HostList> {
       host: previous,
       hasSavedPrivateKey: hasSavedKey,
       hasSavedPassword: hasSavedPassword,
-      defaultUseTmux: _settings.settings.defaultTmux,
       quickConnect: quickConnect,
     );
     if (result == null || !mounted) return;
@@ -1148,17 +1147,14 @@ class _EmptyHostState extends StatelessWidget {
       child: Column(
         children: [
           const Spacer(),
-          TermxCard(
-            radius: TermxRadius.brSheet,
-            child: const SizedBox(
-              width: TermxSizes.emptyEmblem,
-              height: TermxSizes.emptyEmblem,
-              child: Center(
-                child: TermxLogoMark(size: TermxSizes.emptyLogo),
-              ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: TermxRadius.brLg,
+              boxShadow: palette.cardShadow,
             ),
+            child: const TermxLogoMark(size: TermxSizes.emptyLogo),
           ),
-          const SizedBox(height: TermxSpacing.s4),
+          const SizedBox(height: TermxSpacing.s5),
           Text(
             l10n.emptyTitle,
             textAlign: TextAlign.center,

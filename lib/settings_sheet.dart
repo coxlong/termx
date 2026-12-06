@@ -210,15 +210,6 @@ class _SettingsSheet extends StatelessWidget {
                       onChanged: controller.setAllowRemoteClipboard,
                     ),
                   ),
-                  TermxSettingsRow(
-                    label: l10n.defaultTmuxNewHost,
-                    onTap: () =>
-                        controller.setDefaultTmux(!settings.defaultTmux),
-                    trailing: TermxSpringSwitch(
-                      value: settings.defaultTmux,
-                      onChanged: controller.setDefaultTmux,
-                    ),
-                  ),
                 ],
               ),
               const SizedBox(height: TermxSpacing.stackGap),

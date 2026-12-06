@@ -88,8 +88,8 @@ class TermxL10n {
   String get fontSize => _t('终端字号', 'Font Size');
   String get extraKeysBar => _t('扩展按键栏', 'Extra Keys');
   String get hapticFeedback => _t('按键震动', 'Haptics');
-  String get allowRemoteClipboard => _t('允许远端写入剪贴板', 'Allow OSC 52 Clipboard');
-  String get defaultTmuxNewHost => _t('新建主机默认开启 tmux', 'Default tmux for New Hosts');
+  String get allowRemoteClipboard =>
+      _t('远端复制同步（OSC 52）', 'Remote Copy Sync (OSC 52)');
 
   // Home
   String get addHost => _t('添加主机', 'Add Host');

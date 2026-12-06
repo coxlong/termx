@@ -18,7 +18,6 @@ class AppSettings {
     this.hapticFeedback = true,
     this.showExtraKeys = true,
     this.allowRemoteClipboard = false,
-    this.defaultTmux = true,
   });
 
   static const double minFontSize = 9.0;
@@ -33,7 +32,6 @@ class AppSettings {
   final bool hapticFeedback;
   final bool showExtraKeys;
   final bool allowRemoteClipboard;
-  final bool defaultTmux;
 
   AppSettings copyWith({
     ThemeMode? themeMode,
@@ -44,7 +42,6 @@ class AppSettings {
     bool? hapticFeedback,
     bool? showExtraKeys,
     bool? allowRemoteClipboard,
-    bool? defaultTmux,
   }) => AppSettings(
     themeMode: themeMode ?? this.themeMode,
     colorway: colorway ?? this.colorway,
@@ -54,7 +51,6 @@ class AppSettings {
     hapticFeedback: hapticFeedback ?? this.hapticFeedback,
     showExtraKeys: showExtraKeys ?? this.showExtraKeys,
     allowRemoteClipboard: allowRemoteClipboard ?? this.allowRemoteClipboard,
-    defaultTmux: defaultTmux ?? this.defaultTmux,
   );
 }
 
@@ -74,7 +70,6 @@ class SettingsController extends ChangeNotifier {
   static const _hapticKey = 'termx.settings.hapticFeedback';
   static const _extraKeysKey = 'termx.settings.showExtraKeys';
   static const _remoteClipboardKey = 'termx.settings.allowRemoteClipboard';
-  static const _defaultTmuxKey = 'termx.settings.defaultTmux';
 
   late final _preferences = SharedPreferencesAsync();
   final bool persist;
@@ -125,7 +120,6 @@ class SettingsController extends ChangeNotifier {
     final allowRemoteClipboard = await _preferences.getBool(
       _remoteClipboardKey,
     );
-    final defaultTmux = await _preferences.getBool(_defaultTmuxKey);
     return _settings.copyWith(
       themeMode: _parseEnum(ThemeMode.values, themeModeName),
       colorway: _parseEnum(TermxColorway.values, colorwayName),
@@ -135,7 +129,6 @@ class SettingsController extends ChangeNotifier {
       hapticFeedback: haptic,
       showExtraKeys: showExtraKeys,
       allowRemoteClipboard: allowRemoteClipboard,
-      defaultTmux: defaultTmux,
     );
   }
 
@@ -148,8 +141,7 @@ class SettingsController extends ChangeNotifier {
         next.fontSize == _settings.fontSize &&
         next.hapticFeedback == _settings.hapticFeedback &&
         next.showExtraKeys == _settings.showExtraKeys &&
-        next.allowRemoteClipboard == _settings.allowRemoteClipboard &&
-        next.defaultTmux == _settings.defaultTmux) {
+        next.allowRemoteClipboard == _settings.allowRemoteClipboard) {
       return;
     }
     if (_loading) {
@@ -174,9 +166,6 @@ class SettingsController extends ChangeNotifier {
           allowRemoteClipboard:
               previous.allowRemoteClipboard != next.allowRemoteClipboard
               ? next.allowRemoteClipboard
-              : null,
-          defaultTmux: previous.defaultTmux != next.defaultTmux
-              ? next.defaultTmux
               : null,
         ),
       );
@@ -211,9 +200,6 @@ class SettingsController extends ChangeNotifier {
 
   void setAllowRemoteClipboard(bool allowed) =>
       update((s) => s.copyWith(allowRemoteClipboard: allowed));
-
-  void setDefaultTmux(bool enabled) =>
-      update((s) => s.copyWith(defaultTmux: enabled));
 
   Future<void> flush() => _flushCompleter?.future ?? Future.value();
 
@@ -267,7 +253,6 @@ class SettingsController extends ChangeNotifier {
       _preferences.setBool(_hapticKey, value.hapticFeedback),
       _preferences.setBool(_extraKeysKey, value.showExtraKeys),
       _preferences.setBool(_remoteClipboardKey, value.allowRemoteClipboard),
-      _preferences.setBool(_defaultTmuxKey, value.defaultTmux),
     ]);
   }
 
