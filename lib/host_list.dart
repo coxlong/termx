@@ -169,7 +169,7 @@ class _HostListState extends State<HostList> {
 
   Future<void> _openEditor({
     HostProfile? previous,
-    bool initialSaveToList = true,
+    bool quickConnect = false,
   }) async {
     _clearSwipe();
     var hasSavedKey = false;
@@ -191,7 +191,7 @@ class _HostListState extends State<HostList> {
       hasSavedPrivateKey: hasSavedKey,
       hasSavedPassword: hasSavedPassword,
       defaultUseTmux: _settings.settings.defaultTmux,
-      initialSaveToList: initialSaveToList,
+      quickConnect: quickConnect,
     );
     if (result == null || !mounted) return;
     final host = result.profile;
@@ -284,9 +284,9 @@ class _HostListState extends State<HostList> {
   }
 
   Future<void> _edit([HostProfile? previous]) =>
-      _openEditor(previous: previous, initialSaveToList: true);
+      _openEditor(previous: previous, quickConnect: false);
 
-  Future<void> _quickConnect() => _openEditor(initialSaveToList: false);
+  Future<void> _quickConnect() => _openEditor(quickConnect: true);
 
   Future<void> _showHostActionsSheet(HostProfile host) async {
     _clearSwipe();

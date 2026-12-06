@@ -23,14 +23,14 @@ class HostEditorResult {
   final bool forgetSavedPrivateKey;
 }
 
-/// Unified sculpted bottom sheet for New Connection, Quick Connect, and Edit Host.
+/// Unified sculpted bottom sheet for Add Host, Edit Host, and Quick Connect.
 Future<HostEditorResult?> showHostEditorSheet(
   BuildContext context, {
   HostProfile? host,
   bool hasSavedPrivateKey = false,
   bool hasSavedPassword = false,
   bool defaultUseTmux = true,
-  bool initialSaveToList = true,
+  bool quickConnect = false,
 }) => showTermxSheet<HostEditorResult>(
   context,
   builder: (_) => HostEditorSheet(
@@ -38,7 +38,7 @@ Future<HostEditorResult?> showHostEditorSheet(
     hasSavedPrivateKey: hasSavedPrivateKey,
     hasSavedPassword: hasSavedPassword,
     defaultUseTmux: defaultUseTmux,
-    initialSaveToList: initialSaveToList,
+    quickConnect: quickConnect,
   ),
 );
 
@@ -49,14 +49,14 @@ class HostEditorSheet extends StatefulWidget {
     this.hasSavedPrivateKey = false,
     this.hasSavedPassword = false,
     this.defaultUseTmux = true,
-    this.initialSaveToList = true,
+    this.quickConnect = false,
   });
 
   final HostProfile? host;
   final bool hasSavedPrivateKey;
   final bool hasSavedPassword;
   final bool defaultUseTmux;
-  final bool initialSaveToList;
+  final bool quickConnect;
 
   @override
   State<HostEditorSheet> createState() => _HostEditorSheetState();
@@ -65,16 +65,14 @@ class HostEditorSheet extends StatefulWidget {
 class _HostEditorSheetState extends State<HostEditorSheet> {
   late final _address = TextEditingController(text: widget.host?.address ?? '');
   late final _name = TextEditingController(text: widget.host?.name ?? '');
-  late final _note = TextEditingController(text: widget.host?.note ?? '');
   late final _tmuxSession = TextEditingController(
-    text: widget.host?.effectiveTmuxSession ?? 'termx',
+    text: widget.host != null ? widget.host!.effectiveTmuxSession : '',
   );
   final _password = TextEditingController();
   final _privateKey = TextEditingController();
 
   late AuthMethod _auth = widget.host?.authMethod ?? AuthMethod.password;
   late bool _useTmux = widget.host?.useTmuxByDefault ?? widget.defaultUseTmux;
-  late bool _saveToList = widget.initialSaveToList;
   late bool _pinned = widget.host?.pinned ?? false;
   late bool _hasSavedKey = widget.hasSavedPrivateKey;
   late bool _showKeyInput = !widget.hasSavedPrivateKey;
@@ -89,6 +87,7 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
   String? _keyError;
 
   bool get _isEdit => widget.host != null;
+  bool get _isQuick => !_isEdit && widget.quickConnect;
 
   void _onKeyChanged(String raw) {
     final res = TermxPemKeyField.inspect(raw);
@@ -123,12 +122,11 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
       return;
     }
 
-    final save = _isEdit || _saveToList;
+    final save = !_isQuick;
     final id = _isEdit
         ? widget.host!.id
         : (save ? HostProfile.newId() : 'quick-${HostProfile.newId()}');
     final trimmedName = _name.text.trim();
-    final trimmedNote = _note.text.trim();
     final profile = HostProfile(
       id: id,
       name: trimmedName.isEmpty ? parsed.host : trimmedName,
@@ -140,7 +138,7 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
       defaultTmuxSession: tmuxName.isEmpty ? 'termx' : tmuxName,
       pinned: _pinned,
       lastConnectedAt: widget.host?.lastConnectedAt,
-      note: trimmedNote.isEmpty ? null : trimmedNote,
+      note: widget.host?.note,
     );
 
     final pwd = _password.text;
@@ -149,7 +147,7 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
       HostEditorResult(
         profile: profile,
         saveToList: save,
-        connectAfterSave: !_isEdit,
+        connectAfterSave: _isQuick,
         passwordToSave:
             _auth == AuthMethod.password && pwd.isNotEmpty ? pwd : null,
         privateKeyToSave:
@@ -165,7 +163,6 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
   void dispose() {
     _address.dispose();
     _name.dispose();
-    _note.dispose();
     _tmuxSession.dispose();
     _password.dispose();
     _privateKey.dispose();
@@ -178,7 +175,7 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
     final l10n = context.l10n;
     final title = _isEdit
         ? l10n.editHost
-        : (_saveToList ? l10n.newConnection : l10n.quickConnect);
+        : (_isQuick ? l10n.quickConnect : l10n.addHost);
 
     final rawKey = _privateKey.text.trim();
     final String? keyStatus = _keyTooLong
@@ -200,7 +197,7 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
               TermxInlineInputRow(
                 label: l10n.quickConnectAddress,
                 controller: _address,
-                hintText: 'root@10.0.0.1:22',
+                hintText: 'user@host:22',
                 errorText: _addressError,
                 mono: true,
                 autofocus: !_isEdit,
@@ -212,18 +209,13 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
                   }
                 },
               ),
-              TermxInlineInputRow(
-                label: l10n.fieldName,
-                controller: _name,
-                hintText: l10n.fieldOptional,
-                textInputAction: TextInputAction.next,
-              ),
-              TermxInlineInputRow(
-                label: l10n.fieldNote,
-                controller: _note,
-                hintText: l10n.fieldOptional,
-                textInputAction: TextInputAction.next,
-              ),
+              if (!_isQuick)
+                TermxInlineInputRow(
+                  label: l10n.fieldName,
+                  controller: _name,
+                  hintText: l10n.fieldOptional,
+                  textInputAction: TextInputAction.next,
+                ),
             ],
           ),
           const SizedBox(height: TermxSpacing.stackGap),
@@ -347,16 +339,7 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
                   },
                   onSubmitted: (_) => _submit(),
                 ),
-              if (!_isEdit)
-                TermxSettingsRow(
-                  label: l10n.saveToHostList,
-                  onTap: () => setState(() => _saveToList = !_saveToList),
-                  trailing: TermxSpringSwitch(
-                    value: _saveToList,
-                    onChanged: (v) => setState(() => _saveToList = v),
-                  ),
-                )
-              else
+              if (_isEdit)
                 TermxSettingsRow(
                   label: l10n.pinHost,
                   onTap: () => setState(() => _pinned = !_pinned),
@@ -369,7 +352,7 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
           ),
           const SizedBox(height: TermxSpacing.stackGap),
           TermxPrimaryButton(
-            label: _isEdit ? l10n.saveHost : l10n.connectNow,
+            label: _isQuick ? l10n.connectNow : l10n.saveHost,
             onPressed: _submit,
           ),
         ],

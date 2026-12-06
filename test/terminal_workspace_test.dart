@@ -1480,7 +1480,7 @@ Darwin 24.1.0
   );
 
   testWidgets(
-    'unified HostEditorSheet switches between New Connection, Quick Connect, and Private Key with zero overflow on 375x812',
+    'unified HostEditorSheet separates Add Host (Save only, single Name field) and Quick Connect with zero overflow on 375x812',
     (tester) async {
       tester.view.physicalSize = const Size(375, 812);
       tester.view.devicePixelRatio = 1.0;
@@ -1491,44 +1491,68 @@ Darwin 24.1.0
         _app(
           Scaffold(
             body: Builder(
-              builder: (context) => TextButton(
-                onPressed: () async {
-                  captured = await showHostEditorSheet(context);
-                },
-                child: const Text('Open Editor'),
+              builder: (context) => Column(
+                children: [
+                  TextButton(
+                    onPressed: () async {
+                      captured = await showHostEditorSheet(context);
+                    },
+                    child: const Text('Open Add'),
+                  ),
+                  TextButton(
+                    onPressed: () async {
+                      captured = await showHostEditorSheet(
+                        context,
+                        quickConnect: true,
+                      );
+                    },
+                    child: const Text('Open Quick'),
+                  ),
+                ],
               ),
             ),
           ),
         ),
       );
-      await _tap(tester, find.text('Open Editor'));
 
-      expect(find.text('新建连接'), findsOneWidget);
+      // Add Host mode: Save only (no Connect button), no redundant Note field
+      await _tap(tester, find.text('Open Add'));
+      expect(find.text('添加主机'), findsOneWidget);
       expect(find.text('地址'), findsOneWidget);
-      expect(find.text('保存到主机列表'), findsOneWidget);
+      expect(find.text('名称'), findsOneWidget);
+      expect(find.text('备注'), findsNothing);
+      expect(find.text('保存到主机列表'), findsNothing);
+      expect(find.text('连接'), findsNothing);
+      expect(find.text('保存'), findsOneWidget);
 
-      // Toggle off save-to-list switches title cleanly to Quick Connect
-      await _tap(tester, find.text('保存到主机列表'));
-      expect(find.text('临时连接'), findsOneWidget);
-
-      // Toggle back on and switch auth to Private Key then back to Password
-      await _tap(tester, find.text('保存到主机列表'));
-      expect(find.text('新建连接'), findsOneWidget);
       await _tap(tester, find.text('私钥'));
       expect(find.text('粘贴'), findsOneWidget);
       await _tap(tester, find.text('密码'));
 
       await tester.enterText(find.byType(TextField).first, 'root@10.0.4.12:2222');
       await tester.enterText(find.byType(TextField).at(1), '生产节点');
-      await _tap(tester, find.text('连接'));
+      await _tap(tester, find.text('保存'));
 
       expect(captured, isNotNull);
       expect(captured!.saveToList, isTrue);
-      expect(captured!.connectAfterSave, isTrue);
+      expect(captured!.connectAfterSave, isFalse);
       expect(captured!.profile.name, '生产节点');
       expect(captured!.profile.username, 'root');
       expect(captured!.profile.host, '10.0.4.12');
       expect(captured!.profile.port, 2222);
+
+      // Quick Connect mode: ephemeral connect with Connect button
+      captured = null;
+      await _tap(tester, find.text('Open Quick'));
+      expect(find.text('临时连接'), findsOneWidget);
+      expect(find.text('连接'), findsOneWidget);
+      expect(find.text('名称'), findsNothing);
+      await tester.enterText(find.byType(TextField).first, 'dev@192.168.1.50');
+      await _tap(tester, find.text('连接'));
+      expect(captured, isNotNull);
+      expect(captured!.saveToList, isFalse);
+      expect(captured!.connectAfterSave, isTrue);
+      expect(captured!.profile.isTemporary, isTrue);
     },
   );
 

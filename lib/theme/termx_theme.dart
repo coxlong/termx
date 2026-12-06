@@ -70,7 +70,6 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
     required this.lgBg1,
     required this.lgBg2,
     required this.lgPlate1,
-    required this.lgPlate2,
     required this.lgRim,
     required this.lgW1,
     required this.lgW2,
@@ -148,7 +147,6 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
   final Color lgBg1;
   final Color lgBg2;
   final Color lgPlate1;
-  final Color lgPlate2;
   final Color lgRim;
   final Color lgW1;
   final Color lgW2;
@@ -163,6 +161,8 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
   Color get switchThumb => const Color(0xFFFFFFFF);
   Color get heroGlassPill => const Color(0x18FFFFFF);
   Color get palSplitDivider => const Color(0x1A191826);
+  Color get placeholder =>
+      isDark ? const Color(0x5CB2ADC8) : const Color(0x5C525068);
 
   LinearGradient get accentGradient => LinearGradient(
     begin: Alignment.topLeft,
@@ -364,7 +364,6 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
     lgBg1: lgBg1,
     lgBg2: lgBg2,
     lgPlate1: const Color(0xFFFFFFFF),
-    lgPlate2: const Color(0xFFFAF9FE),
     lgRim: lgRim,
     lgW1: const Color(0xFF191826),
     lgW2: lgW2,
@@ -410,7 +409,6 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
     required Color lgBg1,
     required Color lgBg2,
     required Color lgPlate1,
-    required Color lgPlate2,
     required Color lgRim,
     required Color lgW2,
   }) => TermxPalette(
@@ -474,7 +472,6 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
     lgBg1: lgBg1,
     lgBg2: lgBg2,
     lgPlate1: lgPlate1,
-    lgPlate2: lgPlate2,
     lgRim: lgRim,
     lgW1: const Color(0xFFF5F4FB),
     lgW2: lgW2,
@@ -554,7 +551,6 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
     lgBg1: const Color(0xFF29263B),
     lgBg2: const Color(0xFF1A1826),
     lgPlate1: const Color(0xFF232033),
-    lgPlate2: const Color(0xFF171522),
     lgRim: const Color(0x29BEB2FF),
     lgW2: const Color(0xFFB8A8FF),
   );
@@ -629,7 +625,6 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
     lgBg1: const Color(0xFF1E2B3E),
     lgBg2: const Color(0xFF121A26),
     lgPlate1: const Color(0xFF1A2636),
-    lgPlate2: const Color(0xFF101824),
     lgRim: const Color(0x2E7CC2FF),
     lgW2: const Color(0xFF7CC2FF),
   );
@@ -704,7 +699,6 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
     lgBg1: const Color(0xFF1D2D25),
     lgBg2: const Color(0xFF111B16),
     lgPlate1: const Color(0xFF18261F),
-    lgPlate2: const Color(0xFF0F1814),
     lgRim: const Color(0x2E7CE4B6),
     lgW2: const Color(0xFF7CE4B6),
   );
@@ -826,7 +820,7 @@ class TermxTheme {
           vertical: TermxSpacing.s3,
         ),
         labelStyle: TermxTypography.sub(palette.ink2),
-        hintStyle: TermxTypography.sub(palette.ink3),
+        hintStyle: TermxTypography.sub(palette.placeholder),
         border: inputBorder,
         enabledBorder: inputBorder,
         focusedBorder: OutlineInputBorder(

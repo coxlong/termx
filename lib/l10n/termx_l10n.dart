@@ -93,7 +93,6 @@ class TermxL10n {
 
   // Home
   String get addHost => _t('添加主机', 'Add Host');
-  String get newConnection => _t('新建连接', 'New Connection');
   String get quickConnect => _t('临时连接', 'Quick Connect');
   String get openSession => _t('新建会话', 'New Session');
   String get emptyTitle => _t('从第一台主机开始', 'Start with your first host');
@@ -128,11 +127,9 @@ class TermxL10n {
   String get connectNow => _t('连接', 'Connect');
   String get editHost => _t('编辑主机', 'Edit Host');
   String get fieldName => _t('名称', 'Name');
-  String get fieldNote => _t('备注', 'Note');
   String get fieldOptional => _t('选填', 'Optional');
   String get passwordOptionalHint => _t('可留空，连接时询问', 'Optional, asked on connect');
   String get passwordSavedHint => _t('已保存，留空保持不变', 'Saved, leave blank to keep');
-  String get saveToHostList => _t('保存到主机列表', 'Save to host list');
   String get savedKeyBanner => _t('已保存私钥', 'Private key saved');
   String get privateKeyLabel => _t('私钥', 'Private Key');
   String get privateKeyHint => _t('粘贴完整私钥，包含 BEGIN 和 END 行', 'Paste full key including BEGIN and END lines');

@@ -200,44 +200,27 @@ class _TermxLogoPainter extends CustomPainter {
       24,
       488,
       488,
-      const Radius.circular(124),
+      const Radius.circular(118),
     );
     final outerBg = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topLeft,
-        end: const Alignment(0.7, 1.0),
-        colors: [palette.lgBg1, palette.lgBg2],
+        end: const Alignment(0.75, 1.0),
+        colors: [palette.lgPlate1, palette.lgBg1, palette.lgBg2],
+        stops: const [0.0, 0.52, 1.0],
       ).createShader(const Rect.fromLTWH(24, 24, 464, 464));
     canvas.drawRRect(outerRect, outerBg);
     canvas.drawRRect(
       outerRect,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 5
+        ..strokeWidth = 6
         ..color = palette.lgRim,
     );
 
-    final plateRect = RRect.fromLTRBR(
-      66,
-      66,
-      446,
-      446,
-      const Radius.circular(86),
-    );
-    final plateBg = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [palette.lgPlate1, palette.lgPlate2],
-      ).createShader(const Rect.fromLTWH(66, 66, 380, 380));
-    canvas.drawRRect(plateRect, plateBg);
-    canvas.drawRRect(
-      plateRect,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3
-        ..color = palette.lgRim,
-    );
+    canvas.translate(256, 256);
+    canvas.scale(1.08, 1.08);
+    canvas.translate(-256, -256);
 
     final p1 = Path()
       ..moveTo(138, 164)
@@ -685,9 +668,23 @@ class TermxInlineInputRow extends StatelessWidget {
     final hintStyle = mono
         ? TermxTypography.mono(
             fontSize: TermxTypography.subSize,
-            color: palette.ink3,
+            color: palette.placeholder,
           )
-        : TermxTypography.body(palette.ink3, weight: FontWeight.w400);
+        : TermxTypography.sub(palette.placeholder);
+    final idleBorder = OutlineInputBorder(
+      borderRadius: TermxRadius.brSm,
+      borderSide: BorderSide(
+        color: hasError ? palette.danger : palette.hairline,
+        width: hasError ? 1.5 : 1,
+      ),
+    );
+    final focusedBorder = OutlineInputBorder(
+      borderRadius: TermxRadius.brSm,
+      borderSide: BorderSide(
+        color: hasError ? palette.danger : palette.accent,
+        width: 1.5,
+      ),
+    );
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -720,32 +717,41 @@ class TermxInlineInputRow extends StatelessWidget {
                     enableSuggestions: !obscureText && !mono,
                     keyboardType: keyboardType,
                     textInputAction: textInputAction,
-                    textAlign: TextAlign.right,
                     style: inputStyle,
                     cursorColor: palette.accent,
                     decoration: InputDecoration(
                       isDense: true,
-                      filled: false,
+                      filled: true,
+                      fillColor: palette.sheetInput,
                       hintText: hintText,
                       hintStyle: hintStyle,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      disabledBorder: InputBorder.none,
-                      errorBorder: InputBorder.none,
-                      focusedErrorBorder: InputBorder.none,
+                      suffixIcon: trailing == null
+                          ? null
+                          : Padding(
+                              padding: const EdgeInsets.only(
+                                right: TermxSpacing.s1,
+                              ),
+                              child: trailing,
+                            ),
+                      suffixIconConstraints: const BoxConstraints(
+                        minWidth: TermxSizes.ctrl,
+                        minHeight: TermxSizes.ctrl,
+                      ),
+                      border: idleBorder,
+                      enabledBorder: idleBorder,
+                      focusedBorder: focusedBorder,
+                      disabledBorder: idleBorder,
+                      errorBorder: idleBorder,
+                      focusedErrorBorder: focusedBorder,
                       contentPadding: const EdgeInsets.symmetric(
-                        vertical: TermxSpacing.s1,
+                        horizontal: TermxSpacing.s3,
+                        vertical: TermxSpacing.s2,
                       ),
                     ),
                     onChanged: onChanged,
                     onSubmitted: onSubmitted,
                   ),
                 ),
-                if (trailing != null) ...[
-                  const SizedBox(width: TermxSpacing.s1),
-                  trailing!,
-                ],
               ],
             ),
           ),
@@ -834,7 +840,7 @@ class TermxSoloInput extends StatelessWidget {
             fillColor: palette.sheetInput,
             hintText: hintText,
             hintStyle: TermxTypography.body(
-              palette.ink3,
+              palette.placeholder,
               weight: FontWeight.w400,
             ),
             contentPadding: const EdgeInsets.symmetric(
@@ -1267,7 +1273,7 @@ class TermxPemKeyField extends StatelessWidget {
               filled: true,
               fillColor: palette.sheetInput,
               hintText: l10n.privateKeyHint,
-              hintStyle: TermxTypography.sub(palette.ink3),
+              hintStyle: TermxTypography.sub(palette.placeholder),
               contentPadding: const EdgeInsets.all(TermxSpacing.s3),
               border: areaBorder,
               enabledBorder: areaBorder,
