@@ -53,7 +53,9 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
   bool _pollFailed = false;
   bool _loading = true;
   bool _polling = false;
+  bool _scheduledDeltaPoll = false;
   Timer? _timer;
+  Timer? _deltaTimer;
 
   @override
   void initState() {
@@ -81,19 +83,29 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
       return;
     }
     if (!identical(_boundLease, lease)) {
+      _service?.close();
+      _deltaTimer?.cancel();
+      _scheduledDeltaPoll = false;
       _boundLease = lease;
       _service = ServerMonitorService(lease);
     }
     _polling = true;
     try {
       final sample = await _service!.fetchSample();
-      if (!mounted) return;
+      if (!mounted || !identical(widget.getLease(), lease)) return;
       setState(() {
         _telemetry = sample;
         _notConnected = false;
         _pollFailed = false;
         _loading = false;
       });
+      if (!_scheduledDeltaPoll && (!sample.hasCpu || !sample.hasNet)) {
+        _scheduledDeltaPoll = true;
+        _deltaTimer = Timer(
+          const Duration(milliseconds: 600),
+          () => unawaited(_poll()),
+        );
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -108,6 +120,8 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
   @override
   void dispose() {
     _timer?.cancel();
+    _deltaTimer?.cancel();
+    _service?.close();
     super.dispose();
   }
 

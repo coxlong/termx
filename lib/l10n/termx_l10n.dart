@@ -112,6 +112,8 @@ class TermxL10n {
   String copiedSshCommand(String address) => _t('已复制 $address', 'Copied $address');
   String get confirmForgetKeyTitle => _t('清除已保存的私钥？', 'Forget saved private key?');
   String get confirmForgetPasswordTitle => _t('清除已保存的密码？', 'Forget saved password?');
+  String get forgetFingerprintDisconnects =>
+      _t('现有连接将断开，重连需核对指纹', 'Open connections will close');
   String get confirmForgetFingerprintTitle => _t('清除服务器指纹？', 'Forget host fingerprint?');
   String confirmDeleteHostTitle(String name) => _t('删除「$name」？', 'Delete "$name"?');
   String get swipeMonitor => _t('资源', 'Monitor');
@@ -257,6 +259,10 @@ class TermxL10n {
   String get fileName => _t('文件名', 'File Name');
   String get folderName => _t('目录名', 'Folder Name');
   String get fileContent => _t('内容', 'Content');
+  String sftpNameExists(String name) => _t('已存在同名文件：$name', '$name already exists');
+  String get sftpPickFailed => _t('无法读取所选文件', 'Could not read file');
+  String get sftpSafeReplaceUnavailable =>
+      _t('文件已变更或不支持安全保存，请重新打开', 'File changed or safe save unsupported');
   String get invalidName => _t('名称无效', 'Invalid name');
   String get create => _t('创建', 'Create');
   String uploading(String name) => _t('上传 $name', 'Uploading $name');
@@ -288,7 +294,8 @@ class TermxL10n {
   String get discard => _t('放弃', 'Discard');
   String get saveAndUpload => _t('保存上传', 'Save & Upload');
   String savedAndUploaded(String name) => _t('已保存 $name', 'Saved $name');
-  String get tailInTerminal => _t('终端追踪', 'Tail');
+  String get sftpTailFailed => _t('日志追踪已中断', 'Log follow stopped unexpectedly');
+  String get tailInTerminal => _t('追踪日志', 'Follow Log');
   String get yesterday => _t('昨天', 'Yesterday');
   String formatMonthDay(int month, int day) => _t('$month月$day日', '$month/$day');
 }

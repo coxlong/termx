@@ -82,7 +82,10 @@ class SettingsController extends ChangeNotifier {
   final Future<void> Function(AppSettings value)? saver;
 
   AppSettings _settings;
-  bool _hasLocalMutation = false;
+  Future<void>? _loadFuture;
+  bool _loading = false;
+  final _pendingEdits = <AppSettings Function(AppSettings)>[];
+  bool saveFailed = false;
   bool _savingInFlight = false;
   bool _saveDirty = false;
   bool _disposed = false;
@@ -90,17 +93,24 @@ class SettingsController extends ChangeNotifier {
 
   AppSettings get settings => _settings;
 
-  Future<void> load() async {
+  Future<void> load() => _loadFuture ??= _load();
+
+  Future<void> _load() async {
     if (!persist && loader == null) return;
+    _loading = true;
     try {
       final loaded = loader != null
           ? await loader!()
           : await _loadFromPreferences();
-      if (_disposed || _hasLocalMutation || loaded == null) return;
-      _settings = loaded;
+      if (_disposed || loaded == null) return;
+      _settings = _pendingEdits.fold(loaded, (value, edit) => edit(value));
       notifyListeners();
     } catch (_) {
-      // Keep defaults if preferences cannot be read.
+      // Keep the current settings if preferences cannot be read.
+    } finally {
+      _pendingEdits.clear();
+      _loading = false;
+      if (_saveDirty) _scheduleSave();
     }
   }
 
@@ -142,7 +152,35 @@ class SettingsController extends ChangeNotifier {
         next.defaultTmux == _settings.defaultTmux) {
       return;
     }
-    _hasLocalMutation = true;
+    if (_loading) {
+      final previous = _settings;
+      _pendingEdits.add(
+        (loaded) => loaded.copyWith(
+          themeMode: previous.themeMode != next.themeMode
+              ? next.themeMode
+              : null,
+          colorway: previous.colorway != next.colorway ? next.colorway : null,
+          language: previous.language != next.language ? next.language : null,
+          terminalPalette: previous.terminalPalette != next.terminalPalette
+              ? next.terminalPalette
+              : null,
+          fontSize: previous.fontSize != next.fontSize ? next.fontSize : null,
+          hapticFeedback: previous.hapticFeedback != next.hapticFeedback
+              ? next.hapticFeedback
+              : null,
+          showExtraKeys: previous.showExtraKeys != next.showExtraKeys
+              ? next.showExtraKeys
+              : null,
+          allowRemoteClipboard:
+              previous.allowRemoteClipboard != next.allowRemoteClipboard
+              ? next.allowRemoteClipboard
+              : null,
+          defaultTmux: previous.defaultTmux != next.defaultTmux
+              ? next.defaultTmux
+              : null,
+        ),
+      );
+    }
     _settings = next;
     notifyListeners();
     if (persist || saver != null) {
@@ -179,10 +217,12 @@ class SettingsController extends ChangeNotifier {
 
   Future<void> flush() => _flushCompleter?.future ?? Future.value();
 
+  void retrySave() => _scheduleSave();
+
   void _scheduleSave() {
     _saveDirty = true;
     _flushCompleter ??= Completer<void>();
-    if (_savingInFlight) return;
+    if (_loading || _savingInFlight) return;
     _savingInFlight = true;
     unawaited(_drainSaves());
   }
@@ -192,7 +232,16 @@ class SettingsController extends ChangeNotifier {
       while (_saveDirty) {
         _saveDirty = false;
         final snapshot = _settings;
-        await _save(snapshot);
+        var failed = false;
+        try {
+          await _save(snapshot);
+        } catch (_) {
+          failed = true;
+        }
+        if (saveFailed != failed) {
+          saveFailed = failed;
+          if (!_disposed) notifyListeners();
+        }
       }
     } finally {
       _savingInFlight = false;
@@ -205,25 +254,21 @@ class SettingsController extends ChangeNotifier {
   }
 
   Future<void> _save(AppSettings value) async {
-    try {
-      if (saver != null) {
-        await saver!(value);
-        return;
-      }
-      await Future.wait([
-        _preferences.setString(_themeModeKey, value.themeMode.name),
-        _preferences.setString(_colorwayKey, value.colorway.name),
-        _preferences.setString(_languageKey, value.language.name),
-        _preferences.setString(_paletteKey, value.terminalPalette.name),
-        _preferences.setDouble(_fontSizeKey, value.fontSize),
-        _preferences.setBool(_hapticKey, value.hapticFeedback),
-        _preferences.setBool(_extraKeysKey, value.showExtraKeys),
-        _preferences.setBool(_remoteClipboardKey, value.allowRemoteClipboard),
-        _preferences.setBool(_defaultTmuxKey, value.defaultTmux),
-      ]);
-    } catch (_) {
-      // Non-fatal persistence failure.
+    if (saver != null) {
+      await saver!(value);
+      return;
     }
+    await Future.wait([
+      _preferences.setString(_themeModeKey, value.themeMode.name),
+      _preferences.setString(_colorwayKey, value.colorway.name),
+      _preferences.setString(_languageKey, value.language.name),
+      _preferences.setString(_paletteKey, value.terminalPalette.name),
+      _preferences.setDouble(_fontSizeKey, value.fontSize),
+      _preferences.setBool(_hapticKey, value.hapticFeedback),
+      _preferences.setBool(_extraKeysKey, value.showExtraKeys),
+      _preferences.setBool(_remoteClipboardKey, value.allowRemoteClipboard),
+      _preferences.setBool(_defaultTmuxKey, value.defaultTmux),
+    ]);
   }
 
   @override

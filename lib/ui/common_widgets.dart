@@ -38,39 +38,53 @@ Future<bool> showTermxConfirmSheet(
   BuildContext context, {
   required String title,
   String? subtitle,
+  String? message,
   String? confirmLabel,
   bool destructive = false,
 }) async {
   final l10n = context.l10n;
   final confirmed = await showTermxSheet<bool>(
     context,
-    builder: (sheetCtx) => TermxSheetFrame(
-      title: title,
-      subtitle: subtitle,
-      child: Row(
-        children: [
-          Expanded(
-            child: TermxSecondaryButton(
-              label: l10n.cancel,
-              onPressed: () => Navigator.pop(sheetCtx, false),
-            ),
-          ),
-          const SizedBox(width: TermxSpacing.itemGap),
-          Expanded(
-            flex: 2,
-            child: destructive
-                ? TermxDangerSoftButton(
-                    label: confirmLabel ?? l10n.confirm,
-                    onPressed: () => Navigator.pop(sheetCtx, true),
-                  )
-                : TermxPrimaryButton(
-                    label: confirmLabel ?? l10n.confirm,
-                    onPressed: () => Navigator.pop(sheetCtx, true),
+    builder: (sheetCtx) {
+      final palette = TermxPalette.of(sheetCtx);
+      return TermxSheetFrame(
+        title: title,
+        subtitle: subtitle,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (message != null && message.isNotEmpty) ...[
+              Text(message, style: TermxTypography.sub(palette.ink2)),
+              const SizedBox(height: TermxSpacing.s4),
+            ],
+            Row(
+              children: [
+                Expanded(
+                  child: TermxSecondaryButton(
+                    label: l10n.cancel,
+                    onPressed: () => Navigator.pop(sheetCtx, false),
                   ),
-          ),
-        ],
-      ),
-    ),
+                ),
+                const SizedBox(width: TermxSpacing.itemGap),
+                Expanded(
+                  flex: 2,
+                  child: destructive
+                      ? TermxDangerSoftButton(
+                          label: confirmLabel ?? l10n.confirm,
+                          onPressed: () => Navigator.pop(sheetCtx, true),
+                        )
+                      : TermxPrimaryButton(
+                          label: confirmLabel ?? l10n.confirm,
+                          onPressed: () => Navigator.pop(sheetCtx, true),
+                        ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    },
   );
   return confirmed == true;
 }

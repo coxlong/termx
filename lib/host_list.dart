@@ -362,6 +362,9 @@ class _HostListState extends State<HostList> {
       context,
       title: title,
       subtitle: host.address,
+      message: action == _HostAction.forgetFingerprint
+          ? l10n.forgetFingerprintDisconnects
+          : null,
       confirmLabel: isDestructive ? l10n.delete : l10n.confirm,
       destructive: isDestructive,
     );
@@ -375,14 +378,13 @@ class _HostListState extends State<HostList> {
           await widget.store.forgetPassword(host);
           _workspace.currentState?.clearHostCredentials(host.id);
         case _HostAction.forgetFingerprint:
+          _workspace.currentState?.invalidateEndpoint(host.endpoint);
           await widget.store.forgetFingerprint(host);
         case _HostAction.delete:
-          try {
-            await widget.store.forgetPrivateKey(host);
-          } catch (_) {}
-          try {
-            await widget.store.forgetPassword(host);
-          } catch (_) {}
+          await Future.wait([
+            widget.store.forgetPrivateKey(host),
+            widget.store.forgetPassword(host),
+          ]);
           await _saveTransformed(
             (hosts) => hosts.where((item) => item.id != host.id).toList(),
           );

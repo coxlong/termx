@@ -8,6 +8,7 @@ class _RawCounters {
   const _RawCounters({
     required this.at,
     required this.cpuTotal,
+    required this.hasCpuStat,
     required this.cpuIdle,
     required this.rxBytes,
     required this.txBytes,
@@ -15,6 +16,7 @@ class _RawCounters {
 
   final DateTime at;
   final int cpuTotal;
+  final bool hasCpuStat;
   final int cpuIdle;
   final int rxBytes;
   final int txBytes;
@@ -142,23 +144,20 @@ class ServerMonitorParser {
     final (iface, rxBytes, txBytes, hasNet) = _parseNet(sections['NET'] ?? '');
 
     var cpuPercent = 0;
-    var hasCpu = hasCpuStat || loadParts.isNotEmpty;
+    var hasCpu = false;
+    var hasNetRate = false;
     var netDownMbps = 0.0;
     var netUpMbps = 0.0;
 
     final prev = _previous;
     if (prev != null) {
-      if (hasCpuStat) {
+      if (hasCpuStat && prev.hasCpuStat) {
         final totalDiff = cpuTotal - prev.cpuTotal;
         final idleDiff = cpuIdle - prev.cpuIdle;
-        if (totalDiff > 0) {
-          cpuPercent = (((totalDiff - idleDiff) * 100) / totalDiff)
-              .round()
-              .clamp(0, 100);
+        if (totalDiff > 0 && idleDiff >= 0 && idleDiff <= totalDiff) {
+          cpuPercent = (((totalDiff - idleDiff) * 100) / totalDiff).round();
+          hasCpu = true;
         }
-      } else if (loadParts.isNotEmpty && cores != null && cores > 0) {
-        final load1 = double.tryParse(loadParts[0]) ?? 0;
-        cpuPercent = ((load1 / cores) * 100).round().clamp(0, 100);
       }
       final elapsedSec =
           timestamp.difference(prev.at).inMilliseconds / 1000.0;
@@ -167,19 +166,14 @@ class ServerMonitorParser {
         final txDiff = math.max(0, txBytes - prev.txBytes);
         netDownMbps = rxDiff / elapsedSec / (1024 * 1024);
         netUpMbps = txDiff / elapsedSec / (1024 * 1024);
+        hasNetRate = true;
       }
-    } else if (loadParts.isNotEmpty) {
-      final load1 = double.tryParse(loadParts[0]) ?? 0;
-      cpuPercent = ((load1 / math.max(1, cores ?? 1)) * 100)
-          .round()
-          .clamp(0, 100);
-    } else {
-      hasCpu = false;
     }
 
     _previous = _RawCounters(
       at: timestamp,
       cpuTotal: cpuTotal,
+      hasCpuStat: hasCpuStat,
       cpuIdle: cpuIdle,
       rxBytes: rxBytes,
       txBytes: txBytes,
@@ -189,14 +183,14 @@ class ServerMonitorParser {
       _cpuHistory.add(cpuPercent.toDouble());
       if (_cpuHistory.length > 16) _cpuHistory.removeAt(0);
     }
-    if (hasNet) {
+    if (hasNetRate) {
       _netHistory.add(netDownMbps + netUpMbps);
       if (_netHistory.length > 16) _netHistory.removeAt(0);
     }
 
     final rttLabel = rttMs != null ? '${rttMs}ms RTT' : '';
     final netParts = <String>[
-      if (hasNet) '↑ ${formatRate(netUpMbps)}',
+      if (hasNetRate) '↑ ${formatRate(netUpMbps)}',
       if (iface.isNotEmpty) iface,
       if (rttLabel.isNotEmpty) rttLabel,
     ];
@@ -224,7 +218,7 @@ class ServerMonitorParser {
       hasCpu: hasCpu,
       hasMem: hasMem,
       hasDisk: hasDisk,
-      hasNet: hasNet,
+      hasNet: hasNetRate,
     );
   }
 }
@@ -235,9 +229,16 @@ class ServerMonitorService {
 
   final SshClientLease lease;
   final ServerMonitorParser _parser = ServerMonitorParser();
+  SshCommand? _probe;
+  bool _closed = false;
+
+  void close() {
+    _closed = true;
+    _probe?.close();
+  }
 
   Future<ServerTelemetry> fetchSample() async {
-    if (!lease.isAlive) throw StateError('SSH connection is closed');
+    if (_closed || !lease.isAlive) throw StateError('SSH connection is closed');
     int? rttMs;
     final sw = Stopwatch()..start();
     try {
@@ -248,11 +249,19 @@ class ServerMonitorService {
       rttMs = null;
     }
 
-    final result = await lease.client
-        .runWithResult(serverMonitorProbeCommand)
-        .timeout(const Duration(seconds: 6));
-    final stdout = utf8.decode(result.stdout, allowMalformed: true);
-    return _parser.parse(stdout, rttMs: rttMs);
+    if (_closed) throw StateError('Server monitor closed');
+    final probe = SshCommand(lease.client, serverMonitorProbeCommand);
+    _probe = probe;
+    try {
+      final result = await probe.run(timeout: const Duration(seconds: 6));
+      if (result.exitCode != 0 || result.exitSignal != null) {
+        throw StateError('Server monitor probe failed');
+      }
+      final stdout = utf8.decode(result.stdout, allowMalformed: true);
+      return _parser.parse(stdout, rttMs: rttMs);
+    } finally {
+      _probe = null;
+    }
   }
 }
 
@@ -282,7 +291,8 @@ String _shortenOsName(String raw) {
 double? _parseOptionalDouble(String raw) {
   final first = raw.trim().split(RegExp(r'\s+')).firstOrNull ?? '';
   if (first.isEmpty) return null;
-  return double.tryParse(first);
+  final value = double.tryParse(first);
+  return value != null && value.isFinite && value >= 0 ? value : null;
 }
 
 String formatUptime(double seconds) {

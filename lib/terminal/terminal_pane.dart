@@ -30,6 +30,7 @@ class TerminalPane extends StatefulWidget {
     required this.settingsController,
     required this.tmuxSession,
     required this.isVisible,
+    required this.keepConnectionActive,
     required this.dockMinimized,
     required this.onSetDockMinimized,
     required this.onOpenMonitor,
@@ -48,6 +49,7 @@ class TerminalPane extends StatefulWidget {
   final SettingsController settingsController;
   final String? tmuxSession;
   final bool isVisible;
+  final bool keepConnectionActive;
   final bool dockMinimized;
   final ValueChanged<bool> onSetDockMinimized;
   final VoidCallback onOpenMonitor;
@@ -109,8 +111,6 @@ class TerminalPaneState extends State<TerminalPane>
     return result.reversed.toList(growable: false);
   }
 
-  void sendShellLine(String cmd) => _connection?.send('$cmd\r');
-
   void closeSoftKeyboard() {
     _terminalViewKey.currentState?.closeKeyboard();
     _focusNode.unfocus();
@@ -144,7 +144,9 @@ class TerminalPaneState extends State<TerminalPane>
   @override
   void didUpdateWidget(covariant TerminalPane oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!oldWidget.isVisible && widget.isVisible) _recoverIfNeeded();
+    if (!oldWidget.keepConnectionActive && widget.keepConnectionActive) {
+      _recoverIfNeeded();
+    }
   }
 
   @override
@@ -174,7 +176,7 @@ class TerminalPaneState extends State<TerminalPane>
   }
 
   void _recoverIfNeeded() {
-    if (!mounted || !widget.isVisible || _appInBackground) return;
+    if (!mounted || !widget.keepConnectionActive || _appInBackground) return;
     if (_state == TerminalPaneStatus.connected) {
       unawaited(_verifyAndReconnectIfDead());
     } else if (_state == TerminalPaneStatus.disconnected &&
@@ -194,7 +196,7 @@ class TerminalPaneState extends State<TerminalPane>
           mounted &&
           _connection == connection &&
           _state == TerminalPaneStatus.connected) {
-        if (widget.isVisible && !_appInBackground) {
+        if (widget.keepConnectionActive && !_appInBackground) {
           unawaited(_autoReconnect());
         } else {
           _autoReconnectEligible = true;
@@ -288,16 +290,12 @@ class TerminalPaneState extends State<TerminalPane>
 
   void reconnect() {
     _autoReconnectEligible = false;
-    _connectGeneration++;
-    _closeConnection();
     unawaited(_connect(forcePrompt: false, reuseLiveLease: false));
   }
 
   void reconnectWithPrompt() {
     _autoReconnectEligible = false;
     widget.clearSessionCredentials();
-    _connectGeneration++;
-    _closeConnection();
     unawaited(_connect(forcePrompt: true, reuseLiveLease: false));
   }
 
@@ -338,22 +336,6 @@ class TerminalPaneState extends State<TerminalPane>
     } else {
       widget.onSetDockMinimized(false);
       viewState.requestKeyboard();
-    }
-  }
-
-  Future<String?> _safeReadPrivateKey(HostProfile host) async {
-    try {
-      return await widget.store.readPrivateKey(host);
-    } on NoSuchMethodError {
-      return null;
-    }
-  }
-
-  Future<String?> _safeReadPassword(HostProfile host) async {
-    try {
-      return await widget.store.readPassword(host);
-    } catch (_) {
-      return null;
     }
   }
 
@@ -430,9 +412,9 @@ class TerminalPaneState extends State<TerminalPane>
     String? savedPassword;
     try {
       if (host.authMethod == AuthMethod.privateKey) {
-        savedKey = await _safeReadPrivateKey(host);
+        savedKey = await store.readPrivateKey(host);
       } else {
-        savedPassword = await _safeReadPassword(host);
+        savedPassword = await store.readPassword(host);
       }
     } catch (_) {
       if (mounted && generation == _connectGeneration) {
@@ -595,7 +577,7 @@ class TerminalPaneState extends State<TerminalPane>
         _closeConnection();
         await Future<void>.delayed(const Duration(milliseconds: 1200));
         if (!mounted || generation != _connectGeneration) return;
-        if (_appInBackground || !widget.isVisible) {
+        if (_appInBackground || !widget.keepConnectionActive) {
           _autoReconnectEligible = true;
           _finish(context.l10n.disconnectedInBackground);
           return;
@@ -687,11 +669,11 @@ class TerminalPaneState extends State<TerminalPane>
       final exitSignal = connection.exitSignal;
       final unexpectedDrop = exitCode == null && exitSignal == null;
       if (unexpectedDrop) {
-        if (!_appInBackground && widget.isVisible && _wasStableConnection()) {
+        if (!_appInBackground && widget.keepConnectionActive && _wasStableConnection()) {
           unawaited(_autoReconnect());
           return;
         }
-        if (_appInBackground || !widget.isVisible) {
+        if (_appInBackground || !widget.keepConnectionActive) {
           _autoReconnectEligible = true;
           _finish(l10n.disconnectedInBackground);
         } else {
@@ -716,7 +698,7 @@ class TerminalPaneState extends State<TerminalPane>
           _connection != connection) {
         return;
       }
-      if (!_appInBackground && widget.isVisible && _wasStableConnection()) {
+      if (!_appInBackground && widget.keepConnectionActive && _wasStableConnection()) {
         unawaited(_autoReconnect());
         return;
       }

@@ -9,6 +9,7 @@ import 'l10n/termx_l10n.dart';
 import 'monitor/server_monitor_sheet.dart';
 import 'settings_sheet.dart';
 import 'settings_store.dart';
+import 'sftp/log_tail_sheet.dart';
 import 'sftp/sftp_pane.dart';
 import 'ssh_connection.dart';
 import 'terminal/terminal_overlays.dart';
@@ -206,6 +207,18 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
       changed = true;
     }
     if (changed && mounted) {
+      setState(() {});
+      _notifyTabsChanged();
+    }
+  }
+
+  void invalidateEndpoint(String endpoint) {
+    for (final tab in _tabs) {
+      if (tab.host.endpoint.toLowerCase() != endpoint.toLowerCase()) continue;
+      tab.pane.currentState?.invalidateConnection();
+      tab.status = TerminalPaneStatus.disconnected;
+    }
+    if (mounted) {
       setState(() {});
       _notifyTabsChanged();
     }
@@ -585,7 +598,7 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
           return;
         }
         try {
-          await conn.killTmuxSession(tmux);
+          await conn.killNamedTmuxSession(tmux);
           if (mounted) _close(active);
         } catch (_) {
           if (mounted) showTermxToast(context, l10n.tmuxKillFailed);
@@ -871,10 +884,7 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                                   child: SftpPane(
                                     key: ValueKey('sftp-${active.host.id}'),
                                     host: active.host,
-                                    isConnected:
-                                        active.status ==
-                                        TerminalPaneStatus.connected,
-                                    getLease: () => _findLiveConnection(
+                                    lease: _findLiveConnection(
                                       active.host,
                                       preferred: active,
                                     )?.lease,
@@ -883,10 +893,17 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                                     onReconnect: () =>
                                         active.pane.currentState?.reconnect(),
                                     onTailInTerminal: (remotePath) {
-                                      _setPane(_WorkspacePane.term);
-                                      active.pane.currentState?.sendShellLine(
-                                        'tail -f ${quotePosixShellArgument(remotePath)}',
-                                      );
+                                      final lease = _findLiveConnection(
+                                        active.host,
+                                        preferred: active,
+                                      )?.lease;
+                                      if (lease != null) {
+                                        unawaited(showLogTailSheet(
+                                          context,
+                                          lease: lease,
+                                          path: remotePath,
+                                        ));
+                                      }
                                     },
                                   ),
                                 ),
@@ -1084,6 +1101,7 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                         widget.isVisible &&
                         _pane == _WorkspacePane.term &&
                         tab == active,
+                    keepConnectionActive: widget.isVisible && tab == active,
                     dockMinimized: _dockMinimized.value,
                     onSetDockMinimized: (v) => _dockMinimized.value = v,
                     onOpenMonitor: _openMonitorSheet,

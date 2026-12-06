@@ -23,8 +23,7 @@ class SftpPane extends StatefulWidget {
   const SftpPane({
     super.key,
     required this.host,
-    required this.isConnected,
-    required this.getLease,
+    required this.lease,
     required this.onBackToTerminal,
     this.onReconnect,
     this.onTailInTerminal,
@@ -34,8 +33,7 @@ class SftpPane extends StatefulWidget {
   });
 
   final HostProfile host;
-  final bool isConnected;
-  final SshClientLease? Function() getLease;
+  final SshClientLease? lease;
   final VoidCallback onBackToTerminal;
   final VoidCallback? onReconnect;
   final void Function(String remotePath)? onTailInTerminal;
@@ -50,13 +48,14 @@ class SftpPane extends StatefulWidget {
 
 class SftpPaneState extends State<SftpPane> {
   SftpBackend? _backend;
-  SshClientLease? _boundLease;
+  int _listGeneration = 0;
 
   String _currentPath = '/';
   List<SftpEntry> _entries = const [];
   bool _loading = true;
   bool _notConnected = false;
   bool _loadError = false;
+  String? _resumePath;
 
   bool _showHidden = false;
   SftpSortMode _sortMode = SftpSortMode.name;
@@ -67,15 +66,17 @@ class SftpPaneState extends State<SftpPane> {
   @override
   void initState() {
     super.initState();
-    unawaited(_initAndLoad());
+    _bindBackend();
   }
 
   @override
   void didUpdateWidget(covariant SftpPane oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.host.id != widget.host.id ||
-        (!oldWidget.isConnected && widget.isConnected)) {
-      unawaited(_initAndLoad(resetPath: oldWidget.host.id != widget.host.id));
+    if (!identical(oldWidget.lease, widget.lease) ||
+        !identical(oldWidget.backendOverride, widget.backendOverride) ||
+        oldWidget.host.id != widget.host.id ||
+        !oldWidget.host.hasSameConnectionAs(widget.host)) {
+      _bindBackend(previous: oldWidget);
     }
   }
 
@@ -85,85 +86,72 @@ class SftpPaneState extends State<SftpPane> {
     super.dispose();
   }
 
-  Future<SftpBackend?> _ensureBackend() async {
-    if (widget.backendOverride != null) {
-      return _backend = widget.backendOverride;
+  SftpBackend? get _connectedBackend =>
+      widget.backendOverride != null || widget.lease?.isAlive == true
+      ? _backend
+      : null;
+
+  void _bindBackend({SftpPane? previous}) {
+    if (previous?.backendOverride == null) unawaited(_backend?.close());
+    final lease = widget.lease;
+    _backend = widget.backendOverride ??
+        (lease != null && lease.isAlive ? SshSftpBackend(lease) : null);
+    final sameHost = previous != null &&
+        previous.host.id == widget.host.id &&
+        previous.host.hasSameConnectionAs(widget.host);
+    if (!sameHost) {
+      _currentPath = '/';
+      _resumePath = null;
     }
-    final lease = widget.getLease();
-    if (lease == null || !lease.isAlive) return null;
-    if (!identical(_boundLease, lease) || _backend == null) {
-      await _backend?.close();
-      _boundLease = lease;
-      _backend = SshSftpBackend(lease);
-    }
-    return _backend;
+    _entries = const [];
+    _xferLabel = null;
+    unawaited(_loadDirectory(path: _resumePath, initial: true));
   }
 
-  Future<void> _initAndLoad({bool resetPath = true}) async {
+  Future<void> _loadDirectory({String? path, bool initial = false}) async {
+    final generation = ++_listGeneration;
+    final backend = _connectedBackend;
     setState(() {
-      _loading = true;
-      _notConnected = false;
+      _loading = backend != null;
+      _notConnected = backend == null;
       _loadError = false;
+      if (backend == null) _entries = const [];
     });
-    final backend = await _ensureBackend();
-    if (backend == null) {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _entries = const [];
-        _notConnected = true;
-      });
-      return;
-    }
+    if (backend == null) return;
+    bool isCurrent() =>
+        mounted && generation == _listGeneration &&
+        identical(backend, _connectedBackend);
     try {
-      final path = resetPath
-          ? await backend.resolveInitialPath()
-          : _currentPath;
-      final list = await backend.listDirectory(path);
-      if (!mounted) return;
+      final target = path ?? await backend.resolveInitialPath();
+      if (!isCurrent()) return;
+      final entries = await backend.listDirectory(target);
+      if (!isCurrent()) return;
       setState(() {
-        _currentPath = normalizeRemotePath(path);
-        _entries = list;
+        _currentPath = normalizeRemotePath(target);
+        _resumePath = _currentPath;
+        _entries = entries;
         _loading = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || generation != _listGeneration) return;
       setState(() {
         _loading = false;
-        _loadError = true;
+        _notConnected = _connectedBackend == null;
+        _loadError = !_notConnected && initial;
       });
+      if (path != null && !initial && !_notConnected) {
+        showTermxToast(context, context.l10n.sftpAccessDenied(path));
+      }
     }
   }
 
   Future<void> _navigateTo(String path) async {
-    final backend = await _ensureBackend();
-    if (backend == null) {
-      widget.onReconnect?.call();
-      return;
-    }
-    final target = normalizeRemotePath(path);
-    setState(() {
-      _loading = true;
-      _notConnected = false;
-      _loadError = false;
-    });
-    try {
-      final list = await backend.listDirectory(target);
-      if (!mounted) return;
-      setState(() {
-        _currentPath = target;
-        _entries = list;
-        _loading = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _loading = false);
-      showTermxToast(context, context.l10n.sftpAccessDenied(target));
-    }
+    if (_connectedBackend == null) widget.onReconnect?.call();
+    await _loadDirectory(path: path);
   }
 
   Future<void> _downloadEntry(SftpEntry entry) async {
-    final backend = await _ensureBackend();
+    final backend = _connectedBackend;
     if (backend == null || !mounted) return;
     final l10n = context.l10n;
     setState(() {
@@ -179,57 +167,78 @@ class SftpPaneState extends State<SftpPane> {
         entry.fullPath,
         tempFile,
         onProgress: (p) {
-          if (mounted) setState(() => _xferProgress = p);
+          if (mounted && identical(backend, _connectedBackend)) {
+            setState(() => _xferProgress = p);
+          }
         },
       );
+      if (!mounted || !identical(backend, _connectedBackend)) {
+        throw StateError('The SFTP connection changed');
+      }
       final saver =
           widget.saveDownloadedFileOverride ??
           DeviceFileTransfer.saveDownloadedFile;
       final location = await saver(tempFile, entry.name);
-      if (!mounted) return;
+      if (!mounted || !identical(backend, _connectedBackend)) return;
       setState(() => _xferLabel = null);
       showTermxToast(context, l10n.downloaded(entry.name, location));
     } catch (_) {
       try {
         if (await tempFile.exists()) await tempFile.delete();
       } catch (_) {}
-      if (!mounted) return;
+      if (!mounted || !identical(backend, _connectedBackend)) return;
       setState(() => _xferLabel = null);
       showTermxToast(context, l10n.downloadFailed(entry.name));
     }
   }
 
   Future<void> _uploadLocalFile() async {
-    final backend = await _ensureBackend();
+    final backend = _connectedBackend;
     if (backend == null || !mounted) return;
     final l10n = context.l10n;
     final picker =
         widget.pickLocalFileOverride ?? DeviceFileTransfer.pickLocalFile;
-    final picked = await picker();
-    if (picked == null || !mounted) return;
-    final remotePath = joinRemotePath(_currentPath, picked.name);
-    setState(() {
-      _xferLabel = l10n.uploading(picked.name);
-      _xferProgress = 0.08;
-    });
+    final directory = _currentPath;
+    PickedLocalFile? picked;
     try {
+      picked = await picker();
+      if (picked == null || !mounted) return;
+      if (!identical(backend, _connectedBackend)) {
+        throw StateError('The SFTP connection changed');
+      }
+      if (!isRemoteFileName(picked.name)) {
+        showTermxToast(context, l10n.invalidName);
+        return;
+      }
+      final remotePath = joinRemotePath(directory, picked.name);
+      setState(() {
+        _xferLabel = l10n.uploading(picked!.name);
+        _xferProgress = 0.08;
+      });
       await backend.uploadFromFile(
         picked.file,
         remotePath,
         onProgress: (p) {
-          if (mounted) setState(() => _xferProgress = p);
+          if (mounted && identical(backend, _connectedBackend)) {
+            setState(() => _xferProgress = p);
+          }
         },
       );
-      if (!mounted) return;
+      if (!mounted || !identical(backend, _connectedBackend)) return;
       setState(() => _xferLabel = null);
       showTermxToast(context, l10n.uploaded(picked.name));
       await _navigateTo(_currentPath);
-    } catch (_) {
-      if (!mounted) return;
+    } catch (error) {
+      if (!mounted || !identical(backend, _connectedBackend)) return;
       setState(() => _xferLabel = null);
-      showTermxToast(context, l10n.uploadFailed(picked.name));
+      final name = picked?.name;
+      showTermxToast(context, switch (error) {
+        SftpDestinationExists() when name != null => l10n.sftpNameExists(name),
+        _ when name != null => l10n.uploadFailed(name),
+        _ => l10n.sftpPickFailed,
+      });
     } finally {
-      if (widget.pickLocalFileOverride == null) {
+      if (picked != null && widget.pickLocalFileOverride == null) {
         try {
           if (await picked.file.exists()) await picked.file.delete();
         } catch (_) {}
@@ -237,9 +246,14 @@ class SftpPaneState extends State<SftpPane> {
     }
   }
 
-  Future<void> _saveEditedEntry(SftpEntry entry, Uint8List bytes) async {
-    final backend = await _ensureBackend();
-    if (backend == null || !mounted) return;
+  Future<void> _saveEditedEntry(
+    SftpBackend backend,
+    SftpEntry entry,
+    Uint8List bytes,
+  ) async {
+    if (!mounted || !identical(backend, _connectedBackend)) {
+      throw StateError('The SFTP connection changed');
+    }
     final l10n = context.l10n;
     setState(() {
       _xferLabel = l10n.uploading(entry.name);
@@ -250,21 +264,27 @@ class SftpPaneState extends State<SftpPane> {
         entry.fullPath,
         bytes,
         onProgress: (p) {
-          if (mounted) setState(() => _xferProgress = p);
+          if (mounted && identical(backend, _connectedBackend)) {
+            setState(() => _xferProgress = p);
+          }
         },
       );
-      if (!mounted) return;
+      if (!mounted || !identical(backend, _connectedBackend)) {
+        throw StateError('The SFTP connection changed');
+      }
       setState(() => _xferLabel = null);
       showTermxToast(context, l10n.savedAndUploaded(entry.name));
       unawaited(_navigateTo(_currentPath));
     } catch (_) {
-      if (mounted) setState(() => _xferLabel = null);
+      if (mounted && identical(backend, _connectedBackend)) {
+        setState(() => _xferLabel = null);
+      }
       rethrow;
     }
   }
 
   Future<void> _openCreateOrUploadMenu() async {
-    final backend = await _ensureBackend();
+    final backend = _connectedBackend;
     if (backend == null || !mounted) return;
     final l10n = context.l10n;
     final choice = await showTermxSheet<_SftpCreateChoice>(
@@ -306,7 +326,9 @@ class SftpPaneState extends State<SftpPane> {
         ),
       ),
     );
-    if (choice == null || !mounted) return;
+    if (choice == null || !mounted || !identical(backend, _connectedBackend)) {
+      return;
+    }
     if (choice == _SftpCreateChoice.uploadLocal) {
       await _uploadLocalFile();
       return;
@@ -315,20 +337,23 @@ class SftpPaneState extends State<SftpPane> {
   }
 
   Future<void> _promptCreateItem({required bool isDir}) async {
-    final backend = await _ensureBackend();
+    final backend = _connectedBackend;
     if (backend == null || !mounted) return;
     final l10n = context.l10n;
+    final path = _currentPath;
     final result = await showTermxSheet<({String name, String content})>(
       context,
       builder: (_) =>
-          _CreateRemoteItemSheet(currentPath: _currentPath, isDir: isDir),
+          _CreateRemoteItemSheet(currentPath: path, isDir: isDir),
     );
-    if (result == null || !mounted) return;
-    final targetPath = joinRemotePath(_currentPath, result.name);
+    if (result == null || !mounted || !identical(backend, _connectedBackend)) {
+      return;
+    }
+    final targetPath = joinRemotePath(path, result.name);
     if (isDir) {
       try {
         await backend.makeDirectory(targetPath);
-        if (!mounted) return;
+        if (!mounted || !identical(backend, _connectedBackend)) return;
         showTermxToast(context, l10n.folderCreated(result.name));
         await _navigateTo(_currentPath);
       } catch (_) {
@@ -343,25 +368,31 @@ class SftpPaneState extends State<SftpPane> {
       _xferProgress = 0.2;
     });
     try {
-      await backend.writeFileBytes(
+      await backend.createFileBytes(
         targetPath,
         Uint8List.fromList(utf8.encode(result.content)),
         onProgress: (p) {
-          if (mounted) setState(() => _xferProgress = p);
+          if (mounted && identical(backend, _connectedBackend)) {
+            setState(() => _xferProgress = p);
+          }
         },
       );
-      if (!mounted) return;
+      if (!mounted || !identical(backend, _connectedBackend)) return;
       setState(() => _xferLabel = null);
       showTermxToast(context, l10n.uploaded(result.name));
       await _navigateTo(_currentPath);
-    } catch (_) {
-      if (!mounted) return;
+    } catch (error) {
+      if (!mounted || !identical(backend, _connectedBackend)) return;
       setState(() => _xferLabel = null);
-      showTermxToast(context, l10n.uploadFailed(result.name));
+      showTermxToast(context, error is SftpDestinationExists
+          ? l10n.sftpNameExists(result.name)
+          : l10n.uploadFailed(result.name));
     }
   }
 
   Future<void> _showEntryActions(SftpEntry entry) async {
+    final backend = _connectedBackend;
+    if (backend == null) return;
     final l10n = context.l10n;
     final action = await showTermxSheet<_SftpItemAction>(
       context,
@@ -399,7 +430,9 @@ class SftpPaneState extends State<SftpPane> {
         ),
       ),
     );
-    if (action == null || !mounted) return;
+    if (action == null || !mounted || !identical(backend, _connectedBackend)) {
+      return;
+    }
     switch (action) {
       case _SftpItemAction.download:
         await _downloadEntry(entry);
@@ -414,27 +447,36 @@ class SftpPaneState extends State<SftpPane> {
   }
 
   Future<void> _renameEntry(SftpEntry entry) async {
-    final backend = await _ensureBackend();
+    final backend = _connectedBackend;
     if (backend == null || !mounted) return;
     final l10n = context.l10n;
     final nextName = await showTermxSheet<String>(
       context,
       builder: (_) => _RenameItemSheet(initialName: entry.name),
     );
-    if (nextName == null || nextName == entry.name || !mounted) return;
+    if (nextName == null || nextName == entry.name || !mounted ||
+        !identical(backend, _connectedBackend)) {
+      return;
+    }
     final target = joinRemotePath(parentRemotePath(entry.fullPath), nextName);
     try {
       await backend.rename(entry.fullPath, target);
-      if (!mounted) return;
+      if (!mounted || !identical(backend, _connectedBackend)) return;
       showTermxToast(context, l10n.renamed(nextName));
       await _navigateTo(_currentPath);
-    } catch (_) {
-      if (mounted) showTermxToast(context, l10n.renameFailed(entry.name));
+    } catch (error) {
+      if (!mounted || !identical(backend, _connectedBackend)) return;
+      showTermxToast(
+        context,
+        error is SftpDestinationExists
+            ? l10n.sftpNameExists(nextName)
+            : l10n.renameFailed(entry.name),
+      );
     }
   }
 
   Future<void> _deleteEntry(SftpEntry entry) async {
-    final backend = await _ensureBackend();
+    final backend = _connectedBackend;
     if (backend == null || !mounted) return;
     final l10n = context.l10n;
     final ok = await showTermxConfirmSheet(
@@ -443,10 +485,10 @@ class SftpPaneState extends State<SftpPane> {
       confirmLabel: l10n.delete,
       destructive: true,
     );
-    if (!ok || !mounted) return;
+    if (!ok || !mounted || !identical(backend, _connectedBackend)) return;
     try {
       await backend.remove(entry.fullPath, isDirectory: entry.isDirectory);
-      if (!mounted) return;
+      if (!mounted || !identical(backend, _connectedBackend)) return;
       showTermxToast(context, l10n.deleted(entry.name));
       await _navigateTo(_currentPath);
     } catch (_) {
@@ -459,18 +501,24 @@ class SftpPaneState extends State<SftpPane> {
       unawaited(_navigateTo(entry.fullPath));
       return;
     }
-    final backend = _backend;
+    final backend = _connectedBackend;
     if (backend == null) return;
     unawaited(
       showSftpFilePreviewSheet(
         context,
         entry: entry,
         backend: backend,
-        onDownload: _downloadEntry,
-        onSaveEdited: _saveEditedEntry,
+        onDownload: (entry) async {
+          if (identical(backend, _connectedBackend)) await _downloadEntry(entry);
+        },
+        onSaveEdited: (entry, bytes) => _saveEditedEntry(backend, entry, bytes),
         onTailInTerminal: widget.onTailInTerminal == null
             ? null
-            : (e) => widget.onTailInTerminal!(e.fullPath),
+            : (e) {
+                if (identical(backend, _connectedBackend)) {
+                  widget.onTailInTerminal?.call(e.fullPath);
+                }
+              },
       ),
     );
   }
@@ -565,7 +613,7 @@ class SftpPaneState extends State<SftpPane> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     TermxLiveDot(
-                      tone: widget.isConnected
+                      tone: _connectedBackend != null
                           ? TermxDotTone.live
                           : TermxDotTone.warn,
                       size: TermxSizes.dotSm,
@@ -805,7 +853,7 @@ class SftpPaneState extends State<SftpPane> {
                 if (_notConnected && widget.onReconnect != null) {
                   widget.onReconnect!();
                 } else {
-                  unawaited(_initAndLoad(resetPath: false));
+                  unawaited(_loadDirectory(path: _resumePath, initial: true));
                 }
               },
             ),
@@ -1178,8 +1226,8 @@ class _CreateRemoteItemSheetState extends State<_CreateRemoteItemSheet> {
   }
 
   void _submit() {
-    final name = _name.text.trim();
-    if (name.isEmpty || name.contains('/') || name == '.' || name == '..') {
+    final name = _name.text;
+    if (!isRemoteFileName(name)) {
       setState(() => _error = context.l10n.invalidName);
       return;
     }
@@ -1256,8 +1304,8 @@ class _RenameItemSheetState extends State<_RenameItemSheet> {
   }
 
   void _submit() {
-    final name = _name.text.trim();
-    if (name.isEmpty || name.contains('/') || name == '.' || name == '..') {
+    final name = _name.text;
+    if (!isRemoteFileName(name)) {
       setState(() => _error = context.l10n.invalidName);
       return;
     }

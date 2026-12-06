@@ -131,20 +131,24 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
     if (_saving || _truncated) return;
     setState(() => _saving = true);
     try {
-      final bytes = Uint8List.fromList(utf8.encode(_editor.text));
+      final text = _editor.text;
+      final bytes = Uint8List.fromList(utf8.encode(text));
       await widget.onSaveEdited(widget.entry, bytes);
       if (!mounted) return;
       setState(() {
-        _text = _editor.text;
+        _text = text;
         _bytes = bytes;
         _currentSizeBytes = bytes.length;
         _editing = false;
         _saving = false;
       });
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
-      showTermxToast(context, context.l10n.uploadFailed(widget.entry.name));
+      final l10n = context.l10n;
+      showTermxToast(context, error is SftpSafeReplaceUnavailable
+          ? l10n.sftpSafeReplaceUnavailable
+          : l10n.uploadFailed(widget.entry.name));
     }
   }
 
@@ -270,6 +274,7 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
           ),
           child: TextField(
             controller: _editor,
+            readOnly: _saving,
             maxLines: 14,
             minLines: 8,
             style: TermxTypography.mono(

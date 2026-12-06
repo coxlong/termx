@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
@@ -32,7 +33,8 @@ class SftpEntry {
   bool get isDirectory => kind == SftpEntryKind.dir;
   bool get isHidden => name.startsWith('.');
   String get sizeLabel => isDirectory ? '' : formatFileSize(sizeBytes);
-  String modifiedLabel(TermxL10n l10n) => formatLocalizedMtime(modifiedAt, l10n);
+  String modifiedLabel(TermxL10n l10n) =>
+      formatLocalizedMtime(modifiedAt, l10n);
 }
 
 class SftpReadResult {
@@ -105,6 +107,14 @@ class DeviceFileTransfer {
 }
 
 /// Abstract SFTP session interface for real SSH or in-memory test fakes.
+class SftpDestinationExists implements Exception {
+  const SftpDestinationExists();
+}
+
+class SftpSafeReplaceUnavailable implements Exception {
+  const SftpSafeReplaceUnavailable();
+}
+
 abstract class SftpBackend {
   Future<String> resolveInitialPath();
   Future<List<SftpEntry>> listDirectory(String path);
@@ -116,6 +126,11 @@ abstract class SftpBackend {
   Future<void> downloadToFile(
     String remotePath,
     File destination, {
+    void Function(double progress)? onProgress,
+  });
+  Future<void> createFileBytes(
+    String path,
+    Uint8List bytes, {
     void Function(double progress)? onProgress,
   });
   Future<void> writeFileBytes(
@@ -140,24 +155,75 @@ class SshSftpBackend implements SftpBackend {
 
   final SshClientLease lease;
   SftpClient? _client;
+  SftpClient? _openingClient;
   Future<SftpClient>? _opening;
+  bool _closed = false;
 
   Future<SftpClient> _ensureClient() async {
-    if (!lease.isAlive) throw StateError('SSH connection is closed');
-    if (_client != null) return _client!;
-    return _opening ??= lease.client.sftp().then((sftp) {
-      _client = sftp;
-      return sftp;
-    });
+    if (_closed || !lease.isAlive) throw StateError('SSH connection is closed');
+    if (_client case final client?) return client;
+    final opening = _opening ??= _openClient();
+    try {
+      return await opening;
+    } finally {
+      if (identical(_opening, opening)) _opening = null;
+    }
+  }
+
+  Future<SftpClient> _openClient() async {
+    var expired = false;
+    SftpClient? openingClient;
+    try {
+      final client = await lease.client
+          .sftp()
+          .then((client) async {
+            if (_closed || expired) {
+              client.close().ignore();
+              throw StateError('SFTP channel opening was cancelled');
+            }
+            openingClient = _openingClient = client;
+            await client.handshake;
+            return client;
+          })
+          .timeout(const Duration(seconds: 10));
+      if (_closed) throw StateError('SFTP channel is closed');
+      return _client = client;
+    } catch (_) {
+      expired = true;
+      openingClient?.close().ignore();
+      rethrow;
+    } finally {
+      if (identical(_openingClient, openingClient)) _openingClient = null;
+    }
+  }
+
+  Future<T> _request<T>(
+    SftpClient client,
+    Future<T> request, [
+    Duration timeout = const Duration(seconds: 8),
+  ]) async {
+    try {
+      return await request.timeout(timeout);
+    } on TimeoutException {
+      _resetClient(client);
+      rethrow;
+    } on SftpAbortError {
+      _resetClient(client);
+      rethrow;
+    }
+  }
+
+  void _resetClient(SftpClient client) {
+    if (identical(_client, client)) _client = null;
+    client.close().ignore();
   }
 
   @override
   Future<String> resolveInitialPath() async {
     final sftp = await _ensureClient();
     try {
-      final path = await sftp.absolute('.').timeout(const Duration(seconds: 6));
-      return normalizeRemotePath(path);
-    } catch (_) {
+      return normalizeRemotePath(await _request(sftp, sftp.absolute('.')));
+    } on SftpStatusError {
       return '/';
     }
   }
@@ -166,11 +232,15 @@ class SshSftpBackend implements SftpBackend {
   Future<List<SftpEntry>> listDirectory(String path) async {
     final sftp = await _ensureClient();
     final norm = normalizeRemotePath(path);
-    final raw = await sftp.listdir(norm).timeout(const Duration(seconds: 10));
+    final raw = await _request(
+      sftp,
+      sftp.listdir(norm),
+      const Duration(seconds: 10),
+    );
     final entries = <SftpEntry>[];
     for (final item in raw) {
       final name = item.filename;
-      if (name == '.' || name == '..') continue;
+      if (!isRemoteFileName(name)) continue;
       final full = joinRemotePath(norm, name);
       final isDir = item.attr.isDirectory;
       final size = item.attr.size ?? 0;
@@ -200,29 +270,31 @@ class SshSftpBackend implements SftpBackend {
     void Function(double progress)? onProgress,
   }) async {
     final sftp = await _ensureClient();
-    final file = await sftp
-        .open(path, mode: SftpFileOpenMode.read)
-        .timeout(const Duration(seconds: 8));
+    final file = await _request(sftp, sftp.open(path));
     try {
-      final stat = await file.stat();
+      final stat = await _request(sftp, file.stat());
       final total = stat.size ?? 0;
       final limit = maxBytes + 1;
       final toRead = total > 0 && total < limit ? total : limit;
       final builder = BytesBuilder(copy: false);
-      await for (final chunk in file.read(
-        length: toRead,
-        onProgress: (bytesRead) {
-          if (toRead > 0) {
-            onProgress?.call((bytesRead / toRead).clamp(0.0, 1.0));
-          }
-        },
-      )) {
+      await for (final chunk
+          in file
+              .read(
+                length: toRead,
+                onProgress: (bytesRead) {
+                  if (toRead > 0) {
+                    onProgress?.call((bytesRead / toRead).clamp(0.0, 1.0));
+                  }
+                },
+              )
+              .timeout(const Duration(seconds: 30))) {
         builder.add(chunk);
         if (builder.length >= limit) break;
       }
       onProgress?.call(1.0);
       final raw = builder.takeBytes();
-      final truncated = raw.length > maxBytes || (total > 0 && total > maxBytes);
+      final truncated =
+          raw.length > maxBytes || (total > 0 && total > maxBytes);
       final bytes = raw.length > maxBytes
           ? Uint8List.sublistView(raw, 0, maxBytes)
           : raw;
@@ -231,8 +303,11 @@ class SshSftpBackend implements SftpBackend {
         totalBytes: total > 0 ? total : bytes.length,
         truncated: truncated,
       );
+    } on TimeoutException {
+      _resetClient(sftp);
+      rethrow;
     } finally {
-      await file.close();
+      await _closeFile(sftp, file);
     }
   }
 
@@ -243,15 +318,15 @@ class SshSftpBackend implements SftpBackend {
     void Function(double progress)? onProgress,
   }) async {
     final sftp = await _ensureClient();
-    final file = await sftp
-        .open(remotePath, mode: SftpFileOpenMode.read)
-        .timeout(const Duration(seconds: 8));
+    final file = await _request(sftp, sftp.open(remotePath));
     final sink = destination.openWrite();
     try {
-      final stat = await file.stat();
+      final stat = await _request(sftp, file.stat());
       final total = stat.size ?? 0;
       var received = 0;
-      await for (final chunk in file.read()) {
+      await for (final chunk in file.read().timeout(
+        const Duration(seconds: 30),
+      )) {
         sink.add(chunk);
         received += chunk.length;
         if (total > 0) {
@@ -260,10 +335,29 @@ class SshSftpBackend implements SftpBackend {
       }
       await sink.flush();
       onProgress?.call(1.0);
+    } on TimeoutException {
+      _resetClient(sftp);
+      rethrow;
     } finally {
-      await sink.close();
-      await file.close();
+      try {
+        await sink.close();
+      } finally {
+        await _closeFile(sftp, file);
+      }
     }
+  }
+
+  @override
+  Future<void> createFileBytes(
+    String path,
+    Uint8List bytes, {
+    void Function(double progress)? onProgress,
+  }) async {
+    final sftp = await _ensureClient();
+    await _createExclusive(sftp, path, (file) async {
+      await _request(sftp, file.writeBytes(bytes), const Duration(seconds: 30));
+    });
+    onProgress?.call(1.0);
   }
 
   @override
@@ -273,23 +367,64 @@ class SshSftpBackend implements SftpBackend {
     void Function(double progress)? onProgress,
   }) async {
     final sftp = await _ensureClient();
-    final file = await sftp
-        .open(
-          path,
-          mode:
-              SftpFileOpenMode.create |
-              SftpFileOpenMode.write |
-              SftpFileOpenMode.truncate,
-        )
-        .timeout(const Duration(seconds: 8));
-    try {
-      onProgress?.call(0.18);
-      await file.writeBytes(bytes).timeout(const Duration(seconds: 30));
-      onProgress?.call(1.0);
-    } finally {
-      await file.close();
+    final handshake = await sftp.handshake;
+    final original = await _request(sftp, sftp.stat(path, followLink: false));
+    final mode = original.mode;
+    if (handshake.extensions['posix-rename@openssh.com'] != '1' ||
+        mode == null ||
+        mode.type != SftpFileType.regularFile ||
+        (mode.value & 0xc00) != 0) {
+      throw const SftpSafeReplaceUnavailable();
     }
+
+    final suffix = List.generate(
+      16,
+      (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
+    final temporaryPath = joinRemotePath(
+      parentRemotePath(path),
+      '.termx-$suffix',
+    );
+    await _createExclusive(sftp, temporaryPath, (file) async {
+      await _request(
+        sftp,
+        file.setStat(SftpFileAttrs(mode: const SftpFileMode.value(0x180))),
+      );
+      await _request(sftp, file.writeBytes(bytes), const Duration(seconds: 30));
+      final temporary = await _request(sftp, file.stat());
+      if (temporary.userID != original.userID ||
+          temporary.groupID != original.groupID) {
+        await _request(
+          sftp,
+          file.setStat(
+            SftpFileAttrs(userID: original.userID, groupID: original.groupID),
+          ),
+        );
+      }
+      await _request(sftp, file.setStat(SftpFileAttrs(mode: mode)));
+    });
+    try {
+      final current = await _request(sftp, sftp.stat(path, followLink: false));
+      if (current.mode?.value != mode.value ||
+          current.modifyTime != original.modifyTime ||
+          current.size != original.size ||
+          current.userID != original.userID ||
+          current.groupID != original.groupID) {
+        throw const SftpSafeReplaceUnavailable();
+      }
+      await _request(sftp, sftp.rename(temporaryPath, path));
+    } catch (_) {
+      await _removeIncompleteFile(temporaryPath);
+      rethrow;
+    }
+    onProgress?.call(1.0);
   }
+
+  static final _random = Random.secure();
+  static final _exclusiveWrite =
+      SftpFileOpenMode.create |
+      SftpFileOpenMode.write |
+      SftpFileOpenMode.exclusive;
 
   @override
   Future<void> uploadFromFile(
@@ -299,63 +434,123 @@ class SshSftpBackend implements SftpBackend {
   }) async {
     final sftp = await _ensureClient();
     final total = await source.length();
-    final file = await sftp
-        .open(
-          remotePath,
-          mode:
-              SftpFileOpenMode.create |
-              SftpFileOpenMode.write |
-              SftpFileOpenMode.truncate,
-        )
-        .timeout(const Duration(seconds: 8));
-    try {
-      final stream = source.openRead().map(Uint8List.fromList);
-      await file.write(
-        stream,
+    await _createExclusive(sftp, remotePath, (file) async {
+      final stalled = Completer<void>();
+      Timer? timer;
+      void resetTimeout() {
+        timer?.cancel();
+        timer = Timer(const Duration(seconds: 30), () {
+          stalled.completeError(TimeoutException('SFTP upload stalled'));
+        });
+      }
+
+      final writer = file.write(
+        source.openRead().map(Uint8List.fromList),
         onProgress: (sent) {
-          if (total > 0) {
-            onProgress?.call((sent / total).clamp(0.0, 1.0));
-          }
+          resetTimeout();
+          if (total > 0) onProgress?.call((sent / total).clamp(0.0, 1.0));
         },
       );
-      onProgress?.call(1.0);
-    } finally {
-      await file.close();
+      try {
+        resetTimeout();
+        await Future.any([writer.done, stalled.future]);
+      } on TimeoutException {
+        _resetClient(sftp);
+        writer.abort().ignore();
+        rethrow;
+      } finally {
+        timer?.cancel();
+      }
+    });
+    onProgress?.call(1.0);
+  }
+
+  Future<void> _createExclusive(
+    SftpClient sftp,
+    String path,
+    Future<void> Function(SftpFile file) write,
+  ) async {
+    final SftpFile file;
+    try {
+      file = await _request(sftp, sftp.open(path, mode: _exclusiveWrite));
+    } on SftpStatusError catch (error, stack) {
+      // SFTP v3 servers may report only a generic failure for an existing path.
+      try {
+        await _request(sftp, sftp.stat(path, followLink: false));
+      } on SftpStatusError {
+        Error.throwWithStackTrace(error, stack);
+      }
+      throw const SftpDestinationExists();
+    }
+    try {
+      try {
+        await write(file);
+      } finally {
+        await _closeFile(sftp, file, reportFailure: true);
+      }
+    } catch (_) {
+      await _removeIncompleteFile(path);
+      rethrow;
+    }
+  }
+
+  Future<void> _closeFile(
+    SftpClient sftp,
+    SftpFile file, {
+    bool reportFailure = false,
+  }) async {
+    try {
+      await _request(sftp, file.close());
+    } catch (_) {
+      if (reportFailure) rethrow;
+    }
+  }
+
+  Future<void> _removeIncompleteFile(String path) async {
+    try {
+      final sftp = await _ensureClient();
+      await _request(sftp, sftp.remove(path));
+    } catch (_) {
+      // The original write or replacement failure remains the reported error.
     }
   }
 
   @override
   Future<void> makeDirectory(String path) async {
     final sftp = await _ensureClient();
-    await sftp.mkdir(path).timeout(const Duration(seconds: 8));
+    await _request(sftp, sftp.mkdir(path));
   }
 
   @override
   Future<void> rename(String oldPath, String newPath) async {
     final sftp = await _ensureClient();
-    await sftp.rename(oldPath, newPath).timeout(const Duration(seconds: 8));
+    var exists = false;
+    try {
+      await _request(sftp, sftp.stat(newPath, followLink: false));
+      exists = true;
+    } on SftpStatusError {
+      exists = false;
+    }
+    if (exists) throw const SftpDestinationExists();
+    await _request(sftp, sftp.rename(oldPath, newPath));
   }
 
   @override
   Future<void> remove(String path, {required bool isDirectory}) async {
     final sftp = await _ensureClient();
     if (isDirectory) {
-      await sftp.rmdir(path).timeout(const Duration(seconds: 8));
+      await _request(sftp, sftp.rmdir(path));
     } else {
-      await sftp.remove(path).timeout(const Duration(seconds: 8));
+      await _request(sftp, sftp.remove(path));
     }
   }
 
   @override
   Future<void> close() async {
+    _closed = true;
+    _openingClient?.close().ignore();
     final client = _client;
-    _client = null;
-    _opening = null;
-    if (client != null) {
-      try {
-        await client.close();
-      } catch (_) {}
-    }
+    if (client != null) _resetClient(client);
   }
 }
 
@@ -382,19 +577,25 @@ List<SftpEntry> sortAndFilterSftpEntries(
   return [...dirs, ...files];
 }
 
+bool isRemoteFileName(String name) =>
+    name.isNotEmpty &&
+    name != '.' &&
+    name != '..' &&
+    !name.contains('/') &&
+    !name.contains(String.fromCharCode(0));
+
 String normalizeRemotePath(String path) {
-  final trimmed = path.trim();
-  if (trimmed.isEmpty || trimmed == '/') return '/';
-  final collapsed = trimmed.replaceAll(RegExp(r'/+'), '/');
-  if (collapsed.length > 1 && collapsed.endsWith('/')) {
-    return collapsed.substring(0, collapsed.length - 1);
+  if (path.isEmpty) return '/';
+  var result = path.startsWith('/') ? path : '/$path';
+  while (result.length > 1 && result.endsWith('/')) {
+    result = result.substring(0, result.length - 1);
   }
-  return collapsed.startsWith('/') ? collapsed : '/$collapsed';
+  return result;
 }
 
 String joinRemotePath(String dir, String child) {
   final norm = normalizeRemotePath(dir);
-  if (norm == '/') return '/$child';
+  if (norm.endsWith('/')) return '$norm$child';
   return '$norm/$child';
 }
 

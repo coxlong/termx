@@ -16,6 +16,7 @@ import 'package:termx/main.dart';
 import 'package:termx/monitor/server_monitor_service.dart';
 import 'package:termx/monitor/server_monitor_sheet.dart';
 import 'package:termx/settings_store.dart';
+import 'package:termx/sftp/file_preview_sheet.dart';
 import 'package:termx/sftp/sftp_pane.dart';
 import 'package:termx/sftp/sftp_service.dart';
 import 'package:termx/ssh_connection.dart';
@@ -63,6 +64,7 @@ class _HostStore implements HostStore {
 class _FakeSshClient implements SSHClient {
   Future<void> Function()? onPing;
   SSHRunResult Function(String command)? onRun;
+  Future<SSHSession> Function()? onExecute;
   bool _closed = false;
   int closeCount = 0;
 
@@ -88,21 +90,40 @@ class _FakeSshClient implements SSHClient {
   }) async => _FakeSshSession();
 
   @override
-  Future<SSHRunResult> runWithResult(
+  Future<SSHSession> execute(
     String command, {
-    bool runInPty = false,
-    bool stdout = true,
-    bool stderr = true,
+    SSHPtyConfig? pty,
+    SSHX11Config? x11,
     Map<String, String>? environment,
-  }) async => onRun!(command);
+  }) async => onExecute != null ? await onExecute!() : _FakeSshSession(onRun!(command));
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _FakeSshSession implements SSHSession {
+  _FakeSshSession([this.result]);
+
+  final SSHRunResult? result;
+  int closes = 0;
+
   @override
-  void close() {}
+  int? get exitCode => result?.exitCode;
+
+  @override
+  SSHSessionExitSignal? get exitSignal => result?.exitSignal;
+
+  @override
+  Stream<Uint8List> get stdout => Stream.value(result!.stdout);
+
+  @override
+  Stream<Uint8List> get stderr => Stream.value(result!.stderr);
+
+  @override
+  Future<void> get done async {}
+
+  @override
+  void close() => closes++;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -153,6 +174,16 @@ class _FakeSftpBackend implements SftpBackend {
   }) async {
     onProgress?.call(1.0);
     destination.writeAsBytesSync(utf8.encode(contents[remotePath] ?? 'data'));
+  }
+
+  @override
+  Future<void> createFileBytes(
+    String path,
+    Uint8List bytes, {
+    void Function(double progress)? onProgress,
+  }) async {
+    if (contents.containsKey(path)) throw const SftpDestinationExists();
+    await writeFileBytes(path, bytes, onProgress: onProgress);
   }
 
   @override
@@ -686,7 +717,8 @@ eth0 14680064 4194304
     expect(first.coresLabel, '8 vCPU · 42°C');
     expect(first.memPercent, 64);
     expect(first.diskPercent, 32);
-    expect(first.hasCpu, isTrue);
+    expect(first.hasCpu, isFalse);
+    expect(first.hasNet, isFalse);
     expect(first.hasMem, isTrue);
 
     final second = parser.parse(
@@ -694,7 +726,11 @@ eth0 14680064 4194304
       rttMs: 12,
       now: t0.add(const Duration(seconds: 2)),
     );
+    expect(second.hasCpu, isTrue);
+    expect(second.hasNet, isTrue);
     expect(second.cpuPercent, 30);
+    expect(parentRemotePath('/srv/app/'), '/srv');
+    expect(normalizeRemotePath('/srv/app/'), '/srv/app');
     expect(second.netDownMbps, closeTo(2.0, 0.05));
     expect(second.netUpMbps, closeTo(1.0, 0.05));
     expect(second.netSubLabel, contains('12ms RTT'));
@@ -842,8 +878,7 @@ Darwin 24.1.0
           Scaffold(
             body: SftpPane(
               host: _host('prod'),
-              isConnected: true,
-              getLease: () => null,
+              lease: null,
               onBackToTerminal: () {},
               backendOverride: backend,
               pickLocalFileOverride: () async => PickedLocalFile(
@@ -913,6 +948,45 @@ Darwin 24.1.0
     },
   );
 
+  testWidgets('SFTP preview keeps its draft when a save fails', (tester) async {
+    const entry = SftpEntry(
+      name: 'config.txt',
+      fullPath: '/srv/app/config.txt',
+      kind: SftpEntryKind.code,
+      sizeBytes: 3,
+      permissions: '-rw-r--r--',
+    );
+    final backend = _FakeSftpBackend({}, contents: {entry.fullPath: 'old'});
+    final pending = Completer<void>();
+    String? sent;
+    await tester.pumpWidget(_app(Scaffold(
+      body: Builder(builder: (context) => TextButton(
+        onPressed: () => showSftpFilePreviewSheet(
+          context,
+          entry: entry,
+          backend: backend,
+          onDownload: (_) async {},
+          onSaveEdited: (_, bytes) {
+            sent = utf8.decode(bytes);
+            return pending.future;
+          },
+        ),
+        child: const Text('Open preview'),
+      )),
+    )));
+    await _tap(tester, find.text('Open preview'));
+    await _tap(tester, find.text('编辑'));
+    final editor = find.byType(TextField);
+    await tester.enterText(editor, 'draft');
+    await _tap(tester, find.text('保存上传'));
+    expect(sent, 'draft');
+    expect(tester.widget<TextField>(editor).readOnly, isTrue);
+    pending.completeError(StateError('SSH connection closed'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(editor).readOnly, isFalse);
+    expect(tester.widget<TextField>(editor).controller!.text, 'draft');
+  });
+
   test('SshClientLease manages refcounts, markDead, and checkAlive', () async {
     final client = _FakeSshClient();
     final lease = SshClientLease(client, target: _host('alpha').sshTarget);
@@ -975,7 +1049,7 @@ Darwin 24.1.0
       final saveGate = Completer<void>();
       var inFlight = 0;
       var maxInFlight = 0;
-      final savedFontSizes = <double>[];
+      final saves = <AppSettings>[];
 
       final controller = SettingsController(
         persist: false,
@@ -983,8 +1057,8 @@ Darwin 24.1.0
         saver: (value) async {
           inFlight++;
           if (inFlight > maxInFlight) maxInFlight = inFlight;
-          if (savedFontSizes.isEmpty) await saveGate.future;
-          savedFontSizes.add(value.fontSize);
+          if (saves.isEmpty) await saveGate.future;
+          saves.add(value);
           inFlight--;
         },
       );
@@ -998,7 +1072,7 @@ Darwin 24.1.0
       controller.setFontSize(19.0);
 
       loadCompleter.complete(
-        const AppSettings(themeMode: ThemeMode.light, fontSize: 11.0),
+        const AppSettings(themeMode: ThemeMode.light, fontSize: 11.0, showExtraKeys: false),
       );
       await loadFuture;
       expect(controller.settings.themeMode, ThemeMode.dark);
@@ -1009,10 +1083,36 @@ Darwin 24.1.0
       saveGate.complete();
       await controller.flush();
       expect(maxInFlight, 1);
-      expect(savedFontSizes.last, 19.0);
+      expect(saves.last.fontSize, 19.0);
+      expect(saves.last.showExtraKeys, isFalse);
+      expect(controller.settings.showExtraKeys, isFalse);
       controller.dispose();
     },
   );
+
+  test('settings expose a failed persistence attempt and can retry', () async {
+    var saved = const AppSettings(allowRemoteClipboard: true);
+    var fail = true;
+    final controller = SettingsController(
+      persist: false,
+      loader: () async => saved,
+      saver: (settings) async {
+        if (fail) throw StateError('Storage unavailable');
+        saved = settings;
+      },
+    );
+    addTearDown(controller.dispose);
+    await controller.load();
+    controller.setAllowRemoteClipboard(false);
+    await controller.flush();
+    expect(controller.saveFailed, isTrue);
+    expect(saved.allowRemoteClipboard, isTrue);
+    fail = false;
+    controller.retrySave();
+    await controller.flush();
+    expect(controller.saveFailed, isFalse);
+    expect(saved.allowRemoteClipboard, isFalse);
+  });
 
   testWidgets('quick connect credentials sheet hides remember switches', (
     tester,
@@ -1232,7 +1332,9 @@ Darwin 24.1.0
       final session = (await connection.listTmuxSessions()).single;
       expect(session.name, 'work');
       expect(session.id, r'$3');
+      final list = client.onRun!;
       client.onRun = (command) {
+        if (command.contains('list-sessions')) return list(command);
         expect(command, r"exec tmux kill-session -t '$3'");
         return SSHRunResult(
           output: Uint8List(0),
@@ -1243,7 +1345,7 @@ Darwin 24.1.0
         );
       };
       await expectLater(
-        connection.killTmuxSession(session.id),
+        connection.killNamedTmuxSession(session.name),
         throwsStateError,
       );
       await connection.close();
@@ -1254,6 +1356,21 @@ Darwin 24.1.0
       await lease.release();
     },
   );
+
+  test('SSH command timeout closes a channel that finishes opening late', () async {
+    final opening = Completer<SSHSession>();
+    final client = _FakeSshClient()..onExecute = () => opening.future;
+    final command = SshCommand(client, 'true');
+    await expectLater(
+      command.run(timeout: const Duration(milliseconds: 20)),
+      throwsA(isA<TimeoutException>()),
+    );
+    final session = _FakeSshSession();
+    opening.complete(session);
+    await Future<void>.delayed(Duration.zero);
+    expect(session.closes, 1);
+    expect(client.isClosed, isFalse);
+  });
 
   testWidgets('tmux dialog keeps failed sessions and refreshes after success', (
     tester,

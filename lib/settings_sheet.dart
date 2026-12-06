@@ -40,6 +40,27 @@ class _SettingsSheet extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (controller.saveFailed) ...[
+                TermxSettingsGroup(
+                  children: [
+                    TermxSettingsRow(
+                      label: l10n.saveFailed,
+                      destructive: true,
+                      onTap: controller.retrySave,
+                      trailing: IconButton(
+                        tooltip: l10n.retry,
+                        onPressed: controller.retrySave,
+                        icon: Icon(
+                          Icons.refresh_rounded,
+                          size: TermxSizes.iconMd,
+                          color: palette.danger,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: TermxSpacing.stackGap),
+              ],
               TermxSettingsGroup(
                 children: [
                   TermxSettingsRow(
