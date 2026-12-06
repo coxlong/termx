@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'connection_credentials.dart';
 import 'host_editor.dart';
 import 'host_store.dart';
 import 'l10n/termx_l10n.dart';
@@ -166,39 +167,60 @@ class _HostListState extends State<HostList> {
     }
   }
 
-  Future<void> _edit([HostProfile? previous]) async {
+  Future<void> _openEditor({
+    HostProfile? previous,
+    bool initialSaveToList = true,
+  }) async {
     _clearSwipe();
     var hasSavedKey = false;
-    if (previous != null && previous.authMethod == AuthMethod.privateKey) {
+    var hasSavedPassword = false;
+    if (previous != null) {
       try {
-        hasSavedKey = (await widget.store.readPrivateKey(previous)) != null;
-      } catch (_) {
-        hasSavedKey = false;
-      }
+        if (previous.authMethod == AuthMethod.privateKey) {
+          hasSavedKey = (await widget.store.readPrivateKey(previous)) != null;
+        } else {
+          final pw = await widget.store.readPassword(previous);
+          hasSavedPassword = pw != null && pw.isNotEmpty;
+        }
+      } catch (_) {}
     }
     if (!mounted) return;
-    final result = await Navigator.of(context).push<HostEditorResult>(
-      MaterialPageRoute(
-        builder: (_) => HostEditorPage(
-          host: previous,
-          hasSavedPrivateKey: hasSavedKey,
-          defaultUseTmux: _settings.settings.defaultTmux,
-        ),
-      ),
+    final result = await showHostEditorSheet(
+      context,
+      host: previous,
+      hasSavedPrivateKey: hasSavedKey,
+      hasSavedPassword: hasSavedPassword,
+      defaultUseTmux: _settings.settings.defaultTmux,
+      initialSaveToList: initialSaveToList,
     );
     if (result == null || !mounted) return;
     final host = result.profile;
+
+    if (!result.saveToList) {
+      await _primeInlineCredentials(host, result);
+      if (mounted) _openHost(host);
+      return;
+    }
+
+    var savedOk = false;
     await _update(() async {
       if (previous == null) {
+        if (result.passwordToSave != null) {
+          await widget.store.rememberPassword(host, result.passwordToSave!);
+        }
         if (result.privateKeyToSave != null) {
           await widget.store.rememberPrivateKey(host, result.privateKeyToSave!);
         }
         await _saveTransformed((hosts) => [...hosts, host]);
+        savedOk = true;
         return;
       }
       final connectionChanged = !host.hasSameConnectionAs(previous);
       if (!connectionChanged && result.forgetSavedPrivateKey) {
         await widget.store.forgetPrivateKey(previous);
+      }
+      if (result.passwordToSave != null) {
+        await widget.store.rememberPassword(host, result.passwordToSave!);
       }
       if (result.privateKeyToSave != null) {
         await widget.store.rememberPrivateKey(host, result.privateKeyToSave!);
@@ -210,7 +232,9 @@ class _HostListState extends State<HostList> {
         ],
       );
       _workspace.currentState?.updateHost(host);
-      if (result.forgetSavedPrivateKey || result.privateKeyToSave != null) {
+      if (result.forgetSavedPrivateKey ||
+          result.privateKeyToSave != null ||
+          result.passwordToSave != null) {
         _workspace.currentState?.clearHostCredentials(host.id);
       }
       if (connectionChanged) {
@@ -225,19 +249,44 @@ class _HostListState extends State<HostList> {
           showTermxToast(context, context.l10n.updatedHostOldCredFailed);
         }
       }
+      savedOk = true;
     });
+
+    if (savedOk && result.connectAfterSave && mounted) {
+      _openHost(host);
+    }
   }
 
-  Future<void> _quickConnect() async {
-    _clearSwipe();
-    final profile = await showTermxSheet<HostProfile>(
-      context,
-      builder: (_) =>
-          _QuickConnectSheet(defaultUseTmux: _settings.settings.defaultTmux),
-    );
-    if (profile == null || !mounted) return;
-    _openHost(profile);
+  Future<void> _primeInlineCredentials(
+    HostProfile host,
+    HostEditorResult result,
+  ) async {
+    final ws = _workspace.currentState;
+    if (ws == null) return;
+    if (result.passwordToSave != null) {
+      ws.primeHostCredentials(
+        host,
+        ConnectionCredentials.password(result.passwordToSave!),
+      );
+      return;
+    }
+    final pem = result.privateKeyToSave;
+    if (pem == null) return;
+    final inspected = TermxPemKeyField.inspect(pem);
+    if (inspected.pem != null && !inspected.encrypted) {
+      try {
+        final keys = await decodePrivateKeyPem(inspected.pem!);
+        if (keys.isNotEmpty) {
+          ws.primeHostCredentials(host, ConnectionCredentials.key(keys, null));
+        }
+      } catch (_) {}
+    }
   }
+
+  Future<void> _edit([HostProfile? previous]) =>
+      _openEditor(previous: previous, initialSaveToList: true);
+
+  Future<void> _quickConnect() => _openEditor(initialSaveToList: false);
 
   Future<void> _showHostActionsSheet(HostProfile host) async {
     _clearSwipe();
@@ -545,6 +594,10 @@ class _HostListState extends State<HostList> {
     final miniTabs = sortedTabs.length > 1
         ? sortedTabs.skip(1).take(2).toList()
         : const <WorkspaceTabSnapshot>[];
+    final shownTabIds = <String>{
+      if (heroTab != null) heroTab.tabId,
+      for (final t in miniTabs) t.tabId,
+    };
     final connectedCount = sortedTabs.where((t) => t.isConnected).length;
 
     return GestureDetector(
@@ -558,90 +611,91 @@ class _HostListState extends State<HostList> {
           }
           return false;
         },
-        child: ListView(
-          padding: TermxSpacing.homeScrollPadding,
-          children: [
-            if (heroTab != null) ...[
-              _LivingTerminalHero(
-                tab: heroTab,
-                connectedCount: connectedCount,
-                onTap: () => _openTab(heroTab.tabId),
+        child: CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(
+                TermxSpacing.pagePx,
+                TermxSpacing.s2,
+                TermxSpacing.pagePx,
+                0,
               ),
-              if (miniTabs.isNotEmpty) ...[
-                const SizedBox(height: TermxSpacing.stackGap),
-                Row(
-                  children: [
-                    for (var i = 0; i < miniTabs.length; i++) ...[
-                      if (i > 0) const SizedBox(width: TermxSpacing.itemGap),
-                      Expanded(
-                        child: _MiniSessionTile(
-                          tab: miniTabs[i],
-                          onTap: () => _openTab(miniTabs[i].tabId),
-                        ),
+              sliver: SliverList(
+                delegate: SliverChildListDelegate([
+                  if (heroTab != null) ...[
+                    _LivingTerminalHero(
+                      tab: heroTab,
+                      connectedCount: connectedCount,
+                      onTap: () => _openTab(heroTab.tabId),
+                    ),
+                    if (miniTabs.isNotEmpty) ...[
+                      const SizedBox(height: TermxSpacing.stackGap),
+                      Row(
+                        children: [
+                          for (var i = 0; i < miniTabs.length; i++) ...[
+                            if (i > 0)
+                              const SizedBox(width: TermxSpacing.itemGap),
+                            Expanded(
+                              child: _MiniSessionTile(
+                                tab: miniTabs[i],
+                                onTap: () => _openTab(miniTabs[i].tabId),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ],
+                    const SizedBox(height: TermxSpacing.stackGap),
                   ],
-                ),
-              ],
-              const SizedBox(height: TermxSpacing.stackGap),
-            ],
-            TermxCard(
-              padding: const EdgeInsets.symmetric(vertical: TermxSpacing.s1),
-              child: Column(
-                children: [
-                  for (var i = 0; i < visible.length; i++) ...[
-                    if (i > 0)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: TermxSpacing.cardP,
-                        ),
-                        child: Divider(
-                          height: 1,
-                          thickness: 1,
-                          color: palette.hairline,
-                        ),
-                      ),
-                    _buildHostSheetRow(visible[i], snapshots, palette, l10n),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(height: TermxSpacing.s4),
-            Center(
-              child: Material(
-                color: palette.chipBg,
-                borderRadius: TermxRadius.brPill,
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: _saving ? null : _quickConnect,
-                  child: Container(
-                    height: TermxSizes.circleBtn,
+                  TermxCard(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: TermxSpacing.s4,
+                      vertical: TermxSpacing.s1,
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
+                    child: Column(
                       children: [
-                        Icon(
-                          Icons.bolt_rounded,
-                          size: TermxSizes.iconSm,
-                          color: palette.ink2,
-                        ),
-                        const SizedBox(width: TermxSpacing.s15),
-                        Text(
-                          l10n.quickConnect,
-                          style: TermxTypography.sub(
-                            palette.ink2,
-                            weight: FontWeight.w500,
+                        for (var i = 0; i < visible.length; i++) ...[
+                          if (i > 0)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: TermxSpacing.cardP,
+                              ),
+                              child: Divider(
+                                height: 1,
+                                thickness: 1,
+                                color: palette.hairline,
+                              ),
+                            ),
+                          _buildHostSheetRow(
+                            visible[i],
+                            snapshots,
+                            shownTabIds,
+                            palette,
+                            l10n,
                           ),
-                        ),
+                        ],
                       ],
                     ),
+                  ),
+                ]),
+              ),
+            ),
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  TermxSpacing.pagePx,
+                  TermxSpacing.s5,
+                  TermxSpacing.pagePx,
+                  TermxSpacing.s5,
+                ),
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: _QuickConnectPill(
+                    onTap: _saving ? null : _quickConnect,
                   ),
                 ),
               ),
             ),
-            const SizedBox(height: TermxSpacing.s4),
           ],
         ),
       ),
@@ -651,10 +705,14 @@ class _HostListState extends State<HostList> {
   Widget _buildHostSheetRow(
     HostProfile host,
     List<WorkspaceTabSnapshot> allTabs,
+    Set<String> shownTabIds,
     TermxPalette palette,
     TermxL10n l10n,
   ) {
     final hostTabs = allTabs.where((t) => t.host.id == host.id).toList();
+    final remainingTabs = hostTabs
+        .where((t) => !shownTabIds.contains(t.tabId))
+        .toList();
     final isLive = hostTabs.any((t) => t.isConnected);
     final isOpen = hostTabs.isNotEmpty;
 
@@ -682,7 +740,7 @@ class _HostListState extends State<HostList> {
             if (host.pinned) ...[
               const SizedBox(width: TermxSpacing.s15),
               Icon(
-                Icons.push_pin_rounded,
+                Icons.push_pin_outlined,
                 size: TermxSizes.iconXs,
                 color: palette.ink3,
               ),
@@ -729,7 +787,7 @@ class _HostListState extends State<HostList> {
             ),
           )
         else ...[
-          for (final tab in hostTabs.take(2)) ...[
+          for (final tab in remainingTabs.take(2)) ...[
             TermxSessionChip(
               label: tab.sessionLabel,
               isConnected: tab.isConnected,
@@ -737,14 +795,21 @@ class _HostListState extends State<HostList> {
             ),
             const SizedBox(width: TermxSpacing.s15),
           ],
-          if (hostTabs.length > 2)
-            Padding(
-              padding: const EdgeInsets.only(right: TermxSpacing.s1),
-              child: Text(
-                '+${hostTabs.length - 2}',
-                style: TermxTypography.meta(
-                  palette.ink3,
-                  weight: FontWeight.w600,
+          if (remainingTabs.length > 2)
+            InkWell(
+              onTap: () => _openTab(hostTabs.first.tabId),
+              borderRadius: TermxRadius.brPill,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: TermxSpacing.s15,
+                  vertical: TermxSpacing.s1,
+                ),
+                child: Text(
+                  '+${remainingTabs.length - 2}',
+                  style: TermxTypography.sub(
+                    palette.ink3,
+                    weight: FontWeight.w600,
+                  ),
                 ),
               ),
             )
@@ -770,23 +835,6 @@ class _HostListState extends State<HostList> {
               ),
             ),
         ],
-        const SizedBox(width: TermxSpacing.s05),
-        Tooltip(
-          message: l10n.hostOptions,
-          child: InkWell(
-            onTap: _saving ? null : () => _showHostActionsSheet(host),
-            borderRadius: TermxRadius.brPill,
-            child: SizedBox(
-              width: TermxSizes.chip,
-              height: TermxSizes.chip,
-              child: Icon(
-                Icons.more_horiz_rounded,
-                size: TermxSizes.iconMd,
-                color: palette.ink3,
-              ),
-            ),
-          ),
-        ),
       ],
     );
 
@@ -798,10 +846,53 @@ class _HostListState extends State<HostList> {
       },
       onOpenMonitor: () => _openHostMonitor(host),
       onOpenSftp: () => _openHostSftp(host),
-      onTapRow: () => _openHost(host),
+      onTapRow: () => _showHostActionsSheet(host),
       onLongPressRow: () => _showHostActionsSheet(host),
       leftContent: leftContent,
       rightContent: rightContent,
+    );
+  }
+}
+
+class _QuickConnectPill extends StatelessWidget {
+  const _QuickConnectPill({required this.onTap});
+
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TermxPalette.of(context);
+    return Material(
+      color: palette.chipBg,
+      borderRadius: TermxRadius.brPill,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          height: TermxSizes.circleBtn,
+          padding: const EdgeInsets.symmetric(
+            horizontal: TermxSpacing.s4 + TermxSpacing.s05,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.bolt_rounded,
+                size: TermxSizes.iconSm,
+                color: palette.ink2,
+              ),
+              const SizedBox(width: TermxSpacing.s15),
+              Text(
+                context.l10n.quickConnect,
+                style: TermxTypography.sub(
+                  palette.ink2,
+                  weight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -977,15 +1068,33 @@ class _MiniSessionTile extends StatelessWidget {
                     ),
                     const SizedBox(width: TermxSpacing.s15),
                     Expanded(
-                      child: Text(
-                        tab.sessionLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TermxTypography.mono(
-                          fontSize: TermxTypography.subSize,
-                          fontWeight: FontWeight.w600,
-                          color: palette.ink,
-                        ),
+                      child: Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              tab.sessionLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TermxTypography.mono(
+                                fontSize: TermxTypography.subSize,
+                                fontWeight: FontWeight.w600,
+                                color: palette.ink,
+                              ),
+                            ),
+                          ),
+                          if (tab.tmuxSession == null) ...[
+                            const SizedBox(width: TermxSpacing.s1),
+                            Text(
+                              'SSH',
+                              style: TermxTypography.meta(
+                                palette.ink3.withValues(
+                                  alpha: TermxOpacity.muted,
+                                ),
+                                weight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
                     const SizedBox(width: TermxSpacing.s1),
@@ -1029,163 +1138,43 @@ class _EmptyHostState extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
     final l10n = context.l10n;
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(TermxSpacing.s6),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TermxCard(
-              radius: TermxRadius.brSheet,
-              child: const SizedBox(
-                width: TermxSizes.emptyEmblem,
-                height: TermxSizes.emptyEmblem,
-                child: Center(
-                  child: TermxLogoMark(size: TermxSizes.emptyLogo),
-                ),
-              ),
-            ),
-            const SizedBox(height: TermxSpacing.s4),
-            Text(l10n.emptyTitle, style: TermxTypography.title(palette.ink)),
-            const SizedBox(height: TermxSpacing.s5),
-            SizedBox(
-              width: TermxSizes.segW,
-              child: TermxPrimaryButton(
-                label: l10n.addHost,
-                icon: Icons.add_rounded,
-                onPressed: onAddHost,
-              ),
-            ),
-            const SizedBox(height: TermxSpacing.s3),
-            TextButton.icon(
-              onPressed: onQuickConnect,
-              icon: const Icon(Icons.bolt_rounded, size: TermxSizes.iconSm),
-              label: Text(l10n.quickConnect),
-            ),
-          ],
-        ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        TermxSpacing.s6,
+        TermxSpacing.s6,
+        TermxSpacing.s6,
+        TermxSpacing.s5,
       ),
-    );
-  }
-}
-
-class _QuickConnectSheet extends StatefulWidget {
-  const _QuickConnectSheet({this.defaultUseTmux = true});
-
-  final bool defaultUseTmux;
-
-  @override
-  State<_QuickConnectSheet> createState() => _QuickConnectSheetState();
-}
-
-class _QuickConnectSheetState extends State<_QuickConnectSheet> {
-  final _target = TextEditingController();
-  AuthMethod _auth = AuthMethod.password;
-  late bool _useTmux = widget.defaultUseTmux;
-  String? _error;
-
-  @override
-  void dispose() {
-    _target.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final parsed = parseSshTarget(_target.text);
-    if (parsed == null) {
-      setState(() => _error = context.l10n.quickConnectInvalid);
-      return;
-    }
-    Navigator.pop(
-      context,
-      HostProfile(
-        id: 'quick-${HostProfile.newId()}',
-        name: parsed.host,
-        host: parsed.host,
-        port: parsed.port ?? 22,
-        username: parsed.username,
-        authMethod: _auth,
-        useTmuxByDefault: _useTmux,
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = TermxPalette.of(context);
-    final l10n = context.l10n;
-    return TermxSheetFrame(
-      title: l10n.quickConnect,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TextField(
-            controller: _target,
-            autofocus: true,
-            style: TermxTypography.mono(
-              fontSize: TermxTypography.bodySize,
-              color: palette.ink,
-            ),
-            autocorrect: false,
-            keyboardType: TextInputType.url,
-            textInputAction: TextInputAction.done,
-            decoration: InputDecoration(
-              labelText: l10n.quickConnectAddress,
-              hintText: 'root@192.168.1.10:22',
-            ),
-            onChanged: (_) {
-              if (_error != null) setState(() => _error = null);
-            },
-            onSubmitted: (_) => _submit(),
-          ),
-          if (_error != null) ...[
-            const SizedBox(height: TermxSpacing.s2),
-            Text(_error!, style: TermxTypography.sub(palette.danger)),
-          ],
-          const SizedBox(height: TermxSpacing.stackGap),
-          TermxSettingsGroup(
-            children: [
-              TermxSettingsRow(
-                label: l10n.authMethod,
-                trailing: TermxPillSegmentedControl<AuthMethod>(
-                  width: TermxSizes.segCompactW,
-                  value: _auth,
-                  options: [
-                    (AuthMethod.password, l10n.authPassword, null),
-                    (AuthMethod.privateKey, l10n.authPrivateKey, null),
-                  ],
-                  onChanged: (v) => setState(() => _auth = v),
-                ),
+          const Spacer(),
+          TermxCard(
+            radius: TermxRadius.brSheet,
+            child: const SizedBox(
+              width: TermxSizes.emptyEmblem,
+              height: TermxSizes.emptyEmblem,
+              child: Center(
+                child: TermxLogoMark(size: TermxSizes.emptyLogo),
               ),
-              TermxSettingsRow(
-                label: l10n.attachTmux,
-                onTap: () => setState(() => _useTmux = !_useTmux),
-                trailing: TermxSpringSwitch(
-                  value: _useTmux,
-                  onChanged: (v) => setState(() => _useTmux = v),
-                ),
-              ),
-            ],
+            ),
           ),
           const SizedBox(height: TermxSpacing.s4),
-          Row(
-            children: [
-              Expanded(
-                child: TermxSecondaryButton(
-                  label: l10n.cancel,
-                  onPressed: () => Navigator.pop(context),
-                ),
-              ),
-              const SizedBox(width: TermxSpacing.itemGap),
-              Expanded(
-                flex: 2,
-                child: TermxPrimaryButton(
-                  label: l10n.connectNow,
-                  onPressed: _submit,
-                ),
-              ),
-            ],
+          Text(
+            l10n.emptyTitle,
+            textAlign: TextAlign.center,
+            style: TermxTypography.title(palette.ink),
           ),
+          const SizedBox(height: TermxSpacing.s5),
+          SizedBox(
+            width: TermxSizes.segW,
+            child: TermxPrimaryButton(
+              label: l10n.addHost,
+              icon: Icons.add_rounded,
+              onPressed: onAddHost,
+            ),
+          ),
+          const Spacer(),
+          _QuickConnectPill(onTap: onQuickConnect),
         ],
       ),
     );

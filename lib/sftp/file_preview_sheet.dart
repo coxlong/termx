@@ -350,10 +350,8 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
           ),
           const SizedBox(width: TermxSpacing.itemGap),
           Expanded(
-            flex: 2,
             child: TermxPrimaryButton(
               label: l10n.saveAndUpload,
-              icon: Icons.cloud_upload_outlined,
               onPressed: _saving ? null : _saveEdit,
             ),
           ),
@@ -368,44 +366,42 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
     final canTail =
         entry.kind == SftpEntryKind.log && widget.onTailInTerminal != null;
 
+    if (!canEdit && !canTail) {
+      return TermxPrimaryButton(
+        label: l10n.downloadLocal,
+        onPressed: () {
+          Navigator.pop(context);
+          unawaited(widget.onDownload(entry));
+        },
+      );
+    }
+
     return Row(
       children: [
         Expanded(
-          child: TermxPrimaryButton(
-            label: l10n.download,
-            icon: Icons.download_rounded,
+          child: TermxSecondaryButton(
+            label: l10n.downloadLocal,
             onPressed: () {
               Navigator.pop(context);
               unawaited(widget.onDownload(entry));
             },
           ),
         ),
-        if (canEdit) ...[
-          const SizedBox(width: TermxSpacing.itemGap),
-          Expanded(
-            child: TermxSecondaryButton(
-              label: l10n.edit,
-              icon: Icons.edit_outlined,
-              onPressed: () {
+        const SizedBox(width: TermxSpacing.itemGap),
+        Expanded(
+          child: TermxPrimaryButton(
+            label: canEdit ? l10n.edit : l10n.tailInTerminal,
+            onPressed: () {
+              if (canEdit) {
                 _editor.text = _text!;
                 setState(() => _editing = true);
-              },
-            ),
-          ),
-        ],
-        if (canTail) ...[
-          const SizedBox(width: TermxSpacing.itemGap),
-          Expanded(
-            child: TermxSecondaryButton(
-              label: l10n.tailInTerminal,
-              icon: Icons.terminal_rounded,
-              onPressed: () {
+              } else {
                 Navigator.pop(context);
                 widget.onTailInTerminal!(entry);
-              },
-            ),
+              }
+            },
           ),
-        ],
+        ),
       ],
     );
   }

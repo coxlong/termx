@@ -50,6 +50,8 @@ Future<ConnectionCredentials?> showCredentialsSheet(
   ),
 );
 
+enum _KeySource { saved, other }
+
 class CredentialsDialog extends StatefulWidget {
   const CredentialsDialog({
     super.key,
@@ -76,6 +78,7 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
   String? _pem;
   String? _error;
   bool _usingSavedKey = false;
+  bool _hasValidSavedKey = false;
   bool _needsPassphrase = false;
   bool _remember = false;
   bool _obscureSecret = true;
@@ -99,7 +102,8 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
     final saved = widget.savedPrivateKey;
     if (saved == null) return;
     _inspectKey(saved);
-    _usingSavedKey = _pem != null;
+    _hasValidSavedKey = _pem != null;
+    _usingSavedKey = _hasValidSavedKey;
     if (!_usingSavedKey) _savedKeyInvalid = true;
   }
 
@@ -107,6 +111,22 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
     final res = TermxPemKeyField.inspect(input);
     _pem = res.pem;
     _needsPassphrase = res.encrypted;
+  }
+
+  void _selectKeySource(_KeySource source) {
+    if (_busy) return;
+    _secret.clear();
+    setState(() {
+      _error = null;
+      _savedKeyInvalid = false;
+      if (source == _KeySource.saved && widget.savedPrivateKey != null) {
+        _inspectKey(widget.savedPrivateKey!);
+        _usingSavedKey = _pem != null;
+      } else {
+        _usingSavedKey = false;
+        _inspectKey(_keyText.text);
+      }
+    });
   }
 
   void _changeKeyText(String value) {
@@ -191,165 +211,114 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
     final palette = TermxPalette.of(context);
     final l10n = context.l10n;
     final error = _error ?? (_savedKeyInvalid ? l10n.keyInvalid : null);
+    final showSecretRow = _usesPassword || _needsPassphrase;
+    final secretError = showSecretRow ? error : null;
+    final keyError = !showSecretRow ? error : null;
+
+    final visibilityToggle = InkWell(
+      onTap: _busy
+          ? null
+          : () => setState(() => _obscureSecret = !_obscureSecret),
+      borderRadius: TermxRadius.brPill,
+      child: Padding(
+        padding: const EdgeInsets.all(TermxSpacing.s1),
+        child: Icon(
+          _obscureSecret
+              ? Icons.visibility_outlined
+              : Icons.visibility_off_outlined,
+          size: TermxSizes.iconSm,
+          color: palette.ink3,
+        ),
+      ),
+    );
 
     return TermxSheetFrame(
-      title: _usesPassword ? l10n.passwordLogin : l10n.keyLogin,
-      subtitle: widget.host.address,
+      title: l10n.authRequiredTitle,
+      subtitle: '${widget.host.name} · ${widget.host.address}',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (!_usesPassword) ...[
-            if (_usingSavedKey) ...[
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: TermxSpacing.s3,
-                  vertical: TermxSpacing.s2,
-                ),
-                decoration: BoxDecoration(
-                  color: palette.accentSoft,
-                  borderRadius: TermxRadius.brMd,
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.verified_user_outlined,
-                      size: TermxSizes.iconMd,
-                      color: palette.accent,
-                    ),
-                    const SizedBox(width: TermxSpacing.s2),
-                    Expanded(
-                      child: Text(
-                        l10n.savedKeyPassphrase,
-                        style: TermxTypography.sub(
-                          palette.ink,
-                          weight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: _busy ? null : () => _changeKeyText(''),
-                      child: Text(l10n.replace),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: TermxSpacing.stackGap),
-            ] else ...[
-              TermxPemKeyField(
-                controller: _keyText,
-                enabled: !_busy,
-                onChanged: _changeKeyText,
-                isValid: _pem != null,
-                statusMessage: _pem == null
-                    ? null
-                    : (_needsPassphrase
-                          ? l10n.keyValidEncrypted
-                          : l10n.keyValidPlain),
-              ),
-              if (widget.allowRemember) ...[
-                const SizedBox(height: TermxSpacing.stackGap),
-                TermxSettingsGroup(
-                  children: [
-                    TermxSettingsRow(
-                      label: l10n.rememberKey,
-                      onTap: _busy
-                          ? null
-                          : () => setState(() => _remember = !_remember),
-                      trailing: TermxSpringSwitch(
-                        value: _remember,
-                        onChanged: _busy
-                            ? null
-                            : (value) => setState(() => _remember = value),
-                      ),
-                    ),
-                  ],
+          if (!_usesPassword && _hasValidSavedKey) ...[
+            TermxSettingsGroup(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(TermxSpacing.s3),
+                  child: TermxPillSegmentedControl<_KeySource>(
+                    value: _usingSavedKey
+                        ? _KeySource.saved
+                        : _KeySource.other,
+                    options: [
+                      (_KeySource.saved, l10n.useSavedKey, null),
+                      (_KeySource.other, l10n.useOtherKey, null),
+                    ],
+                    onChanged: _selectKeySource,
+                  ),
                 ),
               ],
-            ],
-          ],
-          if (_usesPassword || _needsPassphrase) ...[
-            if (!_usesPassword) const SizedBox(height: TermxSpacing.stackGap),
-            TextField(
-              controller: _secret,
-              enabled: !_busy,
-              autofocus: true,
-              obscureText: _obscureSecret,
-              autocorrect: false,
-              enableSuggestions: false,
-              decoration: InputDecoration(
-                labelText: _usesPassword ? l10n.password : l10n.passphrase,
-                prefixIcon: const Icon(
-                  Icons.lock_outline_rounded,
-                  size: TermxSizes.iconMd,
-                ),
-                suffixIcon: IconButton(
-                  onPressed: () =>
-                      setState(() => _obscureSecret = !_obscureSecret),
-                  icon: Icon(
-                    _obscureSecret
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
-                    size: TermxSizes.iconMd,
-                  ),
-                ),
-              ),
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) => _submit(),
             ),
-            if (_usesPassword && widget.allowRemember) ...[
-              const SizedBox(height: TermxSpacing.stackGap),
-              TermxSettingsGroup(
-                children: [
-                  TermxSettingsRow(
-                    label: l10n.rememberPassword,
-                    onTap: _busy
-                        ? null
-                        : () => setState(() => _remember = !_remember),
-                    trailing: TermxSpringSwitch(
-                      value: _remember,
-                      onChanged: _busy
-                          ? null
-                          : (value) => setState(() => _remember = value),
-                    ),
-                  ),
-                ],
-              ),
-            ],
+            const SizedBox(height: TermxSpacing.stackGap),
           ],
+          TermxSettingsGroup(
+            children: [
+              if (!_usesPassword && !_usingSavedKey)
+                TermxPemKeyField(
+                  controller: _keyText,
+                  enabled: !_busy,
+                  onChanged: _changeKeyText,
+                  isValid: _pem != null,
+                  statusMessage: _pem == null
+                      ? null
+                      : (_needsPassphrase
+                            ? l10n.keyValidEncrypted
+                            : l10n.keyValidPlain),
+                  errorMessage: keyError,
+                ),
+              if (showSecretRow)
+                TermxInlineInputRow(
+                  label: _usesPassword ? l10n.passwordLogin : l10n.passphrase,
+                  controller: _secret,
+                  hintText: '••••••••',
+                  errorText: secretError,
+                  obscureText: _obscureSecret,
+                  autofocus: true,
+                  enabled: !_busy,
+                  textInputAction: TextInputAction.done,
+                  trailing: visibilityToggle,
+                  onChanged: (_) {
+                    if (_error != null) setState(() => _error = null);
+                  },
+                  onSubmitted: (_) => _submit(),
+                ),
+              if (widget.allowRemember &&
+                  (_usesPassword || !_usingSavedKey))
+                TermxSettingsRow(
+                  label: _usesPassword
+                      ? l10n.rememberPassword
+                      : l10n.rememberKey,
+                  onTap: _busy
+                      ? null
+                      : () => setState(() => _remember = !_remember),
+                  trailing: TermxSpringSwitch(
+                    value: _remember,
+                    onChanged: _busy
+                        ? null
+                        : (value) => setState(() => _remember = value),
+                  ),
+                ),
+            ],
+          ),
           if (_busy) ...[
             const SizedBox(height: TermxSpacing.stackGap),
-            const LinearProgressIndicator(),
-          ],
-          if (error != null)
-            Container(
-              margin: const EdgeInsets.only(top: TermxSpacing.stackGap),
-              padding: const EdgeInsets.symmetric(
-                horizontal: TermxSpacing.s3,
-                vertical: TermxSpacing.s25,
-              ),
-              decoration: BoxDecoration(
-                color: palette.dangerSoft,
-                borderRadius: TermxRadius.brSm,
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.error_outline_rounded,
-                    size: TermxSizes.iconMd,
-                    color: palette.danger,
-                  ),
-                  const SizedBox(width: TermxSpacing.s2),
-                  Expanded(
-                    child: Text(
-                      error,
-                      style: TermxTypography.sub(palette.danger),
-                    ),
-                  ),
-                ],
+            ClipRRect(
+              borderRadius: TermxRadius.brPill,
+              child: LinearProgressIndicator(
+                color: palette.accent,
+                backgroundColor: palette.chipBg,
               ),
             ),
-          const SizedBox(height: TermxSpacing.s4),
+          ],
+          const SizedBox(height: TermxSpacing.stackGap),
           Row(
             children: [
               Expanded(
@@ -360,7 +329,6 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
               ),
               const SizedBox(width: TermxSpacing.itemGap),
               Expanded(
-                flex: 2,
                 child: TermxPrimaryButton(
                   label: l10n.connect,
                   onPressed: _busy ? null : _submit,

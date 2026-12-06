@@ -375,16 +375,6 @@ class TerminalPaneState extends State<TerminalPane>
         DateTime.now().difference(connectedAt) >= const Duration(seconds: 3);
   }
 
-  /// Checks stored host fingerprint: `true` matches, `false` mismatch, `null` unknown.
-  Future<bool?> _checkStoredFingerprint(
-    HostProfile host,
-    String fingerprint,
-  ) async {
-    final known = await widget.store.readFingerprint(host);
-    if (known == null) return null;
-    return known == fingerprint;
-  }
-
   Future<void> _connect({
     bool forcePrompt = false,
     bool reuseLiveLease = true,
@@ -485,44 +475,45 @@ class TerminalPaneState extends State<TerminalPane>
         verifyHost: (type, fingerprint) async {
           if (!mounted || _connection != connection) return false;
           final l10n = context.l10n;
+          String? known;
           try {
-            final match = await _checkStoredFingerprint(host, fingerprint);
+            known = await store.readFingerprint(host);
             if (!mounted || _connection != connection) return false;
-            if (match == true) return true;
-            if (match == false) {
-              verificationError = l10n.hostKeyChangedWarning;
-              return false;
-            }
+            if (known == fingerprint) return true;
           } catch (_) {
             verificationError = l10n.hostKeyRejected;
             return false;
           }
           if (!allowPrompt) {
-            verificationError = l10n.hostKeyRejected;
+            verificationError = known != null
+                ? l10n.hostKeyChangedWarning
+                : l10n.hostKeyRejected;
             return false;
           }
           return await widget.prompt(() async {
                 if (!mounted || _connection != connection) return false;
                 try {
-                  final recheck = await _checkStoredFingerprint(
-                    host,
-                    fingerprint,
-                  );
+                  final recheck = await store.readFingerprint(host);
                   if (!mounted || _connection != connection) return false;
-                  if (recheck == true) return true;
-                  if (recheck == false) {
-                    verificationError = l10n.hostKeyChangedWarning;
-                    return false;
-                  }
-                  final accepted = await showHostKeyVerifySheet(
-                    context,
-                    endpoint: host.endpoint,
-                    algorithm: type,
-                    fingerprint: fingerprint,
-                  );
+                  if (recheck == fingerprint) return true;
+                  final accepted = recheck != null
+                      ? await showHostKeyMismatchSheet(
+                          context,
+                          endpoint: host.endpoint,
+                          savedFingerprint: recheck,
+                          receivedFingerprint: fingerprint,
+                        )
+                      : await showHostKeyVerifySheet(
+                          context,
+                          endpoint: host.endpoint,
+                          algorithm: type,
+                          fingerprint: fingerprint,
+                        );
                   if (!mounted || _connection != connection) return false;
                   if (!accepted) {
-                    verificationError = l10n.hostKeyRejected;
+                    verificationError = recheck != null
+                        ? l10n.hostKeyChangedWarning
+                        : l10n.hostKeyRejected;
                     return false;
                   }
                   await store.trustFingerprint(host, fingerprint);
@@ -906,13 +897,26 @@ class TerminalPaneState extends State<TerminalPane>
                         },
                       ),
                     ),
-                  if (_state == TerminalPaneStatus.disconnected)
+                  if (_state == TerminalPaneStatus.disconnected &&
+                      !_hasEverConnected)
+                    Positioned.fill(
+                      child: ConnectionFailedOverlay(
+                        message: _message ?? l10n.disconnected,
+                        chrome: chrome,
+                        onRetry: reconnect,
+                        onChangeCredentials: reconnectWithPrompt,
+                        onClose: widget.onCloseTab,
+                      ),
+                    ),
+                  if (_state == TerminalPaneStatus.disconnected &&
+                      _hasEverConnected)
                     Positioned(
                       left: TermxSpacing.s3,
                       right: TermxSpacing.s3,
-                      bottom: TermxSpacing.s4,
-                      child: DisconnectedBanner(
+                      bottom: TermxSpacing.s6,
+                      child: DisconnectedPill(
                         message: _message ?? l10n.disconnected,
+                        chrome: chrome,
                         onReconnect: reconnect,
                         onReconnectWithPrompt: reconnectWithPrompt,
                         onClose: widget.onCloseTab,

@@ -59,7 +59,7 @@ class TermxL10n {
   // Settings
   String get settings => _t('设置', 'Settings');
   String get appearance => _t('外观', 'Appearance');
-  String get themeSystem => _t('系统', 'Auto');
+  String get themeSystem => _t('跟随系统', 'System');
   String get themeLight => _t('浅色', 'Light');
   String get themeDark => _t('深色', 'Dark');
   String get colorway => _t('主题色', 'Colorway');
@@ -69,23 +69,23 @@ class TermxL10n {
     TermxColorway.mint => _t('青柠', 'Mint'),
   };
   String get language => _t('语言', 'Language');
-  String get languageSystem => _t('系统', 'Auto');
+  String get languageSystem => _t('跟随系统', 'System');
   String get languageZh => '中文';
-  String get languageEn => 'EN';
+  String get languageEn => 'English';
   String get terminalPalette => _t('终端配色', 'Terminal Theme');
   String paletteLabel(TerminalPaletteId id) => switch (id) {
-    TerminalPaletteId.adaptive => _t('自动', 'Auto'),
-    TerminalPaletteId.termxDark => _t('曜石', 'Obsidian'),
+    TerminalPaletteId.adaptive => _t('跟随外观', 'Auto'),
+    TerminalPaletteId.termxDark => _t('夜紫', 'Obsidian'),
     TerminalPaletteId.tokyoNight => 'Tokyo',
     TerminalPaletteId.catppuccinMocha => 'Mocha',
     TerminalPaletteId.gruvboxDark => 'Gruvbox',
     TerminalPaletteId.nord => 'Nord',
-    TerminalPaletteId.termxLight => _t('瓷白', 'Porcelain'),
-    TerminalPaletteId.snow => _t('纯白', 'Pure'),
+    TerminalPaletteId.termxLight => _t('云白', 'Studio'),
+    TerminalPaletteId.snow => _t('纯白', 'Snow'),
     TerminalPaletteId.catppuccinLatte => 'Latte',
-    TerminalPaletteId.solarizedLight => 'Solar',
+    TerminalPaletteId.solarizedLight => 'Solarized',
   };
-  String get fontSize => _t('字号', 'Font Size');
+  String get fontSize => _t('终端字号', 'Font Size');
   String get extraKeysBar => _t('扩展按键栏', 'Extra Keys');
   String get hapticFeedback => _t('按键震动', 'Haptics');
   String get allowRemoteClipboard => _t('允许远端写入剪贴板', 'Allow OSC 52 Clipboard');
@@ -93,10 +93,10 @@ class TermxL10n {
 
   // Home
   String get addHost => _t('添加主机', 'Add Host');
+  String get newConnection => _t('新建连接', 'New Connection');
   String get quickConnect => _t('临时连接', 'Quick Connect');
-  String get hostOptions => _t('主机选项', 'Host Options');
-  String get openSession => _t('打开会话', 'Open Session');
-  String get emptyTitle => _t('暂无主机', 'No Hosts Yet');
+  String get openSession => _t('新建会话', 'New Session');
+  String get emptyTitle => _t('从第一台主机开始', 'Start with your first host');
   String get loadHostsFailed => _t('读取主机失败', 'Failed to load hosts');
   String get saveFailed => _t('保存失败，请重试', 'Failed to save');
   String get updatedHostOldCredFailed => _t('主机已更新，旧凭据清除失败', 'Host updated, old credentials kept');
@@ -119,49 +119,47 @@ class TermxL10n {
   String get swipeMonitor => _t('资源', 'Monitor');
   String get swipeFiles => _t('文件', 'Files');
 
-  // Quick Connect
-  String get quickConnectAddress => _t('连接地址', 'Target');
+  // Quick Connect & Host Editor
+  String get quickConnectAddress => _t('地址', 'Address');
   String get quickConnectInvalid => _t('请输入 user@host 或 user@host:port', 'Use user@host or user@host:port');
-  String get authMethod => _t('认证方式', 'Auth');
+  String get authMethod => _t('认证', 'Auth');
   String get authPassword => _t('密码', 'Password');
   String get authPrivateKey => _t('私钥', 'Key');
-  String get attachTmux => _t('使用 tmux', 'Use tmux');
   String get connectNow => _t('连接', 'Connect');
-
-  // Host Editor
   String get editHost => _t('编辑主机', 'Edit Host');
   String get fieldName => _t('名称', 'Name');
-  String get fieldHost => _t('主机', 'Host');
-  String get fieldHostInvalid => _t('请输入有效的主机或 IP', 'Invalid host or IP');
-  String get fieldPort => _t('端口', 'Port');
-  String get fieldUsername => _t('用户名', 'Username');
   String get fieldNote => _t('备注', 'Note');
+  String get fieldOptional => _t('选填', 'Optional');
+  String get passwordOptionalHint => _t('可留空，连接时询问', 'Optional, asked on connect');
+  String get passwordSavedHint => _t('已保存，留空保持不变', 'Saved, leave blank to keep');
+  String get saveToHostList => _t('保存到主机列表', 'Save to host list');
   String get savedKeyBanner => _t('已保存私钥', 'Private key saved');
-  String get configureKey => _t('配置私钥', 'Configure Key');
   String get privateKeyLabel => _t('私钥', 'Private Key');
+  String get privateKeyHint => _t('粘贴完整私钥，包含 BEGIN 和 END 行', 'Paste full key including BEGIN and END lines');
   String get keyTooLong => _t('私钥内容过长', 'Key is too large');
   String get keyValidEncrypted => _t('私钥有效（需口令）', 'Valid key (passphrase required)');
   String get keyValidPlain => _t('私钥有效', 'Valid key');
   String get keyInvalid => _t('私钥格式无效', 'Invalid key format');
   String get keyIncompleteToast => _t('私钥格式不完整', 'Incomplete private key');
   String get clipboardEmpty => _t('剪贴板为空', 'Clipboard is empty');
-  String get defaultTmux => _t('默认开启 tmux', 'Default tmux');
+  String get defaultTmux => _t('启用 tmux', 'Use tmux');
   String get defaultTmuxSession => _t('默认会话名', 'Default Session');
   String get pinHost => _t('置顶主机', 'Pin Host');
-  String get saveHost => _t('保存主机', 'Save Host');
+  String get saveHost => _t('保存', 'Save');
   String get validateUsernameEmpty => _t('请输入用户名', 'Enter a username');
   String get validateUsernameWhitespace => _t('用户名不能包含空格或 @', 'Invalid username characters');
   String get validateTmuxEmpty => _t('请输入会话名', 'Enter a session name');
   String get validateTmuxChars => _t('会话名不能包含 . 或 :', 'Session name cannot contain . or :');
 
   // Credentials
-  String get passwordLogin => _t('密码登录', 'Password');
-  String get keyLogin => _t('密钥登录', 'Private Key');
-  String get savedKeyPassphrase => _t('已保存私钥', 'Saved Key');
+  String get authRequiredTitle => _t('需要认证', 'Auth Required');
+  String get passwordLogin => _t('SSH 登录密码', 'SSH Password');
+  String get useSavedKey => _t('已保存私钥', 'Saved Key');
+  String get useOtherKey => _t('其他私钥', 'Other Key');
   String get passphrase => _t('私钥口令', 'Passphrase');
   String get password => _t('密码', 'Password');
-  String get rememberKey => _t('记住私钥', 'Remember key');
-  String get rememberPassword => _t('记住密码', 'Remember password');
+  String get rememberKey => _t('在此设备安全记住私钥', 'Remember key on this device');
+  String get rememberPassword => _t('在此设备安全记住密码', 'Remember password on this device');
   String get enterKey => _t('请输入私钥', 'Enter private key');
   String get enterPassphrase => _t('请输入口令', 'Enter passphrase');
   String get enterPassword => _t('请输入密码', 'Enter password');
@@ -169,8 +167,8 @@ class TermxL10n {
 
   // Tmux Dialog
   String get useTmux => _t('使用 tmux', 'Use tmux');
-  String get sessionName => _t('会话名称', 'Session Name');
-  String get existingSessions => _t('已有会话', 'Sessions');
+  String get sessionNameHint => _t('会话名（留空自动命名）', 'Session name (auto if empty)');
+  String get createAndEnter => _t('创建并进入', 'Create & Open');
   String get sessionsLoadFailed => _t('无法获取会话列表', 'Could not list sessions');
   String windowsStatus(int count, {required bool attached}) => _t(
     attached ? '$count 窗口 · 已附加' : '$count 窗口 · 后台',
@@ -207,9 +205,21 @@ class TermxL10n {
   String get sshStageVerifying => _t('核验指纹…', 'Verifying…');
   String get sshStageAuthenticating => _t('认证中…', 'Authenticating…');
   String get sshStageOpeningShell => _t('打开终端…', 'Opening shell…');
-  String get verifyHostKeyTitle => _t('验证主机指纹', 'Verify Host Key');
+  String get verifyHostKeyTitle => _t('核对主机指纹', 'Verify Host Key');
+  String firstConnectSubtitle(String addr) => _t('首次连接 $addr', 'First connect · $addr');
+  String get hostKeyMismatchTitle => _t('指纹与上次不一致', 'Host Key Changed');
+  String hostKeyMismatchBody(String endpoint) => _t(
+    '$endpoint 出示的指纹与本机保存的不同。可能是服务器重装，也可能是中间人攻击。',
+    'The fingerprint from $endpoint differs from the saved key. The server may have been rebuilt, or a MITM attack may be underway.',
+  );
+  String get savedFingerprint => _t('已保存', 'Saved');
+  String get receivedFingerprint => _t('本次', 'Received');
+  String get disconnect => _t('断开连接', 'Disconnect');
+  String get trustAnyway => _t('仍然信任', 'Trust Anyway');
   String get hostKeyChangedWarning => _t('服务器指纹已变更，连接已阻止', 'Host key changed, connection blocked');
   String get trustAndConnect => _t('信任并连接', 'Trust & Connect');
+  String get reconnectNow => _t('立即重连', 'Reconnect');
+  String get connectFailedTitle => _t('连接失败', 'Connection Failed');
   String get sessionEnded => _t('会话已结束', 'Session ended');
   String sessionExited(int code) => _t('已退出 ($code)', 'Exited ($code)');
   String sessionSignaled(String signal) => _t('已终止 ($signal)', 'Terminated ($signal)');
@@ -249,8 +259,8 @@ class TermxL10n {
   String sftpAccessDenied(String path) => _t('无法访问 $path', 'Cannot open $path');
   String get sftpEmptyDir => _t('目录为空', 'Empty folder');
   String sftpItemCount(int count) => _t('$count 项', '$count items');
-  String get sortByName => _t('名称', 'Name');
-  String get sortBySize => _t('大小', 'Size');
+  String get sortByName => _t('按名称', 'Name');
+  String get sortBySize => _t('按大小', 'Size');
   String get toggleHiddenFiles => _t('隐藏文件', 'Hidden Files');
   String get sftpCreateOrUpload => _t('上传 / 新建', 'Upload / New');
   String get uploadLocalFile => _t('上传本地文件', 'Upload Local File');
@@ -291,6 +301,7 @@ class TermxL10n {
   String get previewImageFailed => _t('无法预览此图片', 'Cannot preview image');
   String previewTruncated(String size) => _t('仅显示前 $size', 'First $size');
   String get download => _t('下载', 'Download');
+  String get downloadLocal => _t('下载到本地', 'Download');
   String get discard => _t('放弃', 'Discard');
   String get saveAndUpload => _t('保存上传', 'Save & Upload');
   String savedAndUploaded(String name) => _t('已保存 $name', 'Saved $name');

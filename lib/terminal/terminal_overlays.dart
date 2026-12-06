@@ -131,7 +131,7 @@ class SessionPeekPill extends StatelessWidget {
   }
 }
 
-/// Sculpted connecting status overlay inside a terminal pane.
+/// Sculpted connecting status overlay (`m-connecting-light.png`).
 class ConnectingStateOverlay extends StatelessWidget {
   const ConnectingStateOverlay({
     super.key,
@@ -150,12 +150,18 @@ class ConnectingStateOverlay extends StatelessWidget {
   final TermxTerminalChrome chrome;
   final VoidCallback onCancel;
 
+  String get _formattedElapsed {
+    final m = (elapsedSeconds ~/ 60).toString().padLeft(2, '0');
+    final s = (elapsedSeconds % 60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     return Container(
       color: chrome.overlayBg,
-      padding: TermxSpacing.cardPadding,
+      padding: const EdgeInsets.all(TermxSpacing.s6),
       alignment: Alignment.center,
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -165,33 +171,58 @@ class ConnectingStateOverlay extends StatelessWidget {
             height: TermxSizes.spinnerLg,
             child: CircularProgressIndicator(
               strokeWidth: TermxSizes.spinnerStroke,
-              color: chrome.accent,
+              backgroundColor: chrome.line,
+              color: chrome.chrome,
             ),
           ),
-          const SizedBox(height: TermxSpacing.s4),
-          Text(host.name, style: TermxTypography.title(chrome.chrome)),
-          const SizedBox(height: TermxSpacing.s1),
+          const SizedBox(height: TermxSpacing.stackGap),
+          Text(
+            stageLabel,
+            textAlign: TextAlign.center,
+            style: TermxTypography.title(chrome.chrome),
+          ),
+          const SizedBox(height: TermxSpacing.stackGap),
           Text(
             tmuxSession != null
                 ? '${host.address} · $tmuxSession'
                 : host.address,
+            textAlign: TextAlign.center,
             style: TermxTypography.mono(
-              fontSize: TermxTypography.metaSize,
+              fontSize: TermxTypography.subSize,
               color: chrome.chromeMuted,
             ),
           ),
-          const SizedBox(height: TermxSpacing.s3),
+          const SizedBox(height: TermxSpacing.stackGap),
           Text(
-            elapsedSeconds > 0
-                ? '$stageLabel (${elapsedSeconds}s)'
-                : stageLabel,
-            style: TermxTypography.sub(chrome.chromeMuted),
+            _formattedElapsed,
+            style: TermxTypography.mono(
+              fontSize: TermxTypography.subSize,
+              color: chrome.chromeMuted,
+              tabular: true,
+            ),
           ),
-          const SizedBox(height: TermxSpacing.s5),
-          TermxSecondaryButton(
-            label: l10n.cancel,
-            height: TermxSizes.circleBtn,
-            onPressed: onCancel,
+          const SizedBox(height: TermxSpacing.stackGap),
+          Material(
+            color: Colors.transparent,
+            borderRadius: TermxRadius.brPill,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onCancel,
+              child: Container(
+                height: TermxSizes.row,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: TermxSpacing.s4,
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  l10n.cancel,
+                  style: TermxTypography.sub(
+                    chrome.chromeMuted,
+                    weight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ),
           ),
         ],
       ),
@@ -199,81 +230,240 @@ class ConnectingStateOverlay extends StatelessWidget {
   }
 }
 
-/// Compact floating recovery card shown when a terminal session disconnects.
-class DisconnectedBanner extends StatelessWidget {
-  const DisconnectedBanner({
+/// Centered minimalist failed state overlay (`m-failed-dark.png`).
+class ConnectionFailedOverlay extends StatelessWidget {
+  const ConnectionFailedOverlay({
     super.key,
     required this.message,
+    required this.chrome,
+    required this.onRetry,
+    required this.onChangeCredentials,
+    required this.onClose,
+  });
+
+  final String message;
+  final TermxTerminalChrome chrome;
+  final VoidCallback onRetry;
+  final VoidCallback onChangeCredentials;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return Container(
+      color: chrome.overlayBg,
+      padding: const EdgeInsets.all(TermxSpacing.s6),
+      alignment: Alignment.center,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: TermxSizes.failIcon,
+            height: TermxSizes.failIcon,
+            decoration: BoxDecoration(
+              color: chrome.dock,
+              borderRadius: TermxRadius.brMd,
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              '!',
+              style: TermxTypography.title(chrome.err),
+            ),
+          ),
+          const SizedBox(height: TermxSpacing.stackGap),
+          Text(
+            l10n.connectFailedTitle,
+            textAlign: TextAlign.center,
+            style: TermxTypography.title(chrome.chrome),
+          ),
+          const SizedBox(height: TermxSpacing.stackGap),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: TermxSizes.stateSubMaxW),
+            child: Text(
+              message,
+              textAlign: TextAlign.center,
+              style: TermxTypography.mono(
+                fontSize: TermxTypography.subSize,
+                height: TermxTypography.lhProse,
+                color: chrome.chromeMuted,
+              ),
+            ),
+          ),
+          const SizedBox(height: TermxSpacing.s5),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _TerminalStatePill(
+                label: l10n.retry,
+                background: chrome.chrome,
+                foreground: chrome.bg,
+                onTap: onRetry,
+              ),
+              const SizedBox(width: TermxSpacing.itemGap),
+              _TerminalStatePill(
+                label: l10n.changeCredentials,
+                background: chrome.dock,
+                foreground: chrome.chrome,
+                onTap: onChangeCredentials,
+              ),
+            ],
+          ),
+          const SizedBox(height: TermxSpacing.s2),
+          Material(
+            color: Colors.transparent,
+            borderRadius: TermxRadius.brPill,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onClose,
+              child: Container(
+                height: TermxSizes.row,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: TermxSpacing.s4,
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  l10n.close,
+                  style: TermxTypography.sub(
+                    chrome.chromeMuted,
+                    weight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TerminalStatePill extends StatelessWidget {
+  const _TerminalStatePill({
+    required this.label,
+    required this.background,
+    required this.foreground,
+    required this.onTap,
+  });
+
+  final String label;
+  final Color background;
+  final Color foreground;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: background,
+    borderRadius: TermxRadius.brPill,
+    clipBehavior: Clip.antiAlias,
+    child: InkWell(
+      onTap: onTap,
+      child: Container(
+        height: TermxSizes.row,
+        padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s5),
+        alignment: Alignment.center,
+        child: Text(
+          label,
+          style: TermxTypography.sub(foreground, weight: FontWeight.w600),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Sleek single-line floating recovery pill (`m-dropped-dark.png`) shown when a live session drops.
+class DisconnectedPill extends StatelessWidget {
+  const DisconnectedPill({
+    super.key,
+    required this.message,
+    required this.chrome,
     required this.onReconnect,
     required this.onReconnectWithPrompt,
     required this.onClose,
   });
 
   final String message;
+  final TermxTerminalChrome chrome;
   final VoidCallback onReconnect;
   final VoidCallback onReconnectWithPrompt;
   final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) {
-    final palette = TermxPalette.of(context);
     final l10n = context.l10n;
-    return Container(
-      padding: TermxSpacing.cardPadding,
-      decoration: BoxDecoration(
-        color: palette.sheetGroup,
-        borderRadius: TermxRadius.brXl,
-        border: palette.cardBorder,
-        boxShadow: palette.floatShadow,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              const TermxLiveDot(tone: TermxDotTone.danger),
-              const SizedBox(width: TermxSpacing.s2),
-              Expanded(
-                child: Text(
-                  message,
-                  style: TermxTypography.sub(
-                    palette.ink,
-                    weight: FontWeight.w500,
+    return Center(
+      child: Container(
+        height: TermxSizes.row,
+        padding: const EdgeInsets.fromLTRB(
+          TermxSpacing.s4,
+          0,
+          TermxSpacing.s15,
+          0,
+        ),
+        decoration: BoxDecoration(
+          color: chrome.pillBg,
+          borderRadius: TermxRadius.brPill,
+          border: Border.all(color: chrome.pillRing),
+          boxShadow: chrome.pillShadow,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const TermxLiveDot(tone: TermxDotTone.warn),
+            const SizedBox(width: TermxSpacing.s2),
+            Flexible(
+              child: Text(
+                message,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TermxTypography.sub(
+                  chrome.chrome,
+                  weight: FontWeight.w500,
+                ),
+              ),
+            ),
+            const SizedBox(width: TermxSpacing.s2),
+            Material(
+              color: chrome.dock,
+              borderRadius: TermxRadius.brPill,
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: onReconnect,
+                onLongPress: onReconnectWithPrompt,
+                child: Container(
+                  height: TermxSizes.ctrl,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: TermxSpacing.s3,
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    l10n.reconnectNow,
+                    style: TermxTypography.sub(
+                      chrome.chrome,
+                      weight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: TermxSpacing.s3),
-          Row(
-            children: [
-              Expanded(
-                child: TermxSecondaryButton(
-                  label: l10n.close,
-                  height: TermxSizes.circleBtn,
-                  onPressed: onClose,
+            ),
+            const SizedBox(width: TermxSpacing.s1),
+            Tooltip(
+              message: l10n.close,
+              child: InkWell(
+                onTap: onClose,
+                borderRadius: TermxRadius.brPill,
+                child: SizedBox(
+                  width: TermxSizes.dockKey,
+                  height: TermxSizes.dockKey,
+                  child: Icon(
+                    Icons.close_rounded,
+                    size: TermxSizes.iconSm,
+                    color: chrome.chromeMuted,
+                  ),
                 ),
               ),
-              const SizedBox(width: TermxSpacing.itemGap),
-              Expanded(
-                child: TermxSecondaryButton(
-                  label: l10n.changeCredentials,
-                  height: TermxSizes.circleBtn,
-                  onPressed: onReconnectWithPrompt,
-                ),
-              ),
-              const SizedBox(width: TermxSpacing.itemGap),
-              Expanded(
-                child: TermxPrimaryButton(
-                  label: l10n.reconnect,
-                  height: TermxSizes.circleBtn,
-                  onPressed: onReconnect,
-                ),
-              ),
-            ],
-          ),
-        ],
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -47,19 +47,7 @@ abstract final class TermxSpacing {
     horizontal: s35,
     vertical: s15,
   );
-  static const EdgeInsets homeScrollPadding = EdgeInsets.fromLTRB(
-    pagePx,
-    s2,
-    pagePx,
-    s5,
-  );
   static const EdgeInsets paneScrollPadding = EdgeInsets.fromLTRB(
-    pagePx,
-    s2,
-    pagePx,
-    s8,
-  );
-  static const EdgeInsets editorScrollPadding = EdgeInsets.fromLTRB(
     pagePx,
     s2,
     pagePx,
@@ -115,9 +103,12 @@ abstract final class TermxSizes {
   static const double handleH = 4;
   static const double rulerTickW = 14;
   static const double segW = 196;
-  static const double segCompactW = 152;
+  static const double segCompactW = 142;
+  static const double segH = 38;
   static const double swatchH = 40;
   static const double peekPillH = 36;
+  static const double failIcon = 48;
+  static const double stateSubMaxW = 264;
 
   // Dots, icons, logos, progress & preview bounds
   static const double dotSm = 6;

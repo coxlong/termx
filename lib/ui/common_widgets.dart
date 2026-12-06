@@ -68,9 +68,8 @@ Future<bool> showTermxConfirmSheet(
                 ),
                 const SizedBox(width: TermxSpacing.itemGap),
                 Expanded(
-                  flex: 2,
                   child: destructive
-                      ? TermxDangerSoftButton(
+                      ? TermxDangerSolidButton(
                           label: confirmLabel ?? l10n.confirm,
                           onPressed: () => Navigator.pop(sheetCtx, true),
                         )
@@ -386,6 +385,7 @@ class TermxSheetFrame extends StatelessWidget {
     super.key,
     required this.title,
     required this.child,
+    this.titleLeading,
     this.subtitle,
     this.trailing,
     this.maxHeightFactor = 0.88,
@@ -393,6 +393,7 @@ class TermxSheetFrame extends StatelessWidget {
   });
 
   final String title;
+  final Widget? titleLeading;
   final String? subtitle;
   final Widget? trailing;
   final Widget child;
@@ -421,7 +422,7 @@ class TermxSheetFrame extends StatelessWidget {
           const SheetDragHandle(),
           Padding(
             padding: const EdgeInsets.fromLTRB(
-              TermxSpacing.s5,
+              TermxSpacing.pagePx,
               TermxSpacing.s3,
               TermxSpacing.pagePx,
               TermxSpacing.s3,
@@ -433,11 +434,21 @@ class TermxSheetFrame extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TermxTypography.title(palette.ink),
+                      Row(
+                        children: [
+                          if (titleLeading != null) ...[
+                            titleLeading!,
+                            const SizedBox(width: TermxSpacing.s2),
+                          ],
+                          Expanded(
+                            child: Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TermxTypography.title(palette.ink),
+                            ),
+                          ),
+                        ],
                       ),
                       if (subtitle != null && subtitle!.isNotEmpty) ...[
                         const SizedBox(height: TermxSpacing.s05),
@@ -552,7 +563,7 @@ class TermxSettingsGroup extends StatelessWidget {
   }
 }
 
-/// Standard 44px+ settings / action list row.
+/// Standard 48px+ settings / action list row matching `.sitem`.
 class TermxSettingsRow extends StatelessWidget {
   const TermxSettingsRow({
     super.key,
@@ -576,7 +587,7 @@ class TermxSettingsRow extends StatelessWidget {
     final palette = TermxPalette.of(context);
     final labelColor = destructive ? palette.danger : palette.ink;
     final content = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: TermxSizes.row),
+      constraints: const BoxConstraints(minHeight: TermxSizes.cta),
       child: Padding(
         padding: const EdgeInsets.symmetric(
           horizontal: TermxSpacing.cardP,
@@ -608,7 +619,7 @@ class TermxSettingsRow extends StatelessWidget {
                       subtitle!,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: TermxTypography.meta(palette.ink3),
+                      style: TermxTypography.sub(palette.ink3),
                     ),
                   ],
                 ],
@@ -627,7 +638,233 @@ class TermxSettingsRow extends StatelessWidget {
   }
 }
 
-/// Pill segmented control with spring-gliding thumb and optional swatch dot.
+/// Borderless label-left + right-aligned input row inside [TermxSettingsGroup] (`.sitem` + `.sinput`).
+class TermxInlineInputRow extends StatelessWidget {
+  const TermxInlineInputRow({
+    super.key,
+    required this.label,
+    required this.controller,
+    this.hintText,
+    this.errorText,
+    this.mono = false,
+    this.obscureText = false,
+    this.autofocus = false,
+    this.enabled = true,
+    this.keyboardType,
+    this.textInputAction,
+    this.trailing,
+    this.onChanged,
+    this.onSubmitted,
+  });
+
+  final String label;
+  final TextEditingController controller;
+  final String? hintText;
+  final String? errorText;
+  final bool mono;
+  final bool obscureText;
+  final bool autofocus;
+  final bool enabled;
+  final TextInputType? keyboardType;
+  final TextInputAction? textInputAction;
+  final Widget? trailing;
+  final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TermxPalette.of(context);
+    final hasError = errorText != null && errorText!.isNotEmpty;
+    final textColor = hasError ? palette.danger : palette.ink;
+    final inputStyle = mono
+        ? TermxTypography.mono(
+            fontSize: TermxTypography.subSize,
+            color: textColor,
+          )
+        : TermxTypography.body(textColor, weight: FontWeight.w400);
+    final hintStyle = mono
+        ? TermxTypography.mono(
+            fontSize: TermxTypography.subSize,
+            color: palette.ink3,
+          )
+        : TermxTypography.body(palette.ink3, weight: FontWeight.w400);
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: TermxSizes.cta),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: TermxSpacing.cardP,
+              vertical: TermxSpacing.s2,
+            ),
+            child: Row(
+              children: [
+                Text(
+                  label,
+                  style: TermxTypography.body(
+                    palette.ink,
+                    weight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(width: TermxSpacing.s3),
+                Expanded(
+                  child: TextField(
+                    controller: controller,
+                    enabled: enabled,
+                    autofocus: autofocus,
+                    obscureText: obscureText,
+                    autocorrect: false,
+                    enableSuggestions: !obscureText && !mono,
+                    keyboardType: keyboardType,
+                    textInputAction: textInputAction,
+                    textAlign: TextAlign.right,
+                    style: inputStyle,
+                    cursorColor: palette.accent,
+                    decoration: InputDecoration(
+                      isDense: true,
+                      filled: false,
+                      hintText: hintText,
+                      hintStyle: hintStyle,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      disabledBorder: InputBorder.none,
+                      errorBorder: InputBorder.none,
+                      focusedErrorBorder: InputBorder.none,
+                      contentPadding: const EdgeInsets.symmetric(
+                        vertical: TermxSpacing.s1,
+                      ),
+                    ),
+                    onChanged: onChanged,
+                    onSubmitted: onSubmitted,
+                  ),
+                ),
+                if (trailing != null) ...[
+                  const SizedBox(width: TermxSpacing.s1),
+                  trailing!,
+                ],
+              ],
+            ),
+          ),
+        ),
+        if (hasError)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              TermxSpacing.cardP,
+              0,
+              TermxSpacing.cardP,
+              TermxSpacing.s3,
+            ),
+            child: Text(
+              errorText!,
+              style: TermxTypography.sub(palette.danger),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Sculpted pill-shaped standalone input matching `.solo-input`.
+class TermxSoloInput extends StatelessWidget {
+  const TermxSoloInput({
+    super.key,
+    required this.controller,
+    this.hintText,
+    this.errorText,
+    this.mono = true,
+    this.autofocus = false,
+    this.enabled = true,
+    this.textInputAction = TextInputAction.done,
+    this.onChanged,
+    this.onSubmitted,
+  });
+
+  final TextEditingController controller;
+  final String? hintText;
+  final String? errorText;
+  final bool mono;
+  final bool autofocus;
+  final bool enabled;
+  final TextInputAction textInputAction;
+  final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TermxPalette.of(context);
+    final hasError = errorText != null && errorText!.isNotEmpty;
+    final idleBorder = OutlineInputBorder(
+      borderRadius: TermxRadius.brPill,
+      borderSide: BorderSide(
+        color: hasError ? palette.danger : palette.hairline,
+        width: hasError ? 1.5 : 1,
+      ),
+    );
+    final focusedBorder = OutlineInputBorder(
+      borderRadius: TermxRadius.brPill,
+      borderSide: BorderSide(
+        color: hasError ? palette.danger : palette.accent,
+        width: 1.5,
+      ),
+    );
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          controller: controller,
+          enabled: enabled,
+          autofocus: autofocus,
+          autocorrect: false,
+          textInputAction: textInputAction,
+          style: mono
+              ? TermxTypography.mono(
+                  fontSize: TermxTypography.bodySize,
+                  color: palette.ink,
+                )
+              : TermxTypography.body(palette.ink, weight: FontWeight.w400),
+          cursorColor: palette.accent,
+          decoration: InputDecoration(
+            filled: true,
+            fillColor: palette.sheetInput,
+            hintText: hintText,
+            hintStyle: TermxTypography.body(
+              palette.ink3,
+              weight: FontWeight.w400,
+            ),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: TermxSpacing.s4 + TermxSpacing.s05,
+              vertical: TermxSpacing.s3,
+            ),
+            border: idleBorder,
+            enabledBorder: idleBorder,
+            focusedBorder: focusedBorder,
+            disabledBorder: idleBorder,
+          ),
+          onChanged: onChanged,
+          onSubmitted: onSubmitted,
+        ),
+        if (hasError) ...[
+          const SizedBox(height: TermxSpacing.s15),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s2),
+            child: Text(
+              errorText!,
+              style: TermxTypography.sub(palette.danger),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Pill segmented control with gliding thumb matching `.seg-ctrl`.
 class TermxPillSegmentedControl<T> extends StatelessWidget {
   const TermxPillSegmentedControl({
     super.key,
@@ -646,25 +883,25 @@ class TermxPillSegmentedControl<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
     final inner = Container(
-      height: TermxSizes.ctrl,
-      padding: const EdgeInsets.all(TermxSpacing.s05),
+      height: TermxSizes.segH,
+      padding: const EdgeInsets.all(TermxSpacing.s05 + 1),
       decoration: BoxDecoration(
         color: palette.segBg,
         borderRadius: TermxRadius.brPill,
       ),
       child: Row(
-        mainAxisSize: width == null ? MainAxisSize.min : MainAxisSize.max,
         children: [
-          for (final opt in options)
+          for (var i = 0; i < options.length; i++) ...[
+            if (i > 0) const SizedBox(width: TermxSpacing.s05),
             Expanded(
-              flex: width == null ? 0 : 1,
               child: _SegmentItem(
-                selected: opt.$1 == value,
-                label: opt.$2,
-                dot: opt.$3,
-                onTap: () => onChanged(opt.$1),
+                selected: options[i].$1 == value,
+                label: options[i].$2,
+                dot: options[i].$3,
+                onTap: () => onChanged(options[i].$1),
               ),
             ),
+          ],
         ],
       ),
     );
@@ -695,7 +932,7 @@ class _SegmentItem extends StatelessWidget {
       child: AnimatedContainer(
         duration: TermxMotion.fast,
         curve: TermxMotion.ease,
-        padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s15),
+        padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s1),
         decoration: BoxDecoration(
           color: selected ? palette.segThumb : Colors.transparent,
           borderRadius: TermxRadius.brPill,
@@ -722,7 +959,7 @@ class _SegmentItem extends StatelessWidget {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TermxTypography.meta(
+                style: TermxTypography.sub(
                   selected ? palette.ink : palette.ink2,
                   weight: selected ? FontWeight.w600 : FontWeight.w500,
                 ),
@@ -896,7 +1133,7 @@ class TermxSessionChip extends StatelessWidget {
   }
 }
 
-/// Shared PEM/OpenSSH private key editor + clipboard paste + live validation.
+/// Shared PEM/OpenSSH private key editor inside [TermxSettingsGroup] (`.sitem` + `.smini` + `.sarea`).
 class TermxPemKeyField extends StatelessWidget {
   const TermxPemKeyField({
     super.key,
@@ -904,7 +1141,9 @@ class TermxPemKeyField extends StatelessWidget {
     required this.onChanged,
     this.enabled = true,
     this.statusMessage,
+    this.errorMessage,
     this.isValid = false,
+    this.showHeader = true,
   });
 
   static const int maxKeyLength = 64 * 1024;
@@ -913,7 +1152,9 @@ class TermxPemKeyField extends StatelessWidget {
   final ValueChanged<String> onChanged;
   final bool enabled;
   final String? statusMessage;
+  final String? errorMessage;
   final bool isValid;
+  final bool showHeader;
 
   static ({String? pem, bool encrypted, bool tooLong}) inspect(String raw) {
     if (raw.length > maxKeyLength) {
@@ -944,72 +1185,133 @@ class TermxPemKeyField extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
     final l10n = context.l10n;
+    final areaBorder = OutlineInputBorder(
+      borderRadius: TermxRadius.brMd,
+      borderSide: BorderSide(color: palette.hairline),
+    );
+    final areaFocusBorder = OutlineInputBorder(
+      borderRadius: TermxRadius.brMd,
+      borderSide: BorderSide(color: palette.accent, width: 1.5),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Row(
-          children: [
-            Text(
-              l10n.privateKeyLabel,
-              style: TermxTypography.sub(palette.ink2, weight: FontWeight.w600),
-            ),
-            const Spacer(),
-            TextButton.icon(
-              onPressed: enabled ? () => _paste(context) : null,
-              icon: const Icon(
-                Icons.content_paste_rounded,
-                size: TermxSizes.iconSm,
+        if (showHeader)
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: TermxSizes.cta),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: TermxSpacing.cardP,
+                vertical: TermxSpacing.s2,
               ),
-              label: Text(l10n.paste),
-            ),
-          ],
-        ),
-        TextField(
-          controller: controller,
-          enabled: enabled,
-          minLines: 4,
-          maxLines: 6,
-          style: TermxTypography.mono(color: palette.ink),
-          keyboardType: TextInputType.multiline,
-          autocorrect: false,
-          enableSuggestions: false,
-          enableIMEPersonalizedLearning: false,
-          decoration: const InputDecoration(
-            hintText: '-----BEGIN OPENSSH PRIVATE KEY-----',
-            alignLabelWithHint: true,
-          ),
-          onChanged: onChanged,
-        ),
-        if (statusMessage != null) ...[
-          const SizedBox(height: TermxSpacing.s2),
-          Row(
-            children: [
-              Icon(
-                isValid
-                    ? Icons.check_circle_rounded
-                    : Icons.info_outline_rounded,
-                size: TermxSizes.iconXs,
-                color: isValid ? palette.okInk : palette.warn,
-              ),
-              const SizedBox(width: TermxSpacing.s15),
-              Expanded(
-                child: Text(
-                  statusMessage!,
-                  style: TermxTypography.caption(
-                    isValid ? palette.okInk : palette.ink2,
-                    weight: isValid ? FontWeight.w600 : FontWeight.w500,
+              child: Row(
+                children: [
+                  Text(
+                    l10n.privateKeyLabel,
+                    style: TermxTypography.body(
+                      palette.ink,
+                      weight: FontWeight.w500,
+                    ),
                   ),
-                ),
+                  const Spacer(),
+                  Material(
+                    color: palette.accentSoft,
+                    borderRadius: TermxRadius.brPill,
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: enabled ? () => _paste(context) : null,
+                      child: Container(
+                        height: TermxSizes.chip,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: TermxSpacing.s3,
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          l10n.paste,
+                          style: TermxTypography.sub(
+                            palette.accent,
+                            weight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
+          )
+        else
+          const SizedBox(height: TermxSpacing.s3),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            TermxSpacing.cardP,
+            0,
+            TermxSpacing.cardP,
+            TermxSpacing.s3,
           ),
-        ],
+          child: TextField(
+            controller: controller,
+            enabled: enabled,
+            minLines: 3,
+            maxLines: 5,
+            style: TermxTypography.mono(
+              height: TermxTypography.lhBody,
+              color: palette.ink,
+            ),
+            keyboardType: TextInputType.multiline,
+            autocorrect: false,
+            enableSuggestions: false,
+            enableIMEPersonalizedLearning: false,
+            decoration: InputDecoration(
+              filled: true,
+              fillColor: palette.sheetInput,
+              hintText: l10n.privateKeyHint,
+              hintStyle: TermxTypography.sub(palette.ink3),
+              contentPadding: const EdgeInsets.all(TermxSpacing.s3),
+              border: areaBorder,
+              enabledBorder: areaBorder,
+              focusedBorder: areaFocusBorder,
+              disabledBorder: areaBorder,
+            ),
+            onChanged: onChanged,
+          ),
+        ),
+        if (statusMessage != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              TermxSpacing.cardP,
+              0,
+              TermxSpacing.cardP,
+              TermxSpacing.s3,
+            ),
+            child: Text(
+              statusMessage!,
+              style: TermxTypography.sub(
+                isValid ? palette.okInk : palette.danger,
+                weight: isValid ? FontWeight.w500 : FontWeight.w400,
+              ),
+            ),
+          ),
+        if (errorMessage != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              TermxSpacing.cardP,
+              0,
+              TermxSpacing.cardP,
+              TermxSpacing.s3,
+            ),
+            child: Text(
+              errorMessage!,
+              style: TermxTypography.sub(palette.danger),
+            ),
+          ),
       ],
     );
   }
 }
 
-enum _PillButtonVariant { primary, secondary, danger }
+enum _PillButtonVariant { primary, secondary, dangerSoft, dangerSolid }
 
 class _TermxPillButton extends StatelessWidget {
   const _TermxPillButton({
@@ -1031,15 +1333,18 @@ class _TermxPillButton extends StatelessWidget {
     final palette = TermxPalette.of(context);
     final enabled = onPressed != null;
     final isPrimary = variant == _PillButtonVariant.primary;
+    final isSecondary = variant == _PillButtonVariant.secondary;
     final fg = switch (variant) {
       _PillButtonVariant.primary => palette.btnPrimaryInk,
       _PillButtonVariant.secondary => palette.ink,
-      _PillButtonVariant.danger => palette.danger,
+      _PillButtonVariant.dangerSoft => palette.danger,
+      _PillButtonVariant.dangerSolid => palette.onDanger,
     };
     final bg = switch (variant) {
       _PillButtonVariant.primary => null,
       _PillButtonVariant.secondary => palette.sheetGroup,
-      _PillButtonVariant.danger => palette.dangerSoft,
+      _PillButtonVariant.dangerSoft => palette.dangerSoft,
+      _PillButtonVariant.dangerSolid => palette.danger,
     };
     return Opacity(
       opacity: enabled ? 1.0 : TermxOpacity.disabled,
@@ -1049,10 +1354,10 @@ class _TermxPillButton extends StatelessWidget {
           borderRadius: TermxRadius.brPill,
           color: bg,
           gradient: isPrimary ? palette.accentGradient : null,
-          border: variant == _PillButtonVariant.secondary
-              ? palette.hairlineBorder
-              : null,
-          boxShadow: isPrimary && enabled ? palette.accentShadow : null,
+          border: isSecondary ? palette.cardBorder : null,
+          boxShadow: isPrimary && enabled
+              ? palette.accentShadow
+              : (isSecondary ? palette.cardShadow : null),
         ),
         child: Material(
           color: Colors.transparent,
@@ -1152,7 +1457,31 @@ class TermxDangerSoftButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => _TermxPillButton(
-    variant: _PillButtonVariant.danger,
+    variant: _PillButtonVariant.dangerSoft,
+    label: label,
+    icon: icon,
+    onPressed: onPressed,
+    height: height,
+  );
+}
+
+class TermxDangerSolidButton extends StatelessWidget {
+  const TermxDangerSolidButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.icon,
+    this.height = TermxSizes.cta,
+  });
+
+  final String label;
+  final IconData? icon;
+  final VoidCallback? onPressed;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => _TermxPillButton(
+    variant: _PillButtonVariant.dangerSolid,
     label: label,
     icon: icon,
     onPressed: onPressed,

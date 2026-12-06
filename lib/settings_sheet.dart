@@ -83,7 +83,7 @@ class _SettingsSheet extends StatelessWidget {
                       value: settings.colorway,
                       options: [
                         for (final c in TermxColorway.values)
-                          (c, l10n.colorwayLabel(c), c.swatch),
+                          (c, l10n.colorwayLabel(c), null),
                       ],
                       onChanged: controller.setColorway,
                     ),
@@ -308,16 +308,17 @@ class _PaletteTile extends StatelessWidget {
             duration: TermxMotion.fast,
             curve: TermxMotion.ease,
             height: TermxSizes.swatchH,
+            padding: EdgeInsets.all(selected ? TermxSpacing.s05 : 0),
             decoration: BoxDecoration(
+              color: selected ? palette.sheetGroup : Colors.transparent,
               borderRadius: TermxRadius.brSm,
               border: Border.all(
                 color: selected ? palette.accent : palette.outline,
                 width: selected ? 2 : 1,
               ),
-              boxShadow: selected ? palette.focusRingShadow : null,
             ),
             child: ClipRRect(
-              borderRadius: TermxRadius.brXs,
+              borderRadius: selected ? TermxRadius.brXs : TermxRadius.brSm,
               child: preset.isAdaptive
                   ? _AdaptiveSplitSwatch(palette: palette)
                   : _SolidTermSwatch(chrome: chrome),

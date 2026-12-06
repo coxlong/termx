@@ -132,6 +132,9 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
     final data = _telemetry;
 
     return TermxSheetFrame(
+      titleLeading: TermxLiveDot(
+        tone: _notConnected ? TermxDotTone.warn : TermxDotTone.live,
+      ),
       title: widget.host.name,
       subtitle: widget.host.address,
       trailing: widget.initialTelemetry == null
@@ -302,65 +305,69 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
           ),
         ),
         const SizedBox(height: TermxSpacing.stackGap),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: _MonitorCard(
-                label: l10n.monitorCpu,
-                value: data.hasCpu ? '${data.cpuPercent}%' : '—',
-                subLabel: data.coresLabel,
-                visual: _Sparkline(
-                  values: data.cpuHistory,
-                  maxValue: cpuMax,
-                  color: palette.accent,
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: _MonitorCard(
+                  label: l10n.monitorCpu,
+                  value: data.hasCpu ? '${data.cpuPercent}%' : '—',
+                  subLabel: data.coresLabel,
+                  visual: _Sparkline(
+                    values: data.cpuHistory,
+                    maxValue: cpuMax,
+                    color: palette.accent,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: TermxSpacing.itemGap),
-            Expanded(
-              child: _MonitorCard(
-                label: l10n.monitorMemory,
-                value: data.hasMem ? '${data.memPercent}%' : '—',
-                subLabel: data.memSubLabel,
-                visual: _ProgressBar(
-                  fraction: data.hasMem ? data.memPercent / 100.0 : 0,
-                  gradient: palette.liveGradient,
+              const SizedBox(width: TermxSpacing.itemGap),
+              Expanded(
+                child: _MonitorCard(
+                  label: l10n.monitorMemory,
+                  value: data.hasMem ? '${data.memPercent}%' : '—',
+                  subLabel: data.memSubLabel,
+                  visual: _ProgressBar(
+                    fraction: data.hasMem ? data.memPercent / 100.0 : 0,
+                    gradient: palette.liveGradient,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         const SizedBox(height: TermxSpacing.itemGap),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: _MonitorCard(
-                label: l10n.monitorDisk,
-                value: data.hasDisk ? '${data.diskPercent}%' : '—',
-                subLabel: data.diskSubLabel,
-                visual: _ProgressBar(
-                  fraction: data.hasDisk ? data.diskPercent / 100.0 : 0,
-                  gradient: palette.accentGradient,
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: _MonitorCard(
+                  label: l10n.monitorDisk,
+                  value: data.hasDisk ? '${data.diskPercent}%' : '—',
+                  subLabel: data.diskSubLabel,
+                  visual: _ProgressBar(
+                    fraction: data.hasDisk ? data.diskPercent / 100.0 : 0,
+                    gradient: palette.accentGradient,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: TermxSpacing.itemGap),
-            Expanded(
-              child: _MonitorCard(
-                label: l10n.monitorNetwork,
-                value: data.hasNet ? '↓${formatRate(data.netDownMbps)}' : '—',
-                compactValue: true,
-                subLabel: data.netSubLabel,
-                visual: _Sparkline(
-                  values: data.netHistory,
-                  maxValue: netMax,
-                  color: palette.live,
+              const SizedBox(width: TermxSpacing.itemGap),
+              Expanded(
+                child: _MonitorCard(
+                  label: l10n.monitorNetwork,
+                  value: data.hasNet ? '↓${formatRate(data.netDownMbps)}' : '—',
+                  compactValue: true,
+                  subLabel: data.netSubLabel,
+                  visual: _Sparkline(
+                    values: data.netHistory,
+                    maxValue: netMax,
+                    color: palette.live,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ],
     );
@@ -452,30 +459,25 @@ class _ProgressBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
-    return SizedBox(
-      height: TermxSizes.sparklineH,
-      child: Center(
-        child: Container(
-          height: TermxSizes.meterTrackH,
-          decoration: BoxDecoration(
-            color: palette.chipBg,
-            borderRadius: TermxRadius.brPill,
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: AnimatedFractionallySizedBox(
-              duration: TermxMotion.bar,
-              curve: TermxMotion.ease,
-              widthFactor: fraction.clamp(0.0, 1.0),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: gradient,
-                  borderRadius: TermxRadius.brPill,
-                ),
-                child: const SizedBox.expand(),
-              ),
+    return Container(
+      height: TermxSizes.meterTrackH,
+      decoration: BoxDecoration(
+        color: palette.chipBg,
+        borderRadius: TermxRadius.brPill,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: AnimatedFractionallySizedBox(
+          duration: TermxMotion.bar,
+          curve: TermxMotion.ease,
+          widthFactor: fraction.clamp(0.0, 1.0),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: gradient,
+              borderRadius: TermxRadius.brPill,
             ),
+            child: const SizedBox.expand(),
           ),
         ),
       ),

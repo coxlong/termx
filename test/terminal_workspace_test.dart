@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:termx/connection_credentials.dart';
+import 'package:termx/host_editor.dart';
 import 'package:termx/host_list.dart';
 import 'package:termx/host_store.dart';
 import 'package:termx/l10n/termx_l10n.dart';
@@ -21,6 +22,7 @@ import 'package:termx/sftp/sftp_pane.dart';
 import 'package:termx/sftp/sftp_service.dart';
 import 'package:termx/ssh_connection.dart';
 import 'package:termx/terminal/extra_keys_bar.dart';
+import 'package:termx/terminal/terminal_sheets.dart';
 import 'package:termx/terminal/virtual_keyboard.dart';
 import 'package:termx/theme/terminal_palettes.dart';
 import 'package:termx/theme/termx_theme.dart';
@@ -429,10 +431,10 @@ void main() {
     final store = _HostStore([_host('alpha')]);
     await tester.pumpWidget(_app(HostList(store: store)));
     await tester.pumpAndSettle();
-    await _tap(tester, find.byTooltip('主机选项'));
+    await _tap(tester, find.text('alpha'));
     await _tap(tester, find.text('编辑'));
-    await _tap(tester, find.text('默认开启 tmux'));
-    await _tap(tester, find.text('保存主机'));
+    await _tap(tester, find.text('启用 tmux'));
+    await _tap(tester, find.text('保存'));
     expect(store.hosts.single.useTmuxByDefault, isTrue);
   });
 
@@ -443,7 +445,7 @@ void main() {
     await tester.pumpWidget(_app(HostList(store: store)));
     await tester.pumpAndSettle();
 
-    await _tap(tester, find.text('alpha'));
+    await _tap(tester, find.text('连接').first);
     await _tap(tester, find.text('取消'));
     final firstView = tester.widget<TerminalView>(find.byType(TerminalView));
     expect(firstView.keyboardType, TextInputType.visiblePassword);
@@ -453,14 +455,14 @@ void main() {
     // Open a second tmux session via the Switcher sheet.
     await _tap(tester, find.text('termx'));
     await _tap(tester, find.byTooltip('新建会话'));
-    await _tap(tester, find.text('打开'));
+    await _tap(tester, find.text('创建并进入'));
     await _tap(tester, find.text('取消'));
     expect(find.text('termx-2'), findsOneWidget);
 
     await _tap(tester, find.byTooltip('返回主机'));
     expect(find.text('termx-2'), findsWidgets);
 
-    await _tap(tester, find.text('beta'));
+    await _tap(tester, find.text('连接'));
     await _tap(tester, find.text('取消'));
     expect(find.text('SSH'), findsOneWidget);
 
@@ -531,7 +533,7 @@ void main() {
       );
 
       // Switch live to English
-      await _tap(tester, find.text('EN'));
+      await _tap(tester, find.text('English'));
       expect(settings.settings.language, TermxLanguage.en);
       expect(find.text('Settings'), findsOneWidget);
       expect(find.text('Appearance'), findsOneWidget);
@@ -919,14 +921,14 @@ Darwin 24.1.0
 
       // Truncated file preview disables Edit button to prevent data loss
       await _tap(tester, find.text('huge.json'));
-      expect(find.text('下载'), findsOneWidget);
+      expect(find.text('下载到本地'), findsOneWidget);
       expect(find.text('编辑'), findsNothing);
       await _tap(tester, find.byTooltip('关闭'));
 
       // Download docker-compose.yml
       await _tap(tester, find.text('docker-compose.yml'));
       expect(find.text('编辑'), findsOneWidget);
-      await _tap(tester, find.text('下载'));
+      await _tap(tester, find.text('下载到本地'));
       expect(downloadedNames, ['docker-compose.yml']);
 
       // Rename local.txt -> renamed.txt via long-press action sheet
@@ -1130,7 +1132,7 @@ Darwin 24.1.0
     await tester.pumpWidget(
       _app(Scaffold(body: CredentialsDialog(host: quickHost, allowRemember: false))),
     );
-    expect(find.text('记住密码'), findsNothing);
+    expect(find.text('在此设备安全记住密码'), findsNothing);
 
     await tester.pumpWidget(
       _app(
@@ -1139,7 +1141,7 @@ Darwin 24.1.0
         ),
       ),
     );
-    expect(find.text('记住密码'), findsOneWidget);
+    expect(find.text('在此设备安全记住密码'), findsOneWidget);
   });
 
   testWidgets('editing updates open tab and deleting closes open tabs', (
@@ -1149,21 +1151,21 @@ Darwin 24.1.0
     await tester.pumpWidget(_app(HostList(store: store)));
     await tester.pumpAndSettle();
 
-    await _tap(tester, find.text('alpha'));
+    await _tap(tester, find.text('连接'));
     await _tap(tester, find.text('取消'));
     expect(find.text('alpha'), findsWidgets);
 
     await _tap(tester, find.byTooltip('返回主机'));
-    await _tap(tester, find.byTooltip('主机选项'));
+    await _tap(tester, find.text('alpha').last);
     await _tap(tester, find.text('编辑'));
-    await tester.enterText(find.byType(TextFormField).first, 'alpha-v2');
-    await _tap(tester, find.text('保存主机'));
+    await tester.enterText(find.byType(TextField).at(1), 'alpha-v2');
+    await _tap(tester, find.text('保存'));
 
     await _tap(tester, find.text('termx').first);
     expect(find.text('alpha-v2'), findsWidgets);
 
     await _tap(tester, find.byTooltip('返回主机'));
-    await _tap(tester, find.byTooltip('主机选项'));
+    await _tap(tester, find.text('alpha-v2').last);
     await _tap(tester, find.text('删除'));
     await _tap(tester, find.text('删除').last);
 
@@ -1222,16 +1224,16 @@ Darwin 24.1.0
       final store = _HostStore([_host('alpha')])..failToForgetPassword = true;
       await tester.pumpWidget(_app(HostList(store: store)));
       await tester.pumpAndSettle();
-      await _tap(tester, find.text('alpha'));
+      await _tap(tester, find.text('连接'));
       await _tap(tester, find.text('取消'));
       await _tap(tester, find.byTooltip('返回主机'));
-      await _tap(tester, find.byTooltip('主机选项'));
+      await _tap(tester, find.text('alpha').last);
       await _tap(tester, find.text('编辑'));
       await tester.enterText(
-        find.widgetWithText(TextFormField, '用户名'),
-        'other',
+        find.byType(TextField).first,
+        'other@alpha.example:22',
       );
-      await _tap(tester, find.text('保存主机'));
+      await _tap(tester, find.text('保存'));
       expect(store.hosts.single.username, 'other');
       expect(store.forgotPasswords, ['alpha']);
       expect(find.text('主机已更新，旧凭据清除失败'), findsOneWidget);
@@ -1267,7 +1269,7 @@ Darwin 24.1.0
         ),
       );
       await tester.pumpAndSettle();
-      await _tap(tester, find.text('alpha'));
+      await _tap(tester, find.text('连接').first);
       await _tap(tester, find.text('取消'));
       final alpha = tester.widget<TerminalView>(find.byType(TerminalView));
       alpha.focusNode!.requestFocus();
@@ -1283,7 +1285,7 @@ Darwin 24.1.0
 
       await _tap(tester, find.byTooltip('返回主机'));
       alpha.terminal.onClipboardStore!('c', 'host list');
-      await _tap(tester, find.text('bravo'));
+      await _tap(tester, find.text('连接').first);
       await _tap(tester, find.text('取消'));
       alpha.terminal.onClipboardStore!('c', 'hidden tab');
       final bravo = tester
@@ -1463,12 +1465,12 @@ Darwin 24.1.0
       await _tap(tester, find.byTooltip('设置'));
       expect(find.text('终端配色'), findsOneWidget);
       expect(find.text('13.5 pt'), findsOneWidget);
-      await _tap(tester, find.text('EN'));
+      await _tap(tester, find.text('English'));
       expect(find.text('Terminal Theme'), findsOneWidget);
       await _tap(tester, find.byTooltip('Close'));
 
       // Workspace More sheet: Pure Reading Mode toggles live, no debug safe-zone toggle
-      await _tap(tester, find.text('prod-sg-primary'));
+      await _tap(tester, find.text('Connect').first);
       await _tap(tester, find.text('Cancel'));
       await _tap(tester, find.byTooltip('More'));
       expect(find.text('Reading Mode'), findsOneWidget);
@@ -1476,4 +1478,88 @@ Darwin 24.1.0
       await _tap(tester, find.text('Reading Mode'));
     },
   );
+
+  testWidgets(
+    'unified HostEditorSheet switches between New Connection, Quick Connect, and Private Key with zero overflow on 375x812',
+    (tester) async {
+      tester.view.physicalSize = const Size(375, 812);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      HostEditorResult? captured;
+      await tester.pumpWidget(
+        _app(
+          Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () async {
+                  captured = await showHostEditorSheet(context);
+                },
+                child: const Text('Open Editor'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await _tap(tester, find.text('Open Editor'));
+
+      expect(find.text('新建连接'), findsOneWidget);
+      expect(find.text('地址'), findsOneWidget);
+      expect(find.text('保存到主机列表'), findsOneWidget);
+
+      // Toggle off save-to-list switches title cleanly to Quick Connect
+      await _tap(tester, find.text('保存到主机列表'));
+      expect(find.text('临时连接'), findsOneWidget);
+
+      // Toggle back on and switch auth to Private Key then back to Password
+      await _tap(tester, find.text('保存到主机列表'));
+      expect(find.text('新建连接'), findsOneWidget);
+      await _tap(tester, find.text('私钥'));
+      expect(find.text('粘贴'), findsOneWidget);
+      await _tap(tester, find.text('密码'));
+
+      await tester.enterText(find.byType(TextField).first, 'root@10.0.4.12:2222');
+      await tester.enterText(find.byType(TextField).at(1), '生产节点');
+      await _tap(tester, find.text('连接'));
+
+      expect(captured, isNotNull);
+      expect(captured!.saveToList, isTrue);
+      expect(captured!.connectAfterSave, isTrue);
+      expect(captured!.profile.name, '生产节点');
+      expect(captured!.profile.username, 'root');
+      expect(captured!.profile.host, '10.0.4.12');
+      expect(captured!.profile.port, 2222);
+    },
+  );
+
+  testWidgets('host key mismatch sheet compares fingerprints and defaults safe', (
+    tester,
+  ) async {
+    bool? decision;
+    await tester.pumpWidget(
+      _app(
+        Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                decision = await showHostKeyMismatchSheet(
+                  context,
+                  endpoint: '10.0.4.12:22',
+                  savedFingerprint: 'OLD_FP_123',
+                  receivedFingerprint: 'NEW_FP_456',
+                );
+              },
+              child: const Text('Show Mismatch'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await _tap(tester, find.text('Show Mismatch'));
+    expect(find.text('指纹与上次不一致'), findsOneWidget);
+    expect(find.text('OLD_FP_123'), findsOneWidget);
+    expect(find.text('NEW_FP_456'), findsOneWidget);
+    await _tap(tester, find.text('断开连接'));
+    expect(decision, isFalse);
+  });
 }

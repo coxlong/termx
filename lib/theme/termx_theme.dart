@@ -227,14 +227,6 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
     ),
   ];
 
-  List<BoxShadow> get focusRingShadow => [
-    BoxShadow(
-      color: accent.withValues(alpha: 0.28),
-      blurRadius: 8,
-      spreadRadius: -2,
-    ),
-  ];
-
   List<BoxShadow> get heroShadow => [
     BoxShadow(
       color: heroShadowColor,

@@ -226,6 +226,13 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
 
   void clearHostCredentials(String hostId) => _hostCredentials.remove(hostId);
 
+  void primeHostCredentials(
+    HostProfile host,
+    ConnectionCredentials credentials,
+  ) {
+    _hostCredentials[host.id] = (host: host, credentials: credentials);
+  }
+
   ConnectionCredentials? _readSessionCredentials(HostProfile host) {
     final saved = _hostCredentials[host.id];
     return saved != null && saved.host.hasSameConnectionAs(host)
@@ -352,7 +359,7 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
       }
       return showTmuxSessionSheet(
         context,
-        hostLabel: host.address,
+        hostLabel: '${host.name} · ${host.address}',
         useTmux: host.useTmuxByDefault,
         localNames: localNames,
         baseSessionName: host.effectiveTmuxSession,
@@ -931,10 +938,7 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
     return Container(
       height: TermxSizes.topBar,
       padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s2),
-      decoration: BoxDecoration(
-        color: chrome.bg,
-        border: Border(bottom: BorderSide(color: chrome.line)),
-      ),
+      color: chrome.bg,
       child: Row(
         children: [
           Tooltip(
@@ -951,7 +955,7 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                 child: Icon(
                   Icons.chevron_left_rounded,
                   size: TermxSizes.iconLg,
-                  color: chrome.chrome,
+                  color: chrome.chromeMuted,
                 ),
               ),
             ),
@@ -973,60 +977,71 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
               child: Center(
                 child: active == null
                     ? const SizedBox.shrink()
-                    : Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          TermxLiveDot(
-                            tone: isLive
-                                ? TermxDotTone.live
-                                : active.status == TerminalPaneStatus.connecting
-                                ? TermxDotTone.warn
-                                : TermxDotTone.danger,
-                            size: TermxSizes.dotSm,
-                          ),
-                          const SizedBox(width: TermxSpacing.s15),
-                          Flexible(
-                            child: Text(
-                              active.host.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TermxTypography.sub(
-                                chrome.chrome,
-                                weight: FontWeight.w600,
+                    : Container(
+                        height: TermxSizes.ctrl,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: TermxSpacing.s3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: chrome.dock,
+                          borderRadius: TermxRadius.brPill,
+                          border: Border.all(color: chrome.line),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            TermxLiveDot(
+                              tone: isLive
+                                  ? TermxDotTone.live
+                                  : active.status ==
+                                        TerminalPaneStatus.connecting
+                                  ? TermxDotTone.warn
+                                  : TermxDotTone.danger,
+                              size: TermxSizes.dotSm,
+                            ),
+                            const SizedBox(width: TermxSpacing.s15),
+                            Flexible(
+                              child: Text(
+                                active.host.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TermxTypography.sub(
+                                  chrome.chrome,
+                                  weight: FontWeight.w600,
+                                ),
                               ),
                             ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: TermxSpacing.s15,
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: TermxSpacing.s15,
+                              ),
+                              child: Text(
+                                '/',
+                                style: TermxTypography.meta(
+                                  chrome.chromeSubtle,
+                                ),
+                              ),
                             ),
-                            child: Text(
-                              '/',
-                              style: TermxTypography.meta(chrome.chromeSubtle),
+                            Text(
+                              active.sessionLabel,
+                              style: TermxTypography.mono(
+                                fontWeight: FontWeight.w600,
+                                color: chrome.chromeMuted,
+                              ),
                             ),
-                          ),
-                          Text(
-                            active.sessionLabel,
-                            style: TermxTypography.mono(
-                              fontWeight: FontWeight.w600,
-                              color: chrome.accent,
-                            ),
-                          ),
-                          if (ring.length > 1) ...[
-                            const SizedBox(width: TermxSpacing.s15),
-                            SessionMicroDots(
-                              count: ring.length,
-                              activeIndex: activeIdx.clamp(0, ring.length - 1),
-                              chrome: chrome,
-                            ),
+                            if (ring.length > 1) ...[
+                              const SizedBox(width: TermxSpacing.s15),
+                              SessionMicroDots(
+                                count: ring.length,
+                                activeIndex: activeIdx.clamp(
+                                  0,
+                                  ring.length - 1,
+                                ),
+                                chrome: chrome,
+                              ),
+                            ],
                           ],
-                          const SizedBox(width: TermxSpacing.s1),
-                          Icon(
-                            Icons.keyboard_arrow_down_rounded,
-                            size: TermxSizes.iconSm,
-                            color: chrome.chromeMuted,
-                          ),
-                        ],
+                        ),
                       ),
               ),
             ),
@@ -1042,7 +1057,7 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                 child: Icon(
                   Icons.more_horiz_rounded,
                   size: TermxSizes.iconMd,
-                  color: chrome.chrome,
+                  color: chrome.chromeMuted,
                 ),
               ),
             ),

@@ -9,6 +9,8 @@ import 'ui/common_widgets.dart';
 const defaultTmuxSession = 'termx';
 typedef TmuxSessionSelection = ({String? name});
 
+const _quickSessionPresets = <String>['logs', 'build', 'monitor', 'shell'];
+
 Future<TmuxSessionSelection?> showTmuxSessionSheet(
   BuildContext context, {
   required bool useTmux,
@@ -52,11 +54,11 @@ class TmuxSessionDialog extends StatefulWidget {
 }
 
 class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
-  final _form = GlobalKey<FormState>();
   final _name = TextEditingController();
   late bool _useTmux = widget.useTmux;
   Future<List<TmuxSessionInfo>>? _sessions;
   bool _killingSession = false;
+  String? _error;
 
   @override
   void initState() {
@@ -113,18 +115,27 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
         };
         final allNames = {...widget.localNames, ...remoteByName.keys};
         final suggested = _suggestName(allNames);
+        final presets = [
+          for (final p in _quickSessionPresets)
+            if (!allNames.contains(p)) p,
+        ];
 
         void submit() {
           if (!_useTmux) {
             _open(null);
-          } else if (_form.currentState!.validate()) {
-            final name = _name.text.trim();
-            _open(name.isEmpty ? suggested : name);
+            return;
           }
+          final err = validateTmuxSessionName(_name.text, l10n: l10n);
+          if (err != null) {
+            setState(() => _error = err);
+            return;
+          }
+          final name = _name.text.trim();
+          _open(name.isEmpty ? suggested : name);
         }
 
         return TermxSheetFrame(
-          title: l10n.openSession,
+          title: l10n.newSession,
           subtitle: widget.hostLabel,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -150,31 +161,60 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
               ),
               if (_useTmux) ...[
                 const SizedBox(height: TermxSpacing.stackGap),
-                Form(
-                  key: _form,
-                  child: TextFormField(
-                    controller: _name,
-                    style: TermxTypography.mono(
-                      fontSize: TermxTypography.bodySize,
-                      color: palette.ink,
-                    ),
-                    autocorrect: false,
-                    textInputAction: TextInputAction.done,
-                    decoration: InputDecoration(
-                      labelText: l10n.sessionName,
-                      hintText: suggested,
-                      prefixIcon: const Icon(
-                        Icons.tag_rounded,
-                        size: TermxSizes.iconMd,
-                      ),
-                    ),
-                    validator: (v) => validateTmuxSessionName(v, l10n: l10n),
-                    onFieldSubmitted: (_) => submit(),
-                  ),
+                TermxSoloInput(
+                  controller: _name,
+                  hintText: l10n.sessionNameHint,
+                  errorText: _error,
+                  onChanged: (_) {
+                    if (_error != null) setState(() => _error = null);
+                  },
+                  onSubmitted: (_) => submit(),
                 ),
+                if (presets.isNotEmpty) ...[
+                  const SizedBox(height: TermxSpacing.stackGap),
+                  Wrap(
+                    spacing: TermxSpacing.itemGap,
+                    runSpacing: TermxSpacing.itemGap,
+                    children: [
+                      for (final preset in presets)
+                        Material(
+                          color: palette.chipBg,
+                          borderRadius: TermxRadius.brPill,
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: () {
+                              _name.text = preset;
+                              setState(() => _error = null);
+                            },
+                            child: Container(
+                              height: TermxSizes.compactBtn,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: TermxSpacing.s35,
+                              ),
+                              alignment: Alignment.center,
+                              child: Text(
+                                preset,
+                                style: TermxTypography.mono(
+                                  fontSize: TermxTypography.subSize,
+                                  fontWeight: FontWeight.w500,
+                                  color: palette.ink2,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
                 if (snapshot.connectionState == ConnectionState.waiting) ...[
-                  const SizedBox(height: TermxSpacing.s2),
-                  const LinearProgressIndicator(),
+                  const SizedBox(height: TermxSpacing.stackGap),
+                  ClipRRect(
+                    borderRadius: TermxRadius.brPill,
+                    child: LinearProgressIndicator(
+                      color: palette.accent,
+                      backgroundColor: palette.chipBg,
+                    ),
+                  ),
                 ],
                 if (snapshot.hasError)
                   Padding(
@@ -185,15 +225,7 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
                     ),
                   ),
                 if (allNames.isNotEmpty) ...[
-                  const SizedBox(height: TermxSpacing.s4),
-                  Text(
-                    l10n.existingSessions,
-                    style: TermxTypography.sub(
-                      palette.ink2,
-                      weight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: TermxSpacing.s2),
+                  const SizedBox(height: TermxSpacing.stackGap),
                   TermxSettingsGroup(
                     children: [
                       for (final name in allNames)
@@ -216,24 +248,10 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
                   ),
                 ],
               ],
-              const SizedBox(height: TermxSpacing.s4),
-              Row(
-                children: [
-                  Expanded(
-                    child: TermxSecondaryButton(
-                      label: l10n.cancel,
-                      onPressed: () => Navigator.pop(context),
-                    ),
-                  ),
-                  const SizedBox(width: TermxSpacing.itemGap),
-                  Expanded(
-                    flex: 2,
-                    child: TermxPrimaryButton(
-                      label: _useTmux ? l10n.open : l10n.openPlainShell,
-                      onPressed: submit,
-                    ),
-                  ),
-                ],
+              const SizedBox(height: TermxSpacing.stackGap),
+              TermxPrimaryButton(
+                label: _useTmux ? l10n.createAndEnter : l10n.openPlainShell,
+                onPressed: submit,
               ),
             ],
           ),
@@ -264,59 +282,59 @@ class _TmuxSessionRow extends StatelessWidget {
     final l10n = context.l10n;
     return InkWell(
       onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: TermxSpacing.cardP,
-          vertical: TermxSpacing.s3,
-        ),
-        child: Row(
-          children: [
-            Icon(
-              Icons.layers_outlined,
-              size: TermxSizes.iconMd,
-              color: isOpenLocally ? palette.live : palette.accent,
-            ),
-            const SizedBox(width: TermxSpacing.s3),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TermxTypography.mono(
-                      fontSize: TermxTypography.subSize,
-                      fontWeight: FontWeight.w600,
-                      color: palette.ink,
-                    ),
-                  ),
-                  if (info != null) ...[
-                    const SizedBox(height: TermxSpacing.s05),
-                    Text(
-                      l10n.windowsStatus(
-                        info!.windows,
-                        attached: info!.attached,
-                      ),
-                      style: TermxTypography.meta(palette.ink3),
-                    ),
-                  ],
-                ],
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: TermxSizes.cta),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: TermxSpacing.cardP,
+            vertical: TermxSpacing.s25,
+          ),
+          child: Row(
+            children: [
+              TermxLiveDot(
+                tone: isOpenLocally ? TermxDotTone.live : TermxDotTone.idle,
               ),
-            ),
-            if (isOpenLocally) const TermxLiveDot(),
-            if (onKill != null)
-              IconButton(
-                tooltip: l10n.killRemoteTmux,
-                visualDensity: VisualDensity.compact,
-                onPressed: onKill,
-                icon: Icon(
-                  Icons.delete_outline_rounded,
-                  size: TermxSizes.iconMd,
-                  color: palette.danger,
+              const SizedBox(width: TermxSpacing.s25),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TermxTypography.mono(
+                        fontSize: TermxTypography.subSize,
+                        fontWeight: FontWeight.w600,
+                        color: palette.ink,
+                      ),
+                    ),
+                    if (info != null) ...[
+                      const SizedBox(height: TermxSpacing.s05),
+                      Text(
+                        l10n.windowsStatus(
+                          info!.windows,
+                          attached: info!.attached,
+                        ),
+                        style: TermxTypography.meta(palette.ink3),
+                      ),
+                    ],
+                  ],
                 ),
               ),
-          ],
+              if (onKill != null)
+                IconButton(
+                  tooltip: l10n.killRemoteTmux,
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onKill,
+                  icon: Icon(
+                    Icons.delete_outline_rounded,
+                    size: TermxSizes.iconMd,
+                    color: palette.danger,
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
