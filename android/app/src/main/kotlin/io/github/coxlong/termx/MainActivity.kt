@@ -1,5 +1,158 @@
 package io.github.coxlong.termx
 
+import android.app.Activity
+import android.content.ContentValues
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.provider.OpenableColumns
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 
-class MainActivity : FlutterActivity()
+class MainActivity : FlutterActivity() {
+    companion object {
+        private const val CHANNEL = "io.github.coxlong.termx/files"
+        private const val REQ_PICK_FILE = 4109
+    }
+
+    private var pendingPickResult: MethodChannel.Result? = null
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "pickFile" -> {
+                        if (pendingPickResult != null) {
+                            result.error("BUSY", "File picker already active", null)
+                            return@setMethodCallHandler
+                        }
+                        pendingPickResult = result
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "*/*"
+                        }
+                        startActivityForResult(intent, REQ_PICK_FILE)
+                    }
+                    "saveToDownloads" -> {
+                        val sourcePath = call.argument<String>("sourcePath")
+                        val fileName = call.argument<String>("fileName")
+                        if (sourcePath.isNullOrEmpty() || fileName.isNullOrEmpty()) {
+                            result.error("INVALID_ARGS", "Missing path or fileName", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread {
+                            try {
+                                val location = saveFileToDownloads(File(sourcePath), fileName)
+                                runOnUiThread { result.success(location) }
+                            } catch (e: Exception) {
+                                runOnUiThread {
+                                    result.error("SAVE_FAILED", e.message ?: "Failed to save", null)
+                                }
+                            }
+                        }.start()
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    @Deprecated("Required for FlutterActivity result forwarding")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_PICK_FILE) return
+        val callback = pendingPickResult ?: return
+        pendingPickResult = null
+
+        if (resultCode != Activity.RESULT_OK || data?.data == null) {
+            callback.success(null)
+            return
+        }
+        val uri = data.data!!
+        Thread {
+            try {
+                val info = copyUriToCache(uri)
+                runOnUiThread { callback.success(info) }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    callback.error("PICK_FAILED", e.message ?: "Failed to read file", null)
+                }
+            }
+        }.start()
+    }
+
+    private fun copyUriToCache(uri: Uri): Map<String, Any> {
+        val displayName = resolveDisplayName(uri)
+        val dir = File(cacheDir, "termx-uploads").apply { mkdirs() }
+        val safeName = displayName.replace(Regex("[/\\\\]"), "_")
+        val outFile = File(dir, "${System.currentTimeMillis()}_$safeName")
+        contentResolver.openInputStream(uri)?.use { input ->
+            FileOutputStream(outFile).use { output -> input.copyTo(output, 64 * 1024) }
+        } ?: throw IllegalStateException("Cannot open URI")
+        return mapOf(
+            "name" to displayName,
+            "path" to outFile.absolutePath,
+            "size" to outFile.length(),
+        )
+    }
+
+    private fun resolveDisplayName(uri: Uri): String {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) {
+                        val name = cursor.getString(idx)
+                        if (!name.isNullOrBlank()) return name
+                    }
+                }
+            }
+        return uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { "upload.bin" }
+            ?: "upload.bin"
+    }
+
+    private fun saveFileToDownloads(source: File, fileName: String): String {
+        val safeName = fileName.replace(Regex("[/\\\\]"), "_")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+                put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
+                put(
+                    MediaStore.MediaColumns.RELATIVE_PATH,
+                    "${Environment.DIRECTORY_DOWNLOADS}/TermX",
+                )
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("Failed to create MediaStore entry")
+            try {
+                contentResolver.openOutputStream(uri)?.use { output ->
+                    FileInputStream(source).use { input -> input.copyTo(output, 64 * 1024) }
+                } ?: throw IllegalStateException("Cannot open output stream")
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                contentResolver.update(uri, values, null, null)
+            } catch (e: Exception) {
+                contentResolver.delete(uri, null, null)
+                throw e
+            }
+            return "Downloads/TermX"
+        }
+
+        val dir = File(
+            getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: cacheDir,
+            "TermX",
+        ).apply { mkdirs() }
+        val dest = File(dir, safeName)
+        FileInputStream(source).use { input ->
+            FileOutputStream(dest).use { output -> input.copyTo(output, 64 * 1024) }
+        }
+        return "Downloads/TermX"
+    }
+}

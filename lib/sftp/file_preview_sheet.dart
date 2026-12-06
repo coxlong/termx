@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/termx_l10n.dart';
 import '../theme/termx_theme.dart';
 import '../ui/common_widgets.dart';
 import 'sftp_service.dart';
@@ -16,7 +18,7 @@ Future<void> showSftpFilePreviewSheet(
   void Function(SftpEntry entry)? onTailInTerminal,
 }) => showTermxSheet<void>(
   context,
-  builder: (_) => _SftpFilePreviewSheet(
+  builder: (_) => _FilePreviewSheet(
     entry: entry,
     backend: backend,
     onDownload: onDownload,
@@ -25,8 +27,8 @@ Future<void> showSftpFilePreviewSheet(
   ),
 );
 
-class _SftpFilePreviewSheet extends StatefulWidget {
-  const _SftpFilePreviewSheet({
+class _FilePreviewSheet extends StatefulWidget {
+  const _FilePreviewSheet({
     required this.entry,
     required this.backend,
     required this.onDownload,
@@ -41,23 +43,31 @@ class _SftpFilePreviewSheet extends StatefulWidget {
   final void Function(SftpEntry entry)? onTailInTerminal;
 
   @override
-  State<_SftpFilePreviewSheet> createState() => _SftpFilePreviewSheetState();
+  State<_FilePreviewSheet> createState() => _FilePreviewSheetState();
 }
 
-class _SftpFilePreviewSheetState extends State<_SftpFilePreviewSheet> {
-  final _editor = TextEditingController();
+class _FilePreviewSheetState extends State<_FilePreviewSheet> {
+  static const int _textPreviewLimit = 512 * 1024;
+  static const int _imagePreviewLimit = 8 * 1024 * 1024;
+
   bool _loading = true;
-  bool _editing = false;
-  bool _saving = false;
-  String? _error;
+  bool _loadFailed = false;
+  bool _truncated = false;
   Uint8List? _bytes;
   String? _text;
-  String? _sha256;
+  bool _editing = false;
+  bool _saving = false;
+  late int _currentSizeBytes = widget.entry.sizeBytes;
+  final _editor = TextEditingController();
 
   @override
   void initState() {
     super.initState();
-    _load();
+    if (widget.entry.kind == SftpEntryKind.archive) {
+      _loading = false;
+    } else {
+      unawaited(_loadContent());
+    }
   }
 
   @override
@@ -66,69 +76,84 @@ class _SftpFilePreviewSheetState extends State<_SftpFilePreviewSheet> {
     super.dispose();
   }
 
-  Future<void> _load() async {
+  Future<void> _loadContent() async {
+    setState(() {
+      _loading = true;
+      _loadFailed = false;
+    });
     try {
-      final bytes = await widget.backend.readFileBytes(widget.entry.fullPath);
+      final limit = widget.entry.kind == SftpEntryKind.image
+          ? _imagePreviewLimit
+          : _textPreviewLimit;
+      final res = await widget.backend.readFilePreview(
+        widget.entry.fullPath,
+        maxBytes: limit,
+      );
       if (!mounted) return;
-      String? decoded;
-      String? digest;
-      if (widget.entry.kind == SftpEntryKind.code ||
-          widget.entry.kind == SftpEntryKind.log ||
-          widget.entry.kind == SftpEntryKind.file) {
-        decoded = tryDecodeTextPreview(bytes);
-      }
-      if (decoded == null && widget.entry.kind != SftpEntryKind.image) {
-        digest = computeSha256Hex(bytes);
+      String? text;
+      if (widget.entry.kind != SftpEntryKind.image && !_looksBinary(res.bytes)) {
+        text = utf8.decode(res.bytes, allowMalformed: true);
       }
       setState(() {
-        _bytes = bytes;
-        _text = decoded;
-        _sha256 = digest;
-        _editor.text = decoded ?? '';
+        _bytes = res.bytes;
+        _text = text;
+        _truncated = res.truncated;
+        _currentSizeBytes = res.totalBytes;
         _loading = false;
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = '无法读取文件内容，请检查权限或连接状态。';
+        _loadFailed = true;
       });
     }
   }
 
-  String _typeLabel(SftpEntryKind kind) => switch (kind) {
-    SftpEntryKind.code => '配置 / 代码',
-    SftpEntryKind.log => '日志',
-    SftpEntryKind.image => '图片',
-    SftpEntryKind.archive => '归档',
-    SftpEntryKind.file => '文件',
-    SftpEntryKind.dir => '目录',
+  bool _looksBinary(Uint8List bytes) {
+    final limit = bytes.length < 4096 ? bytes.length : 4096;
+    for (var i = 0; i < limit; i++) {
+      if (bytes[i] == 0) return true;
+    }
+    return false;
+  }
+
+  String _kindLabel(SftpEntryKind kind, TermxL10n l10n) => switch (kind) {
+    SftpEntryKind.code => l10n.fileKindCode,
+    SftpEntryKind.log => l10n.fileKindLog,
+    SftpEntryKind.image => l10n.fileKindImage,
+    SftpEntryKind.archive => l10n.fileKindArchive,
+    SftpEntryKind.file => l10n.fileKindFile,
+    SftpEntryKind.dir => l10n.fileKindDir,
   };
 
-  Future<void> _save() async {
-    if (_saving) return;
+  Future<void> _saveEdit() async {
+    if (_saving || _truncated) return;
     setState(() => _saving = true);
     try {
-      final encoded = Uint8List.fromList(utf8.encode(_editor.text));
-      await widget.onSaveEdited(widget.entry, encoded);
+      final bytes = Uint8List.fromList(utf8.encode(_editor.text));
+      await widget.onSaveEdited(widget.entry, bytes);
       if (!mounted) return;
       setState(() {
         _text = _editor.text;
-        _bytes = encoded;
+        _bytes = bytes;
+        _currentSizeBytes = bytes.length;
         _editing = false;
         _saving = false;
       });
     } catch (_) {
       if (!mounted) return;
       setState(() => _saving = false);
-      showTermxToast(context, '保存失败，请检查写入权限');
+      showTermxToast(context, context.l10n.uploadFailed(widget.entry.name));
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
+    final l10n = context.l10n;
     final entry = widget.entry;
+    final mtime = entry.modifiedLabel(l10n);
 
     return TermxSheetFrame(
       title: entry.name,
@@ -137,131 +162,125 @@ class _SftpFilePreviewSheetState extends State<_SftpFilePreviewSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Wrap(
-            spacing: 6,
-            runSpacing: 6,
+            spacing: TermxSpacing.s15,
+            runSpacing: TermxSpacing.s15,
             children: [
-              _MetaBadge(_typeLabel(entry.kind)),
-              _MetaBadge(entry.sizeLabel),
-              _MetaBadge(entry.permissions),
-              _MetaBadge(entry.modifiedLabel),
+              _MetaChip(label: _kindLabel(entry.kind, l10n)),
+              if (_currentSizeBytes > 0)
+                _MetaChip(label: formatFileSize(_currentSizeBytes)),
+              if (entry.permissions.isNotEmpty)
+                _MetaChip(label: entry.permissions),
+              if (mtime.isNotEmpty) _MetaChip(label: mtime),
+              if (_truncated)
+                _MetaChip(
+                  label: l10n.previewTruncated(
+                    formatFileSize(_bytes?.length ?? _textPreviewLimit),
+                  ),
+                ),
             ],
           ),
           const SizedBox(height: TermxSpacing.stackGap),
-          _buildContent(palette),
-          const SizedBox(height: TermxSpacing.stackGap),
-          _buildActions(context),
+          if (entry.kind != SftpEntryKind.archive) ...[
+            _buildPreviewBody(palette, l10n),
+            const SizedBox(height: TermxSpacing.s4),
+          ],
+          _buildActions(l10n),
         ],
       ),
     );
   }
 
-  Widget _buildContent(TermxPalette palette) {
+  Widget _buildPreviewBody(TermxPalette palette, TermxL10n l10n) {
     if (_loading) {
       return Container(
-        height: 140,
+        height: TermxSizes.emptyBoxH,
         decoration: BoxDecoration(
-          color: palette.sheetGroup,
+          color: palette.sheetInput,
           borderRadius: TermxRadius.brLg,
-          border: palette.cardBorder,
+          border: palette.hairlineBorder,
         ),
         alignment: Alignment.center,
         child: SizedBox(
-          width: 24,
-          height: 24,
+          width: TermxSizes.spinnerSm,
+          height: TermxSizes.spinnerSm,
           child: CircularProgressIndicator(
-            strokeWidth: 2.4,
+            strokeWidth: TermxSizes.spinnerStroke,
             color: palette.accent,
           ),
         ),
       );
     }
-    if (_error != null) {
+    if (_loadFailed) {
       return Container(
         padding: TermxSpacing.cardPadding,
         decoration: BoxDecoration(
-          color: palette.dangerSoft,
+          color: palette.sheetInput,
           borderRadius: TermxRadius.brLg,
+          border: palette.hairlineBorder,
         ),
-        child: Text(_error!, style: TermxTypography.sub(palette.danger)),
+        child: Text(
+          l10n.previewLoadFailed,
+          style: TermxTypography.sub(palette.danger),
+        ),
       );
     }
 
-    if (widget.entry.kind == SftpEntryKind.image && _bytes != null) {
-      final isSvg = widget.entry.name.toLowerCase().endsWith('.svg');
+    if (widget.entry.kind == SftpEntryKind.image) {
+      final bytes = _bytes;
       return Container(
         padding: TermxSpacing.cardPadding,
         decoration: BoxDecoration(
-          color: palette.sheetGroup,
+          color: palette.sheetInput,
           borderRadius: TermxRadius.brLg,
-          border: palette.cardBorder,
-          boxShadow: palette.cardShadow,
+          border: palette.hairlineBorder,
         ),
-        child: Column(
-          children: [
-            if (isSvg)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: TermxSpacing.s4),
-                child: Icon(
-                  Icons.image_outlined,
-                  size: 48,
-                  color: palette.accent,
+        child: bytes == null || _truncated
+            ? Center(
+                child: Text(
+                  l10n.previewImageFailed,
+                  style: TermxTypography.sub(palette.ink3),
                 ),
               )
-            else
-              ClipRRect(
+            : ClipRRect(
                 borderRadius: TermxRadius.brMd,
                 child: Image.memory(
-                  _bytes!,
-                  height: 200,
+                  bytes,
+                  height: TermxSizes.imagePreviewH,
                   fit: BoxFit.contain,
                   errorBuilder: (_, _, _) => Padding(
-                    padding: const EdgeInsets.all(TermxSpacing.s4),
+                    padding: TermxSpacing.cardPadding,
                     child: Text(
-                      '无法预览此图片格式',
-                      style: TermxTypography.sub(palette.ink2),
+                      l10n.previewImageFailed,
+                      style: TermxTypography.sub(palette.ink3),
                     ),
                   ),
                 ),
               ),
-            const SizedBox(height: TermxSpacing.s2),
-            Text(
-              '${widget.entry.sizeLabel} · ${widget.entry.name.split('.').last.toUpperCase()}',
-              style: TermxTypography.mono(
-                fontSize: TermxTypography.metaSize,
-                color: palette.ink3,
-              ),
-            ),
-          ],
-        ),
       );
     }
 
     if (_text != null) {
       if (_editing) {
         return Container(
+          padding: TermxSpacing.compactCardPadding,
           decoration: BoxDecoration(
-            gradient: palette.heroGradient,
+            color: palette.heroBgStart,
             borderRadius: TermxRadius.brLg,
-            border: Border.all(color: palette.accent, width: 1.5),
+            border: Border.all(color: palette.heroRing),
           ),
-          padding: const EdgeInsets.all(14),
           child: TextField(
             controller: _editor,
-            maxLines: 12,
+            maxLines: 14,
             minLines: 8,
-            autocorrect: false,
-            enableSuggestions: false,
             style: TermxTypography.mono(
-              fontSize: 12,
-              height: 1.6,
+              height: TermxTypography.lhProse,
               color: palette.heroInk,
             ),
             decoration: const InputDecoration(
-              filled: false,
               border: InputBorder.none,
               enabledBorder: InputBorder.none,
               focusedBorder: InputBorder.none,
-              isDense: true,
+              filled: false,
               contentPadding: EdgeInsets.zero,
             ),
           ),
@@ -269,151 +288,115 @@ class _SftpFilePreviewSheetState extends State<_SftpFilePreviewSheet> {
       }
 
       final lines = _text!.split('\n');
-      final capped = lines.length > 200 ? lines.sublist(0, 200) : lines;
+      final previewLines = lines.length > 200 ? lines.sublist(0, 200) : lines;
       return Container(
-        constraints: const BoxConstraints(maxHeight: 280),
+        constraints: const BoxConstraints(maxHeight: TermxSizes.previewMaxH),
         decoration: BoxDecoration(
-          gradient: palette.heroGradient,
+          color: palette.heroBgStart,
           borderRadius: TermxRadius.brLg,
           border: Border.all(color: palette.heroRing),
-          boxShadow: palette.heroShadow,
         ),
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(14),
+          padding: TermxSpacing.compactCardPadding,
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (var i = 0; i < capped.length; i++)
-                  Text.rich(
+            child: SelectableText.rich(
+              TextSpan(
+                style: TermxTypography.mono(
+                  height: TermxTypography.lhProse,
+                  color: palette.heroInk,
+                ),
+                children: [
+                  for (var i = 0; i < previewLines.length; i++) ...[
                     TextSpan(
+                      text: '${(i + 1).toString().padLeft(3)}  ',
                       style: TermxTypography.mono(
-                        fontSize: 12,
-                        height: 1.6,
-                        color: palette.heroInk,
-                      ),
-                      children: [
-                        TextSpan(
-                          text: '${(i + 1).toString().padLeft(2)}  ',
-                          style: TextStyle(
-                            color: palette.heroMuted.withValues(alpha: 0.6),
-                          ),
+                        color: palette.heroMuted.withValues(
+                          alpha: TermxOpacity.muted,
                         ),
-                        TextSpan(text: capped[i]),
-                      ],
+                      ),
                     ),
-                  ),
-              ],
+                    TextSpan(text: previewLines[i]),
+                    if (i < previewLines.length - 1) const TextSpan(text: '\n'),
+                  ],
+                ],
+              ),
             ),
           ),
         ),
       );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Container(
-          padding: TermxSpacing.cardPadding,
-          decoration: BoxDecoration(
-            color: palette.sheetInput,
-            borderRadius: TermxRadius.brLg,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'SHA256',
-                style: TermxTypography.meta(
-                  palette.ink3,
-                  weight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: TermxSpacing.s1),
-              SelectableText(
-                _sha256 ?? '—',
-                style: TermxTypography.mono(
-                  fontSize: 12,
-                  height: TermxTypography.lhProse,
-                  color: palette.ink,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: TermxSpacing.s2),
-        Text(
-          '二进制 / 归档文件不支持直接文本预览，可下载至本机或通过终端处理。',
-          style: TermxTypography.sub(
-            palette.ink2,
-            height: TermxTypography.lhProse,
-          ),
-        ),
-      ],
-    );
+    return const SizedBox.shrink();
   }
 
-  Widget _buildActions(BuildContext context) {
+  Widget _buildActions(TermxL10n l10n) {
+    final entry = widget.entry;
     if (_editing) {
       return Row(
         children: [
           Expanded(
             child: TermxSecondaryButton(
-              label: '放弃编辑',
+              label: l10n.discard,
               onPressed: _saving
                   ? null
-                  : () => setState(() {
-                      _editor.text = _text ?? '';
-                      _editing = false;
-                    }),
+                  : () => setState(() => _editing = false),
             ),
           ),
           const SizedBox(width: TermxSpacing.itemGap),
           Expanded(
+            flex: 2,
             child: TermxPrimaryButton(
-              label: _saving ? '保存中…' : '保存并上传',
-              onPressed: _saving ? null : _save,
+              label: l10n.saveAndUpload,
+              icon: Icons.cloud_upload_outlined,
+              onPressed: _saving ? null : _saveEdit,
             ),
           ),
         ],
       );
     }
 
-    final isLog = widget.entry.kind == SftpEntryKind.log;
-    final canEdit = _text != null && !isLog;
+    final canEdit =
+        !_truncated &&
+        _text != null &&
+        (entry.kind == SftpEntryKind.code || entry.kind == SftpEntryKind.file);
+    final canTail =
+        entry.kind == SftpEntryKind.log && widget.onTailInTerminal != null;
 
     return Row(
       children: [
         Expanded(
-          child: TermxSecondaryButton(
-            label: '下载',
-            onPressed: _loading
-                ? null
-                : () {
-                    Navigator.of(context).pop();
-                    widget.onDownload(widget.entry);
-                  },
+          child: TermxPrimaryButton(
+            label: l10n.download,
+            icon: Icons.download_rounded,
+            onPressed: () {
+              Navigator.pop(context);
+              unawaited(widget.onDownload(entry));
+            },
           ),
         ),
         if (canEdit) ...[
           const SizedBox(width: TermxSpacing.itemGap),
           Expanded(
-            child: TermxPrimaryButton(
-              label: '编辑',
-              onPressed: _loading
-                  ? null
-                  : () => setState(() => _editing = true),
+            child: TermxSecondaryButton(
+              label: l10n.edit,
+              icon: Icons.edit_outlined,
+              onPressed: () {
+                _editor.text = _text!;
+                setState(() => _editing = true);
+              },
             ),
           ),
-        ] else if (isLog && widget.onTailInTerminal != null) ...[
+        ],
+        if (canTail) ...[
           const SizedBox(width: TermxSpacing.itemGap),
           Expanded(
-            child: TermxPrimaryButton(
-              label: '在终端 tail',
+            child: TermxSecondaryButton(
+              label: l10n.tailInTerminal,
+              icon: Icons.terminal_rounded,
               onPressed: () {
-                Navigator.of(context).pop();
-                widget.onTailInTerminal!(widget.entry);
+                Navigator.pop(context);
+                widget.onTailInTerminal!(entry);
               },
             ),
           ),
@@ -423,26 +406,25 @@ class _SftpFilePreviewSheetState extends State<_SftpFilePreviewSheet> {
   }
 }
 
-class _MetaBadge extends StatelessWidget {
-  const _MetaBadge(this.text);
+class _MetaChip extends StatelessWidget {
+  const _MetaChip({required this.label});
 
-  final String text;
+  final String label;
 
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: TermxSpacing.chipPadding,
       decoration: BoxDecoration(
         color: palette.chipBg,
         borderRadius: TermxRadius.brPill,
       ),
       child: Text(
-        text,
+        label,
         style: TermxTypography.mono(
           fontSize: TermxTypography.metaSize,
           color: palette.ink2,
-          tabular: true,
         ),
       ),
     );

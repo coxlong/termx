@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import 'l10n/termx_l10n.dart';
 import 'settings_store.dart';
 import 'theme/terminal_palettes.dart';
 import 'theme/termx_theme.dart';
@@ -27,6 +28,7 @@ class _SettingsSheet extends StatelessWidget {
       builder: (context, _) {
         final settings = controller.settings;
         final palette = TermxPalette.of(context);
+        final l10n = context.l10n;
         final appBrightness = Theme.of(context).brightness;
         final activeChrome = settings.terminalPalette.resolveChrome(
           appBrightness,
@@ -34,35 +36,48 @@ class _SettingsSheet extends StatelessWidget {
         );
 
         return TermxSheetFrame(
-          title: '设置',
+          title: l10n.settings,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               TermxSettingsGroup(
                 children: [
                   TermxSettingsRow(
-                    label: '外观',
+                    label: l10n.appearance,
                     trailing: TermxPillSegmentedControl<ThemeMode>(
-                      width: 196,
+                      width: TermxSizes.segW,
                       value: settings.themeMode,
-                      options: const [
-                        (ThemeMode.system, '跟随系统', null),
-                        (ThemeMode.light, '浅色', null),
-                        (ThemeMode.dark, '深色', null),
+                      options: [
+                        (ThemeMode.system, l10n.themeSystem, null),
+                        (ThemeMode.light, l10n.themeLight, null),
+                        (ThemeMode.dark, l10n.themeDark, null),
                       ],
                       onChanged: controller.setThemeMode,
                     ),
                   ),
                   TermxSettingsRow(
-                    label: '主题色',
+                    label: l10n.colorway,
                     trailing: TermxPillSegmentedControl<TermxColorway>(
-                      width: 196,
+                      width: TermxSizes.segW,
                       value: settings.colorway,
                       options: [
                         for (final c in TermxColorway.values)
-                          (c, c.label, c.swatch),
+                          (c, l10n.colorwayLabel(c), c.swatch),
                       ],
                       onChanged: controller.setColorway,
+                    ),
+                  ),
+                  TermxSettingsRow(
+                    label: l10n.language,
+                    trailing: TermxPillSegmentedControl<TermxLanguage>(
+                      width: TermxSizes.segW,
+                      value: settings.language,
+                      options: [
+                        (TermxLanguage.system, l10n.languageSystem, null),
+                        (TermxLanguage.zh, l10n.languageZh, null),
+                        (TermxLanguage.en, l10n.languageEn, null),
+                      ],
+                      onChanged: controller.setLanguage,
                     ),
                   ),
                   Padding(
@@ -75,7 +90,10 @@ class _SettingsSheet extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('终端配色', style: TermxTypography.body(palette.ink)),
+                        Text(
+                          l10n.terminalPalette,
+                          style: TermxTypography.body(palette.ink),
+                        ),
                         const SizedBox(height: TermxSpacing.s3),
                         _PaletteGrid(
                           selected: settings.terminalPalette,
@@ -100,13 +118,13 @@ class _SettingsSheet extends StatelessWidget {
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Text(
-                              '字号',
+                              l10n.fontSize,
                               style: TermxTypography.body(palette.ink),
                             ),
                             Container(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 2,
+                                horizontal: TermxSpacing.s25,
+                                vertical: TermxSpacing.s05,
                               ),
                               decoration: BoxDecoration(
                                 color: palette.accentSoft,
@@ -144,7 +162,7 @@ class _SettingsSheet extends StatelessWidget {
               TermxSettingsGroup(
                 children: [
                   TermxSettingsRow(
-                    label: '扩展按键栏',
+                    label: l10n.extraKeysBar,
                     onTap: () =>
                         controller.setShowExtraKeys(!settings.showExtraKeys),
                     trailing: TermxSpringSwitch(
@@ -153,7 +171,7 @@ class _SettingsSheet extends StatelessWidget {
                     ),
                   ),
                   TermxSettingsRow(
-                    label: '按键震动',
+                    label: l10n.hapticFeedback,
                     onTap: () =>
                         controller.setHapticFeedback(!settings.hapticFeedback),
                     trailing: TermxSpringSwitch(
@@ -162,8 +180,7 @@ class _SettingsSheet extends StatelessWidget {
                     ),
                   ),
                   TermxSettingsRow(
-                    label: '允许远端写入剪贴板',
-                    subtitle: '仅当前有焦点的终端可写入',
+                    label: l10n.allowRemoteClipboard,
                     onTap: () => controller.setAllowRemoteClipboard(
                       !settings.allowRemoteClipboard,
                     ),
@@ -173,8 +190,7 @@ class _SettingsSheet extends StatelessWidget {
                     ),
                   ),
                   TermxSettingsRow(
-                    label: '新建主机默认开启 tmux',
-                    subtitle: '断网重连可无损恢复会话',
+                    label: l10n.defaultTmuxNewHost,
                     onTap: () =>
                         controller.setDefaultTmux(!settings.defaultTmux),
                     trailing: TermxSpringSwitch(
@@ -258,6 +274,7 @@ class _PaletteTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
+    final l10n = context.l10n;
     final chrome = preset.resolveChrome(appBrightness, colorway);
 
     return GestureDetector(
@@ -268,23 +285,15 @@ class _PaletteTile extends StatelessWidget {
         children: [
           AnimatedContainer(
             duration: TermxMotion.fast,
-            curve: TermxMotion.spring,
-            height: 40,
+            curve: TermxMotion.ease,
+            height: TermxSizes.swatchH,
             decoration: BoxDecoration(
               borderRadius: TermxRadius.brSm,
               border: Border.all(
                 color: selected ? palette.accent : palette.outline,
                 width: selected ? 2 : 1,
               ),
-              boxShadow: selected
-                  ? [
-                      BoxShadow(
-                        color: palette.accent.withValues(alpha: 0.28),
-                        blurRadius: 8,
-                        spreadRadius: -2,
-                      ),
-                    ]
-                  : null,
+              boxShadow: selected ? palette.focusRingShadow : null,
             ),
             child: ClipRRect(
               borderRadius: TermxRadius.brXs,
@@ -293,9 +302,9 @@ class _PaletteTile extends StatelessWidget {
                   : _SolidTermSwatch(chrome: chrome),
             ),
           ),
-          const SizedBox(height: 5),
+          const SizedBox(height: TermxSpacing.s1),
           Text(
-            preset.label,
+            l10n.paletteLabel(preset),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TermxTypography.meta(
@@ -320,14 +329,17 @@ class _AdaptiveSplitSwatch extends StatelessWidget {
       Expanded(
         child: Container(
           color: palette.palLtBg,
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+          padding: const EdgeInsets.symmetric(
+            horizontal: TermxSpacing.s1,
+            vertical: TermxSpacing.s15,
+          ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _MiniBar(color: palette.palLtUser, width: 12),
-              const SizedBox(height: 4),
-              _MiniBar(color: palette.palLtAccent, width: 16),
+              _MiniBar(color: palette.palLtUser, width: TermxSpacing.s3),
+              const SizedBox(height: TermxSpacing.s1),
+              _MiniBar(color: palette.palLtAccent, width: TermxSpacing.s4),
             ],
           ),
         ),
@@ -336,14 +348,17 @@ class _AdaptiveSplitSwatch extends StatelessWidget {
       Expanded(
         child: Container(
           color: palette.palDkBg,
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+          padding: const EdgeInsets.symmetric(
+            horizontal: TermxSpacing.s1,
+            vertical: TermxSpacing.s15,
+          ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _MiniBar(color: palette.palDkUser, width: 12),
-              const SizedBox(height: 4),
-              _MiniBar(color: palette.palDkAccent, width: 16),
+              _MiniBar(color: palette.palDkUser, width: TermxSpacing.s3),
+              const SizedBox(height: TermxSpacing.s1),
+              _MiniBar(color: palette.palDkAccent, width: TermxSpacing.s4),
             ],
           ),
         ),
@@ -360,24 +375,24 @@ class _SolidTermSwatch extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     color: chrome.bg,
-    padding: const EdgeInsets.all(6),
+    padding: const EdgeInsets.all(TermxSpacing.s15),
     child: Column(
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            _MiniBar(color: chrome.user, width: 10),
-            const SizedBox(width: 3),
-            _MiniBar(color: chrome.path, width: 14),
+            _MiniBar(color: chrome.user, width: TermxSpacing.s25),
+            const SizedBox(width: TermxSpacing.s05),
+            _MiniBar(color: chrome.path, width: TermxSpacing.s35),
           ],
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: TermxSpacing.s1),
         Row(
           children: [
-            _MiniBar(color: chrome.ink.withValues(alpha: 0.72), width: 20),
-            const SizedBox(width: 3),
-            _MiniBar(color: chrome.accent, width: 8),
+            _MiniBar(color: chrome.inkSoft, width: TermxSpacing.s5),
+            const SizedBox(width: TermxSpacing.s05),
+            _MiniBar(color: chrome.accent, width: TermxSpacing.s2),
           ],
         ),
       ],
@@ -393,7 +408,7 @@ class _MiniBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    height: 3,
+    height: TermxSpacing.s05 + 1,
     width: width,
     decoration: BoxDecoration(
       color: color,
@@ -412,8 +427,8 @@ class _LiveFontPreview extends StatelessWidget {
   Widget build(BuildContext context) => AnimatedContainer(
     duration: TermxMotion.fast,
     curve: TermxMotion.ease,
-    height: 40,
-    padding: const EdgeInsets.symmetric(horizontal: 14),
+    height: TermxSizes.swatchH,
+    padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s35),
     alignment: Alignment.centerLeft,
     decoration: BoxDecoration(
       color: chrome.bg,
@@ -424,25 +439,39 @@ class _LiveFontPreview extends StatelessWidget {
       TextSpan(
         style: TermxTypography.mono(
           fontSize: fontSize,
-          height: 1.25,
+          height: TermxTypography.lhTight,
           color: chrome.ink,
         ),
         children: [
           TextSpan(
             text: 'root@prod',
-            style: TextStyle(color: chrome.user, fontWeight: FontWeight.w500),
+            style: TermxTypography.mono(
+              fontSize: fontSize,
+              fontWeight: FontWeight.w500,
+              color: chrome.user,
+            ),
           ),
           TextSpan(
             text: ':',
-            style: TextStyle(color: chrome.muted),
+            style: TermxTypography.mono(
+              fontSize: fontSize,
+              color: chrome.muted,
+            ),
           ),
           TextSpan(
             text: '~',
-            style: TextStyle(color: chrome.path, fontWeight: FontWeight.w500),
+            style: TermxTypography.mono(
+              fontSize: fontSize,
+              fontWeight: FontWeight.w500,
+              color: chrome.path,
+            ),
           ),
           TextSpan(
             text: '# ',
-            style: TextStyle(color: chrome.muted),
+            style: TermxTypography.mono(
+              fontSize: fontSize,
+              color: chrome.muted,
+            ),
           ),
           const TextSpan(text: 'docker ps'),
         ],
@@ -475,17 +504,17 @@ class _PrecisionFontRulerState extends State<_PrecisionFontRuler> {
   );
   bool _programmaticScroll = false;
 
-  static const int _tickCount = 31; // (24.0 - 9.0) / 0.5 + 1
+  static const int _tickCount = 31;
 
   double _offsetFor(double val) {
     final idx = ((val - AppSettings.minFontSize) / AppSettings.fontSizeStep)
         .round()
         .clamp(0, _tickCount - 1);
-    return idx * TermxSizes.rulerTickWidth;
+    return idx * TermxSizes.rulerTickW;
   }
 
   double _valueForOffset(double offset) {
-    final idx = (offset / TermxSizes.rulerTickWidth).round().clamp(
+    final idx = (offset / TermxSizes.rulerTickW).round().clamp(
       0,
       _tickCount - 1,
     );
@@ -497,7 +526,7 @@ class _PrecisionFontRulerState extends State<_PrecisionFontRuler> {
     super.didUpdateWidget(oldWidget);
     if ((oldWidget.value - widget.value).abs() > 0.01 && _scroll.hasClients) {
       final target = _offsetFor(widget.value);
-      if ((_scroll.offset - target).abs() > TermxSizes.rulerTickWidth * 0.45) {
+      if ((_scroll.offset - target).abs() > TermxSizes.rulerTickW * 0.45) {
         _programmaticScroll = true;
         _scroll.jumpTo(target.clamp(0, _scroll.position.maxScrollExtent));
         _programmaticScroll = false;
@@ -515,22 +544,18 @@ class _PrecisionFontRulerState extends State<_PrecisionFontRuler> {
     if (_programmaticScroll || !_scroll.hasClients) return;
     final next = _valueForOffset(_scroll.offset);
     if ((next - widget.value).abs() > 0.01) {
-      if (widget.hapticsEnabled) {
-        HapticFeedback.selectionClick();
-      }
+      if (widget.hapticsEnabled) HapticFeedback.selectionClick();
       widget.onChanged(next);
     }
   }
 
   void _selectIndex(int idx) {
     final next = AppSettings.minFontSize + idx * AppSettings.fontSizeStep;
-    if (widget.hapticsEnabled) {
-      HapticFeedback.selectionClick();
-    }
+    if (widget.hapticsEnabled) HapticFeedback.selectionClick();
     widget.onChanged(next);
     if (_scroll.hasClients) {
       _scroll.animateTo(
-        idx * TermxSizes.rulerTickWidth,
+        idx * TermxSizes.rulerTickW,
         duration: TermxMotion.fast,
         curve: TermxMotion.ease,
       );
@@ -543,12 +568,12 @@ class _PrecisionFontRulerState extends State<_PrecisionFontRuler> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final sidePad =
-            (constraints.maxWidth / 2 - TermxSizes.rulerTickWidth / 2).clamp(
+            (constraints.maxWidth / 2 - TermxSizes.rulerTickW / 2).clamp(
               0.0,
               double.infinity,
             );
         return Container(
-          height: TermxSizes.rulerHeight,
+          height: TermxSizes.ruler,
           decoration: BoxDecoration(
             color: palette.sheetInput,
             borderRadius: TermxRadius.brPill,
@@ -558,9 +583,7 @@ class _PrecisionFontRulerState extends State<_PrecisionFontRuler> {
             children: [
               NotificationListener<ScrollNotification>(
                 onNotification: (notification) {
-                  if (notification is ScrollUpdateNotification) {
-                    _onScroll();
-                  }
+                  if (notification is ScrollUpdateNotification) _onScroll();
                   return false;
                 },
                 child: ListView.builder(
@@ -578,28 +601,32 @@ class _PrecisionFontRulerState extends State<_PrecisionFontRuler> {
                       behavior: HitTestBehavior.opaque,
                       onTap: () => _selectIndex(index),
                       child: SizedBox(
-                        width: TermxSizes.rulerTickWidth,
+                        width: TermxSizes.rulerTickW,
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.start,
                           children: [
-                            const SizedBox(height: 8),
+                            const SizedBox(height: TermxSpacing.s2),
                             Container(
                               width: 1.5,
-                              height: isMajor ? 13 : 7,
+                              height: isMajor
+                                  ? TermxSpacing.s3
+                                  : TermxSpacing.s15,
                               decoration: BoxDecoration(
                                 color: palette.ink3.withValues(
-                                  alpha: isMajor ? 0.85 : 0.4,
+                                  alpha: isMajor
+                                      ? TermxOpacity.dim
+                                      : TermxOpacity.subtle,
                                 ),
                                 borderRadius: TermxRadius.brPill,
                               ),
                             ),
                             if (isMajor) ...[
-                              const SizedBox(height: 4),
+                              const SizedBox(height: TermxSpacing.s1),
                               SizedBox(
-                                height: 13,
+                                height: TermxSpacing.s35,
                                 child: OverflowBox(
                                   minWidth: 0,
-                                  maxWidth: 32,
+                                  maxWidth: TermxSpacing.s8,
                                   child: Text(
                                     val.toInt().toString(),
                                     maxLines: 1,
@@ -621,53 +648,39 @@ class _PrecisionFontRulerState extends State<_PrecisionFontRuler> {
                   },
                 ),
               ),
-              Positioned(
-                left: 0,
-                top: 0,
-                bottom: 0,
-                width: 24,
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.centerLeft,
-                        end: Alignment.centerRight,
-                        colors: [
-                          palette.sheetInput,
-                          palette.sheetInput.withValues(alpha: 0),
-                        ],
+              for (final isLeft in [true, false])
+                Positioned(
+                  left: isLeft ? 0 : null,
+                  right: isLeft ? null : 0,
+                  top: 0,
+                  bottom: 0,
+                  width: TermxSpacing.s6,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: isLeft
+                              ? Alignment.centerLeft
+                              : Alignment.centerRight,
+                          end: isLeft
+                              ? Alignment.centerRight
+                              : Alignment.centerLeft,
+                          colors: [
+                            palette.sheetInput,
+                            palette.sheetInput.withValues(alpha: 0),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-              Positioned(
-                right: 0,
-                top: 0,
-                bottom: 0,
-                width: 24,
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.centerRight,
-                        end: Alignment.centerLeft,
-                        colors: [
-                          palette.sheetInput,
-                          palette.sheetInput.withValues(alpha: 0),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
               Align(
                 alignment: Alignment.topCenter,
                 child: IgnorePointer(
                   child: Container(
-                    margin: const EdgeInsets.only(top: 7),
-                    width: 3,
-                    height: 20,
+                    margin: const EdgeInsets.only(top: TermxSpacing.s15),
+                    width: TermxSpacing.s05 + 1,
+                    height: TermxSpacing.s5,
                     decoration: BoxDecoration(
                       color: palette.accent,
                       borderRadius: TermxRadius.brPill,
@@ -696,6 +709,7 @@ class _AppVersionFooterState extends State<_AppVersionFooter> {
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
+    final l10n = context.l10n;
     return FutureBuilder<PackageInfo>(
       future: _packageInfo,
       builder: (context, snapshot) {
@@ -704,11 +718,11 @@ class _AppVersionFooterState extends State<_AppVersionFooter> {
         if (info != null && info.version.isNotEmpty) {
           version = info.buildNumber.isEmpty
               ? info.version
-              : '${info.version}（构建 ${info.buildNumber}）';
+              : '${info.version} (${info.buildNumber})';
         } else {
           version = snapshot.connectionState == ConnectionState.done
-              ? '无法读取'
-              : '读取中…';
+              ? l10n.unavailable
+              : l10n.loading;
         }
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: TermxSpacing.s2),
@@ -718,12 +732,7 @@ class _AppVersionFooterState extends State<_AppVersionFooter> {
               const TermxLogoMark(size: TermxSizes.logoFooter),
               const SizedBox(width: TermxSpacing.s2),
               Text(
-                '应用版本',
-                style: TermxTypography.meta(palette.ink3),
-              ),
-              const SizedBox(width: TermxSpacing.s1),
-              Text(
-                version,
+                'TermX $version',
                 style: TermxTypography.mono(
                   fontSize: TermxTypography.metaSize,
                   color: palette.ink3,

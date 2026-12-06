@@ -1,0 +1,1137 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:dartssh2/dartssh2.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:xterm3/xterm.dart';
+
+import '../connection_credentials.dart';
+import '../host_store.dart';
+import '../l10n/termx_l10n.dart';
+import '../settings_store.dart';
+import '../ssh_connection.dart';
+import '../theme/terminal_palettes.dart';
+import '../theme/termx_theme.dart';
+import '../ui/common_widgets.dart';
+import 'extra_keys_bar.dart';
+import 'terminal_overlays.dart';
+import 'terminal_sheets.dart';
+import 'virtual_keyboard.dart';
+
+enum TerminalPaneStatus { preparing, connecting, connected, disconnected }
+
+/// Single live SSH / tmux terminal session pane.
+class TerminalPane extends StatefulWidget {
+  const TerminalPane({
+    super.key,
+    required this.host,
+    required this.store,
+    required this.settingsController,
+    required this.tmuxSession,
+    required this.isVisible,
+    required this.dockMinimized,
+    required this.onSetDockMinimized,
+    required this.onOpenMonitor,
+    required this.onOpenSftp,
+    required this.onStatusChanged,
+    required this.onCloseTab,
+    required this.prompt,
+    required this.findLiveLease,
+    required this.readSessionCredentials,
+    required this.saveSessionCredentials,
+    required this.clearSessionCredentials,
+  });
+
+  final HostProfile host;
+  final HostStore store;
+  final SettingsController settingsController;
+  final String? tmuxSession;
+  final bool isVisible;
+  final bool dockMinimized;
+  final ValueChanged<bool> onSetDockMinimized;
+  final VoidCallback onOpenMonitor;
+  final VoidCallback onOpenSftp;
+  final ValueChanged<TerminalPaneStatus> onStatusChanged;
+  final VoidCallback onCloseTab;
+  final Future<T?> Function<T>(Future<T?> Function() show) prompt;
+  final SshClientLease? Function(HostProfile host) findLiveLease;
+  final ConnectionCredentials? Function(HostProfile host)
+  readSessionCredentials;
+  final void Function(HostProfile host, ConnectionCredentials credentials)
+  saveSessionCredentials;
+  final VoidCallback clearSessionCredentials;
+
+  @override
+  State<TerminalPane> createState() => TerminalPaneState();
+}
+
+class TerminalPaneState extends State<TerminalPane>
+    with WidgetsBindingObserver {
+  final _terminalViewKey = GlobalKey<TerminalViewState>();
+  final _terminalController = TerminalController();
+  final _scrollController = ScrollController();
+  final _focusNode = FocusNode();
+  final _virtualKeyboard = VirtualKeyboardController();
+
+  late Terminal _terminal = _createTerminal();
+  SshConnection? _connection;
+  TerminalPaneStatus _state = TerminalPaneStatus.preparing;
+  SshConnectStage _stage = SshConnectStage.connectingSocket;
+  String? _message;
+  bool _hasSelection = false;
+  bool _scrolledUp = false;
+
+  int _connectingSeconds = 0;
+  Timer? _connectingTimer;
+
+  bool _appInBackground = false;
+  bool _autoReconnectEligible = false;
+  bool _verifyingAfterResume = false;
+  bool _hasEverConnected = false;
+  DateTime? _connectedAt;
+  int _connectGeneration = 0;
+
+  double? _scaleBaseFontSize;
+  double? _zoomBadgeSize;
+  Timer? _zoomBadgeTimer;
+
+  SshConnection? get connectedConnection =>
+      _state == TerminalPaneStatus.connected ? _connection : null;
+
+  List<String> extractPreviewLines({int maxLines = 3}) {
+    final result = <String>[];
+    final buf = _terminal.buffer;
+    for (var i = buf.lines.length - 1; i >= 0 && result.length < maxLines; i--) {
+      final line = buf.lines[i].getText().trimRight();
+      if (line.trim().isNotEmpty) result.add(line);
+    }
+    return result.reversed.toList(growable: false);
+  }
+
+  void sendShellLine(String cmd) => _connection?.send('$cmd\r');
+
+  void closeSoftKeyboard() {
+    _terminalViewKey.currentState?.closeKeyboard();
+    _focusNode.unfocus();
+  }
+
+  Future<void> pasteClipboard() async {
+    if (_state != TerminalPaneStatus.connected) return;
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text;
+    if (!mounted) return;
+    if (text == null || text.isEmpty) {
+      showTermxToast(context, context.l10n.clipboardEmpty);
+      return;
+    }
+    _terminalViewKey.currentState?.commitComposing();
+    _terminal.paste(text);
+    _scrollToBottom();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _terminalController.addListener(_onSelectionChanged);
+    _scrollController.addListener(_onScrollChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _connectGeneration == 0) unawaited(_connect());
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant TerminalPane oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.isVisible && widget.isVisible) _recoverIfNeeded();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _appInBackground = true;
+    } else if (state == AppLifecycleState.resumed) {
+      _appInBackground = false;
+      _recoverIfNeeded();
+    }
+  }
+
+  void _startConnectingTimer() {
+    _connectingTimer?.cancel();
+    _connectingSeconds = 0;
+    _connectingTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && _state == TerminalPaneStatus.connecting) {
+        setState(() => _connectingSeconds++);
+      }
+    });
+  }
+
+  void _stopConnectingTimer() {
+    _connectingTimer?.cancel();
+    _connectingTimer = null;
+  }
+
+  void _recoverIfNeeded() {
+    if (!mounted || !widget.isVisible || _appInBackground) return;
+    if (_state == TerminalPaneStatus.connected) {
+      unawaited(_verifyAndReconnectIfDead());
+    } else if (_state == TerminalPaneStatus.disconnected &&
+        _autoReconnectEligible) {
+      unawaited(_autoReconnect());
+    }
+  }
+
+  Future<void> _verifyAndReconnectIfDead() async {
+    if (_verifyingAfterResume) return;
+    final connection = _connection;
+    if (connection == null) return;
+    _verifyingAfterResume = true;
+    try {
+      final alive = await connection.checkAlive();
+      if (!alive &&
+          mounted &&
+          _connection == connection &&
+          _state == TerminalPaneStatus.connected) {
+        if (widget.isVisible && !_appInBackground) {
+          unawaited(_autoReconnect());
+        } else {
+          _autoReconnectEligible = true;
+          _finish(context.l10n.disconnectedInBackground);
+        }
+      }
+    } finally {
+      _verifyingAfterResume = false;
+    }
+  }
+
+  Future<void> _autoReconnect() async {
+    if (!mounted || _state == TerminalPaneStatus.connecting) return;
+    _autoReconnectEligible = false;
+    await _connect(
+      forcePrompt: false,
+      reuseLiveLease: true,
+      allowPrompt: false,
+      retryOnceOnNetworkError: true,
+    );
+  }
+
+  void _onSelectionChanged() {
+    final selected = _terminalController.selection != null;
+    if (selected != _hasSelection && mounted) {
+      setState(() => _hasSelection = selected);
+    }
+  }
+
+  void _onScrollChanged() {
+    if (!_scrollController.hasClients) return;
+    final pos = _scrollController.position;
+    final awayFromBottom = (pos.maxScrollExtent - pos.pixels) > 64;
+    if (awayFromBottom != _scrolledUp && mounted) {
+      setState(() => _scrolledUp = awayFromBottom);
+    }
+  }
+
+  void _storeRemoteClipboard(String _, String text) {
+    if (mounted &&
+        widget.settingsController.settings.allowRemoteClipboard &&
+        widget.isVisible &&
+        _focusNode.hasPrimaryFocus &&
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+        (ModalRoute.isCurrentOf(context) ?? true) &&
+        text.isNotEmpty &&
+        text.length <= 1024 * 1024) {
+      unawaited(Clipboard.setData(ClipboardData(text: text)));
+    }
+  }
+
+  Terminal _createTerminal() => Terminal(
+    maxLines: 5000,
+    inputHandler: VirtualKeyboardInputHandler(_virtualKeyboard),
+    onClipboardStore: _storeRemoteClipboard,
+  )
+    ..onOutput = (data) {
+      final transformed = _virtualKeyboard.transformOutput(data);
+      _connection?.send(transformed);
+    }
+    ..onReply = (data) {
+      _connection?.send(data);
+    }
+    ..onResize = (columns, rows, width, height) {
+      _connection?.resize(columns, rows, width, height);
+    };
+
+  void _setStateAndNotify(TerminalPaneStatus next, {String? message}) {
+    if (next != TerminalPaneStatus.connecting) _stopConnectingTimer();
+    setState(() {
+      _state = next;
+      if (message != null || next != TerminalPaneStatus.disconnected) {
+        _message = message;
+      }
+    });
+    widget.onStatusChanged(next);
+  }
+
+  SshConnection _beginAttempt(SshConnectStage initialStage) {
+    final connection = SshConnection();
+    _startConnectingTimer();
+    setState(() {
+      _connection = connection;
+      _stage = initialStage;
+      _state = TerminalPaneStatus.connecting;
+      _message = null;
+    });
+    widget.onStatusChanged(TerminalPaneStatus.connecting);
+    return connection;
+  }
+
+  void reconnect() {
+    _autoReconnectEligible = false;
+    _connectGeneration++;
+    _closeConnection();
+    unawaited(_connect(forcePrompt: false, reuseLiveLease: false));
+  }
+
+  void reconnectWithPrompt() {
+    _autoReconnectEligible = false;
+    widget.clearSessionCredentials();
+    _connectGeneration++;
+    _closeConnection();
+    unawaited(_connect(forcePrompt: true, reuseLiveLease: false));
+  }
+
+  void invalidateConnection() {
+    _autoReconnectEligible = false;
+    _connectGeneration++;
+    _closeConnection();
+    _stopConnectingTimer();
+    setState(() {
+      _state = TerminalPaneStatus.disconnected;
+      _message = mounted ? context.l10n.disconnected : null;
+    });
+  }
+
+  Future<void> _copySelection() async {
+    final selection = _terminalController.selection;
+    if (selection == null) return;
+    final text = _terminal.buffer.getText(selection);
+    if (text.isNotEmpty) await Clipboard.setData(ClipboardData(text: text));
+    _terminalController.clearSelection();
+    if (mounted) showTermxToast(context, context.l10n.copied);
+  }
+
+  void _scrollToBottom() {
+    if (!_scrollController.hasClients) return;
+    _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+  }
+
+  void _toggleSoftKeyboard() {
+    final viewState = _terminalViewKey.currentState;
+    if (viewState == null) return;
+    final isOpen =
+        MediaQuery.viewInsetsOf(context).bottom > 40 ||
+        viewState.hasInputConnection;
+    if (isOpen) {
+      viewState.closeKeyboard();
+      _focusNode.unfocus();
+    } else {
+      widget.onSetDockMinimized(false);
+      viewState.requestKeyboard();
+    }
+  }
+
+  Future<String?> _safeReadPrivateKey(HostProfile host) async {
+    try {
+      return await widget.store.readPrivateKey(host);
+    } on NoSuchMethodError {
+      return null;
+    }
+  }
+
+  Future<String?> _safeReadPassword(HostProfile host) async {
+    try {
+      return await widget.store.readPassword(host);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<ConnectionCredentials?> _tryAutoCredentials(
+    HostProfile host, {
+    required String? savedKey,
+    required String? savedPassword,
+  }) async {
+    if (host.authMethod == AuthMethod.password) {
+      if (savedPassword != null && savedPassword.isNotEmpty) {
+        return ConnectionCredentials.password(savedPassword);
+      }
+      return null;
+    }
+    if (savedKey != null && savedKey.trim().isNotEmpty) {
+      final pem = savedKey.trim().replaceAll('\r\n', '\n');
+      try {
+        if (!SSHKeyPair.isEncryptedPem(pem)) {
+          final keys = await decodePrivateKeyPem(pem);
+          if (keys.isNotEmpty) return ConnectionCredentials.key(keys, null);
+        }
+      } catch (_) {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  bool _isRetryableConnectionError(Object error) =>
+      error is SocketException ||
+      error is SSHSocketError ||
+      error is TimeoutException;
+
+  bool _wasStableConnection() {
+    final connectedAt = _connectedAt;
+    return connectedAt != null &&
+        DateTime.now().difference(connectedAt) >= const Duration(seconds: 3);
+  }
+
+  /// Checks stored host fingerprint: `true` matches, `false` mismatch, `null` unknown.
+  Future<bool?> _checkStoredFingerprint(
+    HostProfile host,
+    String fingerprint,
+  ) async {
+    final known = await widget.store.readFingerprint(host);
+    if (known == null) return null;
+    return known == fingerprint;
+  }
+
+  Future<void> _connect({
+    bool forcePrompt = false,
+    bool reuseLiveLease = true,
+    bool allowPrompt = true,
+    bool retryOnceOnNetworkError = false,
+    String? initialError,
+  }) async {
+    final generation = ++_connectGeneration;
+    _closeConnection();
+    _virtualKeyboard.resetAll();
+    _setStateAndNotify(TerminalPaneStatus.preparing);
+
+    final host = widget.host;
+    final store = widget.store;
+
+    if (!forcePrompt && reuseLiveLease) {
+      final liveLease = widget.findLiveLease(host);
+      if (liveLease != null && liveLease.isAlive) {
+        final ok = await _openWithLease(liveLease, host.sshTarget, generation);
+        if (ok || !mounted || generation != _connectGeneration) return;
+      }
+    }
+
+    String? savedKey;
+    String? savedPassword;
+    try {
+      if (host.authMethod == AuthMethod.privateKey) {
+        savedKey = await _safeReadPrivateKey(host);
+      } else {
+        savedPassword = await _safeReadPassword(host);
+      }
+    } catch (_) {
+      if (mounted && generation == _connectGeneration) {
+        _autoReconnectEligible = false;
+        _finish(context.l10n.connectionFailed);
+      }
+      return;
+    }
+    if (!mounted || generation != _connectGeneration) return;
+
+    var usedAutoCredentials = false;
+    ConnectionCredentials? credentials;
+    if (!forcePrompt && initialError == null) {
+      credentials =
+          await _tryAutoCredentials(
+            host,
+            savedKey: savedKey,
+            savedPassword: savedPassword,
+          ) ??
+          widget.readSessionCredentials(host);
+      usedAutoCredentials = credentials != null;
+    }
+    if (!mounted || generation != _connectGeneration) return;
+
+    if (credentials == null && !allowPrompt) {
+      _autoReconnectEligible = false;
+      _finish(context.l10n.disconnectedInBackground);
+      return;
+    }
+
+    credentials ??= await widget.prompt(() async {
+      if (!mounted || generation != _connectGeneration) return null;
+      return showCredentialsSheet(
+        context,
+        host: host,
+        savedPrivateKey: savedKey,
+        savedPassword: savedPassword,
+        initialError: initialError,
+        allowRemember: !host.isTemporary,
+      );
+    });
+    if (!mounted || generation != _connectGeneration) return;
+    if (credentials == null) {
+      _autoReconnectEligible = false;
+      _finish(context.l10n.disconnected);
+      return;
+    }
+
+    final connection = _beginAttempt(SshConnectStage.connectingSocket);
+    String? verificationError;
+    try {
+      await connection.open(
+        host: host,
+        password: credentials.password,
+        keys: credentials.keys,
+        tmuxSession: widget.tmuxSession,
+        enableTmuxMouse: true,
+        pty: SSHPtyConfig(
+          type: 'xterm-256color',
+          width: _terminal.viewWidth,
+          height: _terminal.viewHeight,
+        ),
+        onStage: (stage) {
+          if (mounted && _connection == connection) {
+            setState(() => _stage = stage);
+          }
+        },
+        verifyHost: (type, fingerprint) async {
+          if (!mounted || _connection != connection) return false;
+          final l10n = context.l10n;
+          try {
+            final match = await _checkStoredFingerprint(host, fingerprint);
+            if (!mounted || _connection != connection) return false;
+            if (match == true) return true;
+            if (match == false) {
+              verificationError = l10n.hostKeyChangedWarning;
+              return false;
+            }
+          } catch (_) {
+            verificationError = l10n.hostKeyRejected;
+            return false;
+          }
+          if (!allowPrompt) {
+            verificationError = l10n.hostKeyRejected;
+            return false;
+          }
+          return await widget.prompt(() async {
+                if (!mounted || _connection != connection) return false;
+                try {
+                  final recheck = await _checkStoredFingerprint(
+                    host,
+                    fingerprint,
+                  );
+                  if (!mounted || _connection != connection) return false;
+                  if (recheck == true) return true;
+                  if (recheck == false) {
+                    verificationError = l10n.hostKeyChangedWarning;
+                    return false;
+                  }
+                  final accepted = await showHostKeyVerifySheet(
+                    context,
+                    endpoint: host.endpoint,
+                    algorithm: type,
+                    fingerprint: fingerprint,
+                  );
+                  if (!mounted || _connection != connection) return false;
+                  if (!accepted) {
+                    verificationError = l10n.hostKeyRejected;
+                    return false;
+                  }
+                  await store.trustFingerprint(host, fingerprint);
+                } catch (_) {
+                  verificationError = l10n.hostKeyRejected;
+                  return false;
+                }
+                return mounted && _connection == connection;
+              }) ??
+              false;
+        },
+      );
+      if (!mounted ||
+          generation != _connectGeneration ||
+          _connection != connection) {
+        return;
+      }
+
+      widget.saveSessionCredentials(host, credentials);
+      if (!host.isTemporary && credentials.pemToRemember != null) {
+        unawaited(_rememberKey(host, credentials.pemToRemember!));
+      }
+      if (!host.isTemporary &&
+          credentials.rememberPassword &&
+          credentials.password != null) {
+        unawaited(_rememberPassword(host, credentials.password!));
+      }
+      await _attachConnectedLoop(connection, generation);
+    } catch (error) {
+      if (!mounted ||
+          generation != _connectGeneration ||
+          _connection != connection) {
+        return;
+      }
+      if (usedAutoCredentials && error is SSHAuthError) {
+        widget.clearSessionCredentials();
+        _autoReconnectEligible = false;
+        _closeConnection();
+        if (allowPrompt) {
+          await _connect(
+            forcePrompt: true,
+            initialError: context.l10n.authFailed,
+          );
+        } else {
+          _finish(_connectionError(error));
+        }
+        return;
+      }
+      if (retryOnceOnNetworkError &&
+          verificationError == null &&
+          _isRetryableConnectionError(error)) {
+        _closeConnection();
+        await Future<void>.delayed(const Duration(milliseconds: 1200));
+        if (!mounted || generation != _connectGeneration) return;
+        if (_appInBackground || !widget.isVisible) {
+          _autoReconnectEligible = true;
+          _finish(context.l10n.disconnectedInBackground);
+          return;
+        }
+        await _connect(
+          forcePrompt: false,
+          reuseLiveLease: true,
+          allowPrompt: false,
+          retryOnceOnNetworkError: false,
+        );
+        return;
+      }
+      _autoReconnectEligible =
+          !allowPrompt &&
+          verificationError == null &&
+          _isRetryableConnectionError(error);
+      _finish(verificationError ?? _connectionError(error));
+    }
+  }
+
+  Future<bool> _openWithLease(
+    SshClientLease lease,
+    SshTarget target,
+    int generation,
+  ) async {
+    final connection = _beginAttempt(SshConnectStage.openingSession);
+    try {
+      await connection.openOnLease(
+        lease: lease,
+        target: target,
+        pty: SSHPtyConfig(
+          type: 'xterm-256color',
+          width: _terminal.viewWidth,
+          height: _terminal.viewHeight,
+        ),
+        tmuxSession: widget.tmuxSession,
+        enableTmuxMouse: true,
+        onStage: (stage) {
+          if (mounted && _connection == connection) {
+            setState(() => _stage = stage);
+          }
+        },
+      );
+    } catch (_) {
+      if (_connection == connection) _closeConnection();
+      return false;
+    }
+    if (!mounted ||
+        generation != _connectGeneration ||
+        _connection != connection) {
+      return true;
+    }
+    await _attachConnectedLoop(connection, generation);
+    return true;
+  }
+
+  Future<void> _attachConnectedLoop(
+    SshConnection connection,
+    int generation,
+  ) async {
+    final columns = _terminal.viewWidth;
+    final rows = _terminal.viewHeight;
+    if (_hasEverConnected) {
+      _terminalController.clearSelection();
+      final nextTerminal = _createTerminal()..resize(columns, rows);
+      setState(() {
+        _terminal = nextTerminal;
+        _scrolledUp = false;
+      });
+    } else {
+      _hasEverConnected = true;
+    }
+    connection.resize(columns, rows, 0, 0);
+    _connectedAt = DateTime.now();
+    _autoReconnectEligible = true;
+    _setStateAndNotify(TerminalPaneStatus.connected);
+
+    try {
+      await connection.readOutput((text) {
+        if (_connection == connection) _terminal.write(text);
+      });
+      if (!mounted ||
+          generation != _connectGeneration ||
+          _connection != connection) {
+        return;
+      }
+      final l10n = context.l10n;
+      final exitCode = connection.exitCode;
+      final exitSignal = connection.exitSignal;
+      final unexpectedDrop = exitCode == null && exitSignal == null;
+      if (unexpectedDrop) {
+        if (!_appInBackground && widget.isVisible && _wasStableConnection()) {
+          unawaited(_autoReconnect());
+          return;
+        }
+        if (_appInBackground || !widget.isVisible) {
+          _autoReconnectEligible = true;
+          _finish(l10n.disconnectedInBackground);
+        } else {
+          _autoReconnectEligible = false;
+          _finish(l10n.disconnected);
+        }
+        return;
+      }
+      _autoReconnectEligible = false;
+      if (exitSignal != null) {
+        _finish(l10n.sessionSignaled('SIG${exitSignal.signalName}'));
+        return;
+      }
+      _finish(switch ((widget.tmuxSession, exitCode)) {
+        (null, _) => l10n.sessionEnded,
+        (_, final code?) when code != 0 => l10n.sessionExited(code),
+        _ => l10n.disconnected,
+      });
+    } catch (error) {
+      if (!mounted ||
+          generation != _connectGeneration ||
+          _connection != connection) {
+        return;
+      }
+      if (!_appInBackground && widget.isVisible && _wasStableConnection()) {
+        unawaited(_autoReconnect());
+        return;
+      }
+      _autoReconnectEligible = true;
+      _finish(_connectionError(error));
+    }
+  }
+
+  Future<void> _rememberKey(HostProfile host, String pem) async {
+    try {
+      await widget.store.rememberPrivateKey(host, pem);
+    } catch (_) {
+      if (mounted) showTermxToast(context, context.l10n.saveFailed);
+    }
+  }
+
+  Future<void> _rememberPassword(HostProfile host, String password) async {
+    try {
+      await widget.store.rememberPassword(host, password);
+    } catch (_) {
+      if (mounted) showTermxToast(context, context.l10n.saveFailed);
+    }
+  }
+
+  String _connectionError(Object error) {
+    final l10n = context.l10n;
+    return switch (error) {
+      SSHAuthError() => l10n.authFailed,
+      SSHHostkeyError() => l10n.hostKeyRejected,
+      TimeoutException() => l10n.connectionTimedOut,
+      SocketException() || SSHSocketError() => l10n.connectionFailed,
+      _ => l10n.disconnected,
+    };
+  }
+
+  void _finish(String message) {
+    _closeConnection();
+    _setStateAndNotify(TerminalPaneStatus.disconnected, message: message);
+  }
+
+  void _closeConnection() {
+    final connection = _connection;
+    _connection = null;
+    if (connection != null) {
+      unawaited(connection.close().catchError((Object _) {}));
+    }
+  }
+
+  void _handleScaleStart(ScaleStartDetails details) {
+    _scaleBaseFontSize = details.pointerCount >= 2
+        ? widget.settingsController.settings.fontSize
+        : null;
+  }
+
+  void _handleScaleUpdate(ScaleUpdateDetails details) {
+    final base = _scaleBaseFontSize;
+    if (base == null || details.pointerCount < 2) return;
+    final next = (base * details.scale).clamp(
+      AppSettings.minFontSize,
+      AppSettings.maxFontSize,
+    );
+    final snapped = (next * 2).round() / 2;
+    if (snapped != widget.settingsController.settings.fontSize) {
+      widget.settingsController.setFontSize(snapped);
+      _showZoomBadge(snapped);
+    }
+  }
+
+  void _showZoomBadge(double size) {
+    _zoomBadgeTimer?.cancel();
+    setState(() => _zoomBadgeSize = size);
+    _zoomBadgeTimer = Timer(TermxMotion.badge, () {
+      if (mounted) setState(() => _zoomBadgeSize = null);
+    });
+  }
+
+  void _sendTerminalKey(TerminalKey key) {
+    _terminalViewKey.currentState?.commitComposing();
+    _terminal.keyInput(key);
+    _scrollToBottom();
+  }
+
+  void _sendTerminalText(String text) {
+    _terminalViewKey.currentState?.commitComposing();
+    _terminal.textInput(text);
+    _scrollToBottom();
+  }
+
+  Widget _buildDock({
+    required AppSettings settings,
+    required TermxTerminalChrome chrome,
+    required bool connected,
+    required bool keyboardUp,
+  }) => ExtraKeysBar(
+    controller: _virtualKeyboard,
+    enabled: connected,
+    hapticsEnabled: settings.hapticFeedback,
+    terminalBrightness: chrome.brightness,
+    chrome: chrome,
+    keyboardUp: keyboardUp,
+    showExtraKeys: settings.showExtraKeys,
+    onPaste: pasteClipboard,
+    onOpenMonitor: keyboardUp ? null : widget.onOpenMonitor,
+    onOpenSftp: keyboardUp ? null : widget.onOpenSftp,
+    onMinimizeDock: keyboardUp ? null : () => widget.onSetDockMinimized(true),
+    onSendKey: _sendTerminalKey,
+    onSendText: _sendTerminalText,
+    onToggleKeyboard: _toggleSoftKeyboard,
+  );
+
+  @override
+  void dispose() {
+    _connectGeneration++;
+    WidgetsBinding.instance.removeObserver(this);
+    _connectingTimer?.cancel();
+    _zoomBadgeTimer?.cancel();
+    _terminalController.removeListener(_onSelectionChanged);
+    _scrollController.removeListener(_onScrollChanged);
+    _terminalController.dispose();
+    _scrollController.dispose();
+    _focusNode.dispose();
+    _virtualKeyboard.dispose();
+    _closeConnection();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: widget.settingsController,
+      builder: (context, _) {
+        final settings = widget.settingsController.settings;
+        final palette = TermxPalette.of(context);
+        final l10n = context.l10n;
+        final appBrightness = Theme.of(context).brightness;
+        final termTheme = settings.terminalPalette.resolve(
+          appBrightness,
+          settings.colorway,
+        );
+        final chrome = settings.terminalPalette.resolveChrome(
+          appBrightness,
+          settings.colorway,
+        );
+        final connected = _state == TerminalPaneStatus.connected;
+        final kbUp = MediaQuery.viewInsetsOf(context).bottom > 40;
+        final showFloatingBrowseDock =
+            connected && !kbUp && !widget.dockMinimized;
+        final showRestoreCapsule = connected && !kbUp && widget.dockMinimized;
+        final floatClearance =
+            TermxSizes.dockBrowse + TermxSpacing.s6 + TermxSpacing.s1;
+
+        return Column(
+          children: [
+            Expanded(
+              child: Stack(
+                children: [
+                  GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onScaleStart: _handleScaleStart,
+                    onScaleUpdate: _handleScaleUpdate,
+                    onScaleEnd: (_) => _scaleBaseFontSize = null,
+                    child: TerminalView(
+                      _terminal,
+                      key: _terminalViewKey,
+                      controller: _terminalController,
+                      scrollController: _scrollController,
+                      focusNode: _focusNode,
+                      theme: termTheme,
+                      textStyle: TerminalStyle(
+                        fontSize: settings.fontSize,
+                        height: TermxTypography.lhTight,
+                        fontFamily: 'monospace',
+                        fontFamilyFallback: TermxTypography.monoFallback,
+                      ),
+                      cursorType: TerminalCursorType.block,
+                      keyboardType: TextInputType.visiblePassword,
+                      keyboardAppearance: chrome.brightness,
+                      padding: EdgeInsets.fromLTRB(
+                        TermxSpacing.s3,
+                        TermxSpacing.s2,
+                        TermxSpacing.s3,
+                        showFloatingBrowseDock
+                            ? floatClearance + TermxSpacing.s2
+                            : (showRestoreCapsule
+                                  ? TermxSizes.fileRow
+                                  : TermxSpacing.s3),
+                      ),
+                      readOnly: !connected,
+                      deleteDetection: true,
+                      simulateScroll: true,
+                    ),
+                  ),
+                  if (_state == TerminalPaneStatus.connecting)
+                    Positioned.fill(
+                      child: ConnectingStateOverlay(
+                        host: widget.host,
+                        tmuxSession: widget.tmuxSession,
+                        stageLabel: _stage.labelOf(l10n),
+                        elapsedSeconds: _connectingSeconds,
+                        chrome: chrome,
+                        onCancel: () {
+                          _autoReconnectEligible = false;
+                          _connectGeneration++;
+                          _finish(l10n.disconnected);
+                        },
+                      ),
+                    ),
+                  if (_state == TerminalPaneStatus.disconnected)
+                    Positioned(
+                      left: TermxSpacing.s3,
+                      right: TermxSpacing.s3,
+                      bottom: TermxSpacing.s4,
+                      child: DisconnectedBanner(
+                        message: _message ?? l10n.disconnected,
+                        onReconnect: reconnect,
+                        onReconnectWithPrompt: reconnectWithPrompt,
+                        onClose: widget.onCloseTab,
+                      ),
+                    ),
+                  if (_hasSelection)
+                    Positioned(
+                      right: TermxSpacing.s3,
+                      bottom: showFloatingBrowseDock
+                          ? floatClearance
+                          : TermxSpacing.s4,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: TermxSpacing.s15,
+                          vertical: TermxSpacing.s1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: chrome.pillBg,
+                          borderRadius: TermxRadius.brPill,
+                          border: Border.all(color: chrome.pillRing),
+                          boxShadow: chrome.pillShadow,
+                        ),
+                        child: Material(
+                          color: Colors.transparent,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              TextButton.icon(
+                                onPressed: _copySelection,
+                                icon: Icon(
+                                  Icons.copy_rounded,
+                                  size: TermxSizes.iconSm,
+                                  color: chrome.accent,
+                                ),
+                                label: Text(
+                                  l10n.copy,
+                                  style: TermxTypography.sub(
+                                    chrome.chrome,
+                                    weight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: l10n.close,
+                                visualDensity: VisualDensity.compact,
+                                onPressed: _terminalController.clearSelection,
+                                icon: Icon(
+                                  Icons.close_rounded,
+                                  size: TermxSizes.iconMd,
+                                  color: chrome.chromeMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (_scrolledUp && !_hasSelection && connected)
+                    Positioned(
+                      right: TermxSpacing.s3,
+                      bottom: showFloatingBrowseDock
+                          ? floatClearance
+                          : TermxSizes.hostRow,
+                      child: Material(
+                        color: Colors.transparent,
+                        borderRadius: TermxRadius.brPill,
+                        clipBehavior: Clip.antiAlias,
+                        child: Ink(
+                          decoration: BoxDecoration(
+                            gradient: palette.accentGradient,
+                            borderRadius: TermxRadius.brPill,
+                            boxShadow: palette.accentShadow,
+                          ),
+                          child: InkWell(
+                            onTap: _scrollToBottom,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: TermxSpacing.s3,
+                                vertical: TermxSpacing.s15,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.arrow_downward_rounded,
+                                    size: TermxSizes.iconSm,
+                                    color: palette.btnPrimaryInk,
+                                  ),
+                                  const SizedBox(width: TermxSpacing.s1),
+                                  Text(
+                                    l10n.scrollToBottom,
+                                    style: TermxTypography.caption(
+                                      palette.btnPrimaryInk,
+                                      weight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (_zoomBadgeSize != null)
+                    Positioned(
+                      top: TermxSpacing.s3,
+                      left: 0,
+                      right: 0,
+                      child: Center(
+                        child: Container(
+                          padding: TermxSpacing.pillPadding,
+                          decoration: BoxDecoration(
+                            gradient: palette.accentGradient,
+                            borderRadius: TermxRadius.brPill,
+                            boxShadow: palette.accentShadow,
+                          ),
+                          child: Text(
+                            '${_zoomBadgeSize!.toStringAsFixed(1)} pt',
+                            style: TermxTypography.mono(
+                              fontWeight: FontWeight.w700,
+                              color: palette.btnPrimaryInk,
+                              tabular: true,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (showFloatingBrowseDock)
+                    Positioned(
+                      left: TermxSpacing.s3,
+                      right: TermxSpacing.s3,
+                      bottom: TermxSpacing.s4,
+                      child: _buildDock(
+                        settings: settings,
+                        chrome: chrome,
+                        connected: connected,
+                        keyboardUp: false,
+                      ),
+                    ),
+                  if (showRestoreCapsule)
+                    Positioned(
+                      right: TermxSpacing.s35,
+                      bottom: TermxSpacing.s5,
+                      child: GestureDetector(
+                        onVerticalDragEnd: (d) {
+                          if ((d.primaryVelocity ?? 0) < -140) {
+                            widget.onSetDockMinimized(false);
+                          }
+                        },
+                        child: Material(
+                          color: chrome.pillBg,
+                          borderRadius: TermxRadius.brPill,
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: () => widget.onSetDockMinimized(false),
+                            child: Container(
+                              height: TermxSizes.compactBtn,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: TermxSpacing.s3,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius: TermxRadius.brPill,
+                                border: Border.all(color: chrome.pillRing),
+                                boxShadow: chrome.pillShadow,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.keyboard_arrow_up_rounded,
+                                    size: TermxSizes.iconSm,
+                                    color: chrome.chrome,
+                                  ),
+                                  const SizedBox(width: TermxSpacing.s1),
+                                  Text(
+                                    l10n.controls,
+                                    style: TermxTypography.caption(
+                                      chrome.chrome,
+                                      weight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (kbUp && settings.showExtraKeys)
+              _buildDock(
+                settings: settings,
+                chrome: chrome,
+                connected: connected,
+                keyboardUp: true,
+              ),
+          ],
+        );
+      },
+    );
+  }
+}

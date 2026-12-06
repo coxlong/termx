@@ -1,10 +1,11 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
+import 'package:flutter/services.dart';
 
+import '../l10n/termx_l10n.dart';
 import '../ssh_connection.dart';
 
 enum SftpEntryKind { dir, code, log, image, archive, file }
@@ -31,16 +32,90 @@ class SftpEntry {
   bool get isDirectory => kind == SftpEntryKind.dir;
   bool get isHidden => name.startsWith('.');
   String get sizeLabel => isDirectory ? '' : formatFileSize(sizeBytes);
-  String get modifiedLabel => formatLocalizedMtime(modifiedAt);
+  String modifiedLabel(TermxL10n l10n) => formatLocalizedMtime(modifiedAt, l10n);
 }
 
-/// Abstract SFTP session interface so UI can talk to real SSH or in-memory test fakes.
+class SftpReadResult {
+  const SftpReadResult({
+    required this.bytes,
+    required this.totalBytes,
+    required this.truncated,
+  });
+
+  final Uint8List bytes;
+  final int totalBytes;
+  final bool truncated;
+}
+
+class PickedLocalFile {
+  const PickedLocalFile({
+    required this.name,
+    required this.file,
+    required this.sizeBytes,
+  });
+
+  final String name;
+  final File file;
+  final int sizeBytes;
+}
+
+/// Native platform bridge for local file picking and saving to public Downloads.
+class DeviceFileTransfer {
+  static const _channel = MethodChannel('io.github.coxlong.termx/files');
+
+  static Future<PickedLocalFile?> pickLocalFile() async {
+    try {
+      final raw = await _channel.invokeMapMethod<String, dynamic>('pickFile');
+      if (raw == null) return null;
+      final name = raw['name'] as String?;
+      final path = raw['path'] as String?;
+      final size = (raw['size'] as num?)?.toInt() ?? 0;
+      if (name == null || path == null) return null;
+      return PickedLocalFile(name: name, file: File(path), sizeBytes: size);
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  static Future<String> saveDownloadedFile(
+    File tempFile,
+    String fileName,
+  ) async {
+    try {
+      final location = await _channel.invokeMethod<String>('saveToDownloads', {
+        'sourcePath': tempFile.path,
+        'fileName': fileName,
+      });
+      try {
+        if (await tempFile.exists()) await tempFile.delete();
+      } catch (_) {}
+      return location ?? 'Downloads/TermX';
+    } on MissingPluginException {
+      final safeName = fileName.replaceAll(RegExp(r'[/\\]'), '_');
+      final dir = Directory('${Directory.systemTemp.path}/termx-downloads');
+      if (!await dir.exists()) await dir.create(recursive: true);
+      final dest = File('${dir.path}/$safeName');
+      await tempFile.copy(dest.path);
+      try {
+        if (await tempFile.exists()) await tempFile.delete();
+      } catch (_) {}
+      return 'termx-downloads';
+    }
+  }
+}
+
+/// Abstract SFTP session interface for real SSH or in-memory test fakes.
 abstract class SftpBackend {
   Future<String> resolveInitialPath();
   Future<List<SftpEntry>> listDirectory(String path);
-  Future<Uint8List> readFileBytes(
+  Future<SftpReadResult> readFilePreview(
     String path, {
     int maxBytes = 512 * 1024,
+    void Function(double progress)? onProgress,
+  });
+  Future<void> downloadToFile(
+    String remotePath,
+    File destination, {
     void Function(double progress)? onProgress,
   });
   Future<void> writeFileBytes(
@@ -48,7 +123,14 @@ abstract class SftpBackend {
     Uint8List bytes, {
     void Function(double progress)? onProgress,
   });
+  Future<void> uploadFromFile(
+    File source,
+    String remotePath, {
+    void Function(double progress)? onProgress,
+  });
   Future<void> makeDirectory(String path);
+  Future<void> rename(String oldPath, String newPath);
+  Future<void> remove(String path, {required bool isDirectory});
   Future<void> close();
 }
 
@@ -61,9 +143,7 @@ class SshSftpBackend implements SftpBackend {
   Future<SftpClient>? _opening;
 
   Future<SftpClient> _ensureClient() async {
-    if (!lease.isAlive) {
-      throw StateError('SSH connection is closed');
-    }
+    if (!lease.isAlive) throw StateError('SSH connection is closed');
     if (_client != null) return _client!;
     return _opening ??= lease.client.sftp().then((sftp) {
       _client = sftp;
@@ -114,7 +194,7 @@ class SshSftpBackend implements SftpBackend {
   }
 
   @override
-  Future<Uint8List> readFileBytes(
+  Future<SftpReadResult> readFilePreview(
     String path, {
     int maxBytes = 512 * 1024,
     void Function(double progress)? onProgress,
@@ -126,7 +206,8 @@ class SshSftpBackend implements SftpBackend {
     try {
       final stat = await file.stat();
       final total = stat.size ?? 0;
-      final toRead = total > 0 && total < maxBytes ? total : maxBytes;
+      final limit = maxBytes + 1;
+      final toRead = total > 0 && total < limit ? total : limit;
       final builder = BytesBuilder(copy: false);
       await for (final chunk in file.read(
         length: toRead,
@@ -137,11 +218,50 @@ class SshSftpBackend implements SftpBackend {
         },
       )) {
         builder.add(chunk);
-        if (builder.length >= maxBytes) break;
+        if (builder.length >= limit) break;
       }
       onProgress?.call(1.0);
-      return builder.takeBytes();
+      final raw = builder.takeBytes();
+      final truncated = raw.length > maxBytes || (total > 0 && total > maxBytes);
+      final bytes = raw.length > maxBytes
+          ? Uint8List.sublistView(raw, 0, maxBytes)
+          : raw;
+      return SftpReadResult(
+        bytes: bytes,
+        totalBytes: total > 0 ? total : bytes.length,
+        truncated: truncated,
+      );
     } finally {
+      await file.close();
+    }
+  }
+
+  @override
+  Future<void> downloadToFile(
+    String remotePath,
+    File destination, {
+    void Function(double progress)? onProgress,
+  }) async {
+    final sftp = await _ensureClient();
+    final file = await sftp
+        .open(remotePath, mode: SftpFileOpenMode.read)
+        .timeout(const Duration(seconds: 8));
+    final sink = destination.openWrite();
+    try {
+      final stat = await file.stat();
+      final total = stat.size ?? 0;
+      var received = 0;
+      await for (final chunk in file.read()) {
+        sink.add(chunk);
+        received += chunk.length;
+        if (total > 0) {
+          onProgress?.call((received / total).clamp(0.0, 1.0));
+        }
+      }
+      await sink.flush();
+      onProgress?.call(1.0);
+    } finally {
+      await sink.close();
       await file.close();
     }
   }
@@ -164,7 +284,40 @@ class SshSftpBackend implements SftpBackend {
         .timeout(const Duration(seconds: 8));
     try {
       onProgress?.call(0.18);
-      await file.writeBytes(bytes).timeout(const Duration(seconds: 20));
+      await file.writeBytes(bytes).timeout(const Duration(seconds: 30));
+      onProgress?.call(1.0);
+    } finally {
+      await file.close();
+    }
+  }
+
+  @override
+  Future<void> uploadFromFile(
+    File source,
+    String remotePath, {
+    void Function(double progress)? onProgress,
+  }) async {
+    final sftp = await _ensureClient();
+    final total = await source.length();
+    final file = await sftp
+        .open(
+          remotePath,
+          mode:
+              SftpFileOpenMode.create |
+              SftpFileOpenMode.write |
+              SftpFileOpenMode.truncate,
+        )
+        .timeout(const Duration(seconds: 8));
+    try {
+      final stream = source.openRead().map(Uint8List.fromList);
+      await file.write(
+        stream,
+        onProgress: (sent) {
+          if (total > 0) {
+            onProgress?.call((sent / total).clamp(0.0, 1.0));
+          }
+        },
+      );
       onProgress?.call(1.0);
     } finally {
       await file.close();
@@ -175,6 +328,22 @@ class SshSftpBackend implements SftpBackend {
   Future<void> makeDirectory(String path) async {
     final sftp = await _ensureClient();
     await sftp.mkdir(path).timeout(const Duration(seconds: 8));
+  }
+
+  @override
+  Future<void> rename(String oldPath, String newPath) async {
+    final sftp = await _ensureClient();
+    await sftp.rename(oldPath, newPath).timeout(const Duration(seconds: 8));
+  }
+
+  @override
+  Future<void> remove(String path, {required bool isDirectory}) async {
+    final sftp = await _ensureClient();
+    if (isDirectory) {
+      await sftp.rmdir(path).timeout(const Duration(seconds: 8));
+    } else {
+      await sftp.remove(path).timeout(const Duration(seconds: 8));
+    }
   }
 
   @override
@@ -190,19 +359,8 @@ class SshSftpBackend implements SftpBackend {
   }
 }
 
-/// Saves downloaded bytes into the system temp folder under `termx-downloads/`.
-Future<File> saveDownloadedBytes(String fileName, Uint8List bytes) async {
-  final safeName = fileName.replaceAll(RegExp(r'[/\\]'), '_');
-  final dir = Directory('${Directory.systemTemp.path}/termx-downloads');
-  if (!await dir.exists()) {
-    await dir.create(recursive: true);
-  }
-  final out = File('${dir.path}/$safeName');
-  return out.writeAsBytes(bytes, flush: true);
-}
-
 /// Filters hidden Unix dotfiles unless [showHidden] is enabled, then returns
-/// directories first (alphabetical) followed by files sorted by [sortMode].
+/// directories first followed by files sorted by [sortMode].
 List<SftpEntry> sortAndFilterSftpEntries(
   List<SftpEntry> entries, {
   required bool showHidden,
@@ -248,91 +406,119 @@ String parentRemotePath(String path) {
   return norm.substring(0, idx);
 }
 
+List<({String label, String path})> buildBreadcrumbs(String path) {
+  final norm = normalizeRemotePath(path);
+  final crumbs = <({String label, String path})>[(label: '/', path: '/')];
+  if (norm == '/') return crumbs;
+  final parts = norm.substring(1).split('/');
+  var acc = '';
+  for (final part in parts) {
+    if (part.isEmpty) continue;
+    acc = '$acc/$part';
+    crumbs.add((label: part, path: acc));
+  }
+  return crumbs;
+}
+
 SftpEntryKind classifyFileKind(String name) {
   final lower = name.toLowerCase();
   if (lower.endsWith('.log') || lower.contains('.log.')) {
     return SftpEntryKind.log;
   }
-  const imgExts = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.svg'];
-  if (imgExts.any(lower.endsWith)) return SftpEntryKind.image;
-  const arcExts = [
-    '.tar.gz',
-    '.tgz',
-    '.tar.xz',
-    '.tar.bz2',
-    '.zip',
+  if (_endsWithAny(lower, const [
+    '.png',
+    '.jpg',
+    '.jpeg',
+    '.gif',
+    '.webp',
+    '.bmp',
+    '.ico',
+  ])) {
+    return SftpEntryKind.image;
+  }
+  if (_endsWithAny(lower, const [
+    '.tar',
     '.gz',
+    '.tgz',
+    '.zip',
     '.xz',
+    '.bz2',
     '.7z',
     '.rar',
-    '.deb',
-    '.rpm',
-  ];
-  if (arcExts.any(lower.endsWith)) return SftpEntryKind.archive;
-  const codeExts = [
-    '.yml',
-    '.yaml',
-    '.json',
-    '.toml',
-    '.ini',
-    '.conf',
-    '.cfg',
-    '.env',
-    '.sh',
-    '.bash',
-    '.zsh',
-    '.py',
-    '.dart',
-    '.go',
-    '.rs',
-    '.ts',
-    '.tsx',
-    '.js',
-    '.jsx',
-    '.java',
-    '.kt',
-    '.c',
-    '.h',
-    '.cpp',
-    '.css',
-    '.html',
-    '.xml',
-    '.sql',
-    '.md',
-    '.txt',
-    '.service',
-    '.dockerfile',
-  ];
-  if (codeExts.any(lower.endsWith) ||
+    '.zst',
+  ])) {
+    return SftpEntryKind.archive;
+  }
+  if (_endsWithAny(lower, const [
+        '.yml',
+        '.yaml',
+        '.json',
+        '.toml',
+        '.ini',
+        '.conf',
+        '.cfg',
+        '.env',
+        '.sh',
+        '.bash',
+        '.zsh',
+        '.py',
+        '.dart',
+        '.js',
+        '.ts',
+        '.tsx',
+        '.jsx',
+        '.go',
+        '.rs',
+        '.java',
+        '.kt',
+        '.c',
+        '.h',
+        '.cpp',
+        '.md',
+        '.txt',
+        '.xml',
+        '.html',
+        '.css',
+        '.sql',
+        '.service',
+        '.dockerfile',
+      ]) ||
       lower == 'dockerfile' ||
       lower == 'makefile' ||
-      lower == 'head' ||
-      lower == 'config' ||
-      lower.startsWith('.env') ||
-      lower.startsWith('.git') ||
-      lower.startsWith('.ht')) {
+      lower == '.env' ||
+      lower == '.bashrc' ||
+      lower == '.zshrc' ||
+      lower == '.profile') {
     return SftpEntryKind.code;
   }
   return SftpEntryKind.file;
 }
 
+bool _endsWithAny(String s, List<String> suffixes) {
+  for (final suffix in suffixes) {
+    if (s.endsWith(suffix)) return true;
+  }
+  return false;
+}
+
 String formatPermissions(SftpFileMode? mode, {required bool isDirectory}) {
   if (mode == null) return isDirectory ? 'drwxr-xr-x' : '-rw-r--r--';
-  final lead = isDirectory
-      ? 'd'
-      : mode.type == SftpFileType.symbolicLink
-      ? 'l'
-      : '-';
-  final buf = StringBuffer(lead)
-    ..write(mode.userRead ? 'r' : '-')
-    ..write(mode.userWrite ? 'w' : '-')
-    ..write(mode.userExecute ? 'x' : '-')
-    ..write(mode.groupRead ? 'r' : '-')
-    ..write(mode.groupWrite ? 'w' : '-')
-    ..write(mode.groupExecute ? 'x' : '-')
-    ..write(mode.otherRead ? 'r' : '-')
-    ..write(mode.otherWrite ? 'w' : '-')
-    ..write(mode.otherExecute ? 'x' : '-');
+  final bits = mode.value & 0x1FF;
+  final buf = StringBuffer(isDirectory ? 'd' : '-');
+  const flags = [
+    (0x100, 'r'),
+    (0x080, 'w'),
+    (0x040, 'x'),
+    (0x020, 'r'),
+    (0x010, 'w'),
+    (0x008, 'x'),
+    (0x004, 'r'),
+    (0x002, 'w'),
+    (0x001, 'x'),
+  ];
+  for (final (mask, ch) in flags) {
+    buf.write((bits & mask) != 0 ? ch : '-');
+  }
   return buf.toString();
 }
 
@@ -345,106 +531,16 @@ String formatFileSize(int bytes) {
   return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
 }
 
-String formatLocalizedMtime(DateTime? dt, {DateTime? now}) {
-  if (dt == null) return '—';
-  final ref = now ?? DateTime.now();
-  final today = DateTime(ref.year, ref.month, ref.day);
+String formatLocalizedMtime(DateTime? dt, TermxL10n l10n) {
+  if (dt == null) return '';
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
   final day = DateTime(dt.year, dt.month, dt.day);
-  final diffDays = today.difference(day).inDays;
+  final diff = today.difference(day).inDays;
   final hh = dt.hour.toString().padLeft(2, '0');
   final mm = dt.minute.toString().padLeft(2, '0');
-  if (diffDays == 0) return '$hh:$mm';
-  if (diffDays == 1) return '昨天';
-  return '${dt.month}月${dt.day}日';
-}
-
-/// Decodes UTF-8 safely for code/log preview; returns null if binary data.
-String? tryDecodeTextPreview(Uint8List bytes) {
-  if (bytes.isEmpty) return '';
-  final sampleLen = bytes.length < 4096 ? bytes.length : 4096;
-  var nulCount = 0;
-  for (var i = 0; i < sampleLen; i++) {
-    if (bytes[i] == 0) nulCount++;
-  }
-  if (nulCount > 0) return null;
-  return utf8.decode(bytes, allowMalformed: true);
-}
-
-/// Pure-Dart SHA-256 hex digest for archive/binary verification without extra packages.
-String computeSha256Hex(Uint8List data) {
-  const k = <int>[
-    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1,
-    0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
-    0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
-    0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
-    0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
-    0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
-    0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
-    0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
-    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
-  ];
-
-  int rotr(int x, int n) => ((x >>> n) | (x << (32 - n))) & 0xffffffff;
-
-  var h0 = 0x6a09e667;
-  var h1 = 0xbb67ae85;
-  var h2 = 0x3c6ef372;
-  var h3 = 0xa54ff53a;
-  var h4 = 0x510e527f;
-  var h5 = 0x9b05688c;
-  var h6 = 0x1f83d9ab;
-  var h7 = 0x5be0cd19;
-
-  final bitLen = data.length * 8;
-  final padLen = ((data.length + 9 + 63) ~/ 64) * 64;
-  final msg = Uint8List(padLen)
-    ..setRange(0, data.length, data)
-    ..[data.length] = 0x80;
-  final bd = ByteData.sublistView(msg);
-  bd.setUint32(padLen - 8, (bitLen ~/ 0x100000000) & 0xffffffff);
-  bd.setUint32(padLen - 4, bitLen & 0xffffffff);
-
-  final w = Uint32List(64);
-  for (var offset = 0; offset < padLen; offset += 64) {
-    for (var i = 0; i < 16; i++) {
-      w[i] = bd.getUint32(offset + i * 4);
-    }
-    for (var i = 16; i < 64; i++) {
-      final s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
-      final s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
-      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) & 0xffffffff;
-    }
-
-    var a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
-    for (var i = 0; i < 64; i++) {
-      final s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
-      final ch = (e & f) ^ ((~e & 0xffffffff) & g);
-      final temp1 = (h + s1 + ch + k[i] + w[i]) & 0xffffffff;
-      final s0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
-      final maj = (a & b) ^ (a & c) ^ (b & c);
-      final temp2 = (s0 + maj) & 0xffffffff;
-      h = g;
-      g = f;
-      f = e;
-      e = (d + temp1) & 0xffffffff;
-      d = c;
-      c = b;
-      b = a;
-      a = (temp1 + temp2) & 0xffffffff;
-    }
-
-    h0 = (h0 + a) & 0xffffffff;
-    h1 = (h1 + b) & 0xffffffff;
-    h2 = (h2 + c) & 0xffffffff;
-    h3 = (h3 + d) & 0xffffffff;
-    h4 = (h4 + e) & 0xffffffff;
-    h5 = (h5 + f) & 0xffffffff;
-    h6 = (h6 + g) & 0xffffffff;
-    h7 = (h7 + h) & 0xffffffff;
-  }
-
-  final words = [h0, h1, h2, h3, h4, h5, h6, h7];
-  return words.map((x) => x.toRadixString(16).padLeft(8, '0')).join();
+  if (diff == 0) return '$hh:$mm';
+  if (diff == 1) return l10n.yesterday;
+  if (dt.year == now.year) return l10n.formatMonthDay(dt.month, dt.day);
+  return '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
 }

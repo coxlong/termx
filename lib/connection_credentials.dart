@@ -1,9 +1,9 @@
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'host_store.dart';
+import 'l10n/termx_l10n.dart';
 import 'theme/termx_theme.dart';
 import 'ui/common_widgets.dart';
 
@@ -71,8 +71,6 @@ class CredentialsDialog extends StatefulWidget {
 }
 
 class _CredentialsDialogState extends State<CredentialsDialog> {
-  static const _maxKeyLength = 64 * 1024;
-
   final _secret = TextEditingController();
   final _keyText = TextEditingController();
   String? _pem;
@@ -82,6 +80,7 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
   bool _remember = false;
   bool _obscureSecret = true;
   bool _busy = false;
+  bool _savedKeyInvalid = false;
 
   bool get _usesPassword => widget.host.authMethod == AuthMethod.password;
 
@@ -99,47 +98,33 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
     }
     final saved = widget.savedPrivateKey;
     if (saved == null) return;
-    _readKeyText(saved);
+    _inspectKey(saved);
     _usingSavedKey = _pem != null;
-    if (!_usingSavedKey) _error = '已保存的私钥无法读取，请重新粘贴。';
+    if (!_usingSavedKey) _savedKeyInvalid = true;
   }
 
-  void _readKeyText(String input) {
-    _pem = null;
-    _needsPassphrase = false;
-    if (input.length > _maxKeyLength) return;
-    final pem = input.trim().replaceAll('\r\n', '\n');
-    if (pem.isEmpty) return;
-    try {
-      _needsPassphrase = SSHKeyPair.isEncryptedPem(pem);
-      _pem = pem;
-    } catch (_) {
-      // A partially entered key is only reported as invalid on submit.
-    }
+  void _inspectKey(String input) {
+    final res = TermxPemKeyField.inspect(input);
+    _pem = res.pem;
+    _needsPassphrase = res.encrypted;
   }
 
   void _changeKeyText(String value) {
     _secret.clear();
     setState(() {
       _error = null;
+      _savedKeyInvalid = false;
       _usingSavedKey = false;
-      _readKeyText(value);
+      _inspectKey(value);
     });
-  }
-
-  Future<void> _pasteKey() async {
-    final data = await Clipboard.getData(Clipboard.kTextPlain);
-    final text = data?.text;
-    if (text == null || text.trim().isEmpty) return;
-    _keyText.text = text.trim();
-    _changeKeyText(_keyText.text);
   }
 
   Future<void> _submit() async {
     if (_busy) return;
+    final l10n = context.l10n;
     if (_usesPassword) {
       if (_secret.text.isEmpty) {
-        setState(() => _error = '请输入 SSH 登录密码。');
+        setState(() => _error = l10n.enterPassword);
         return;
       }
       Navigator.pop(
@@ -155,10 +140,10 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
     if (pem == null || (_needsPassphrase && _secret.text.isEmpty)) {
       setState(() {
         _error = pem != null
-            ? '请输入私钥口令。'
+            ? l10n.enterPassphrase
             : _keyText.text.trim().isEmpty
-            ? '请粘贴私钥内容。'
-            : '无法解析私钥，请检查是否粘贴了完整内容。';
+            ? l10n.enterKey
+            : l10n.keyInvalid;
       });
       return;
     }
@@ -184,7 +169,9 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
     } catch (_) {
       if (mounted) {
         setState(() {
-          _error = _needsPassphrase ? '无法解锁私钥，请核对口令和私钥。' : '无法解析私钥，请检查格式。';
+          _error = _needsPassphrase
+              ? l10n.invalidKeyOrPassphrase
+              : l10n.keyInvalid;
         });
       }
     } finally {
@@ -202,10 +189,11 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
-    final error = _error;
+    final l10n = context.l10n;
+    final error = _error ?? (_savedKeyInvalid ? l10n.keyInvalid : null);
 
     return TermxSheetFrame(
-      title: _usesPassword ? '密码登录' : '密钥登录',
+      title: _usesPassword ? l10n.passwordLogin : l10n.keyLogin,
       subtitle: widget.host.address,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -226,15 +214,13 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
                   children: [
                     Icon(
                       Icons.verified_user_outlined,
-                      size: TermxSizes.iconStd,
+                      size: TermxSizes.iconMd,
                       color: palette.accent,
                     ),
                     const SizedBox(width: TermxSpacing.s2),
                     Expanded(
                       child: Text(
-                        _needsPassphrase
-                            ? '使用已保存的私钥（需要口令）'
-                            : '使用已保存的私钥',
+                        l10n.savedKeyPassphrase,
                         style: TermxTypography.sub(
                           palette.ink,
                           weight: FontWeight.w600,
@@ -243,75 +229,30 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
                     ),
                     TextButton(
                       onPressed: _busy ? null : () => _changeKeyText(''),
-                      child: const Text('输入其他私钥'),
+                      child: Text(l10n.replace),
                     ),
                   ],
                 ),
               ),
               const SizedBox(height: TermxSpacing.stackGap),
             ] else ...[
-              Row(
-                children: [
-                  Text(
-                    'SSH 私钥内容',
-                    style: TermxTypography.sub(
-                      palette.ink2,
-                      weight: FontWeight.w600,
-                    ),
-                  ),
-                  const Spacer(),
-                  TextButton.icon(
-                    onPressed: _busy ? null : _pasteKey,
-                    icon: const Icon(
-                      Icons.content_paste_rounded,
-                      size: TermxSizes.iconMd,
-                    ),
-                    label: const Text('粘贴'),
-                  ),
-                ],
-              ),
-              TextField(
+              TermxPemKeyField(
                 controller: _keyText,
                 enabled: !_busy,
-                minLines: 4,
-                maxLines: 6,
-                style: TermxTypography.mono(fontSize: 12, color: palette.ink),
-                keyboardType: TextInputType.multiline,
-                autocorrect: false,
-                enableSuggestions: false,
-                enableIMEPersonalizedLearning: false,
-                decoration: const InputDecoration(
-                  hintText: '粘贴完整私钥，包含 BEGIN 和 END 行',
-                  alignLabelWithHint: true,
-                ),
                 onChanged: _changeKeyText,
+                isValid: _pem != null,
+                statusMessage: _pem == null
+                    ? null
+                    : (_needsPassphrase
+                          ? l10n.keyValidEncrypted
+                          : l10n.keyValidPlain),
               ),
-              if (_pem != null) ...[
-                const SizedBox(height: TermxSpacing.s2),
-                Row(
-                  children: [
-                    Icon(
-                      Icons.check_circle_rounded,
-                      size: TermxSizes.iconSm,
-                      color: palette.okInk,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      _needsPassphrase ? '私钥格式有效 · 已加密' : '私钥格式有效 · 无口令',
-                      style: TermxTypography.meta(
-                        palette.okInk,
-                        weight: FontWeight.w600,
-                      ).copyWith(fontSize: 12),
-                    ),
-                  ],
-                ),
-              ],
               if (widget.allowRemember) ...[
                 const SizedBox(height: TermxSpacing.stackGap),
                 TermxSettingsGroup(
                   children: [
                     TermxSettingsRow(
-                      label: '在此设备安全记住私钥',
+                      label: l10n.rememberKey,
                       onTap: _busy
                           ? null
                           : () => setState(() => _remember = !_remember),
@@ -337,20 +278,19 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
               autocorrect: false,
               enableSuggestions: false,
               decoration: InputDecoration(
-                labelText: _usesPassword ? 'SSH 登录密码' : '私钥口令',
+                labelText: _usesPassword ? l10n.password : l10n.passphrase,
                 prefixIcon: const Icon(
                   Icons.lock_outline_rounded,
-                  size: TermxSizes.iconStd,
+                  size: TermxSizes.iconMd,
                 ),
                 suffixIcon: IconButton(
-                  tooltip: _obscureSecret ? '显示' : '隐藏',
                   onPressed: () =>
                       setState(() => _obscureSecret = !_obscureSecret),
                   icon: Icon(
                     _obscureSecret
                         ? Icons.visibility_outlined
                         : Icons.visibility_off_outlined,
-                    size: TermxSizes.iconStd,
+                    size: TermxSizes.iconMd,
                   ),
                 ),
               ),
@@ -362,7 +302,7 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
               TermxSettingsGroup(
                 children: [
                   TermxSettingsRow(
-                    label: '在此设备安全记住密码',
+                    label: l10n.rememberPassword,
                     onTap: _busy
                         ? null
                         : () => setState(() => _remember = !_remember),
@@ -386,7 +326,7 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
               margin: const EdgeInsets.only(top: TermxSpacing.stackGap),
               padding: const EdgeInsets.symmetric(
                 horizontal: TermxSpacing.s3,
-                vertical: 10,
+                vertical: TermxSpacing.s25,
               ),
               decoration: BoxDecoration(
                 color: palette.dangerSoft,
@@ -396,7 +336,7 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
                 children: [
                   Icon(
                     Icons.error_outline_rounded,
-                    size: TermxSizes.iconStd,
+                    size: TermxSizes.iconMd,
                     color: palette.danger,
                   ),
                   const SizedBox(width: TermxSpacing.s2),
@@ -414,7 +354,7 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
             children: [
               Expanded(
                 child: TermxSecondaryButton(
-                  label: '取消',
+                  label: l10n.cancel,
                   onPressed: () => Navigator.pop(context),
                 ),
               ),
@@ -422,7 +362,7 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
               Expanded(
                 flex: 2,
                 child: TermxPrimaryButton(
-                  label: '连接',
+                  label: l10n.connect,
                   onPressed: _busy ? null : _submit,
                 ),
               ),

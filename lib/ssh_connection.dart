@@ -4,15 +4,20 @@ import 'dart:convert';
 import 'package:dartssh2/dartssh2.dart';
 
 import 'host_store.dart';
+import 'l10n/termx_l10n.dart';
 
 enum SshConnectStage {
-  connectingSocket('正在建立网络连接…'),
-  verifyingHost('正在验证服务器指纹…'),
-  authenticating('正在进行身份认证…'),
-  openingSession('正在启动终端会话…');
+  connectingSocket,
+  verifyingHost,
+  authenticating,
+  openingSession;
 
-  const SshConnectStage(this.label);
-  final String label;
+  String labelOf(TermxL10n l10n) => switch (this) {
+    SshConnectStage.connectingSocket => l10n.sshStageConnecting,
+    SshConnectStage.verifyingHost => l10n.sshStageVerifying,
+    SshConnectStage.authenticating => l10n.sshStageAuthenticating,
+    SshConnectStage.openingSession => l10n.sshStageOpeningShell,
+  };
 }
 
 class TmuxSessionInfo {

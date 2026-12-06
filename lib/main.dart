@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'host_list.dart';
 import 'host_store.dart';
+import 'l10n/termx_l10n.dart';
 import 'settings_store.dart';
 import 'theme/termx_theme.dart';
 
@@ -53,13 +54,17 @@ class _MainAppState extends State<MainApp> {
     return ListenableBuilder(
       listenable: _settings,
       builder: (context, _) {
-        final colorway = _settings.settings.colorway;
+        final settings = _settings.settings;
+        final colorway = settings.colorway;
         return MaterialApp(
           title: 'TermX',
           debugShowCheckedModeBanner: false,
+          locale: settings.language.locale,
+          supportedLocales: TermxL10n.supportedLocales,
+          localizationsDelegates: TermxL10n.localizationsDelegates,
           theme: TermxTheme.light(colorway),
           darkTheme: TermxTheme.dark(colorway),
-          themeMode: _settings.settings.themeMode,
+          themeMode: settings.themeMode,
           builder: (context, child) {
             final brightness = Theme.of(context).brightness;
             return AnnotatedRegion<SystemUiOverlayStyle>(

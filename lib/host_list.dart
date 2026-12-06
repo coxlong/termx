@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'host_editor.dart';
 import 'host_store.dart';
+import 'l10n/termx_l10n.dart';
 import 'settings_sheet.dart';
 import 'settings_store.dart';
 import 'terminal_page.dart';
@@ -53,9 +54,7 @@ class _HostListState extends State<HostList> {
       (_fallbackSettings ??= SettingsController(persist: false));
 
   void _clearSwipe() {
-    if (_swipedHostId != null) {
-      setState(() => _swipedHostId = null);
-    }
+    if (_swipedHostId != null) setState(() => _swipedHostId = null);
   }
 
   void _showHosts() => setState(() {
@@ -67,47 +66,38 @@ class _HostListState extends State<HostList> {
     if (mounted) setState(() {});
   }
 
-  void _openHost(HostProfile host) {
+  void _enterWorkspace(
+    void Function(TerminalWorkspaceState ws) action, {
+    bool postFrame = false,
+  }) {
     _clearSwipe();
-    _workspace.currentState!.openHost(host);
+    if (!postFrame) {
+      final ws = _workspace.currentState;
+      if (ws != null) action(ws);
+    }
     setState(() => _showingTerminals = true);
+    if (postFrame) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final ws = _workspace.currentState;
+        if (mounted && ws != null) action(ws);
+      });
+    }
   }
 
-  void _openHostSession(HostProfile host, String? tmuxSession) {
-    _clearSwipe();
-    _workspace.currentState!.openHostSession(host, tmuxSession);
-    setState(() => _showingTerminals = true);
-  }
+  void _openHost(HostProfile host) =>
+      _enterWorkspace((ws) => ws.openHost(host));
 
-  void _openHostMonitor(HostProfile host) {
-    _clearSwipe();
-    setState(() => _showingTerminals = true);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        _workspace.currentState?.openHostMonitor(host);
-      }
-    });
-  }
+  void _openTab(String tabId) =>
+      _enterWorkspace((ws) => ws.openTabById(tabId));
 
-  void _openHostSftp(HostProfile host) {
-    _clearSwipe();
-    setState(() => _showingTerminals = true);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        _workspace.currentState?.openHostSftp(host);
-      }
-    });
-  }
+  void _openHostMonitor(HostProfile host) =>
+      _enterWorkspace((ws) => ws.openHostMonitor(host), postFrame: true);
 
-  void _openNewSession(HostProfile host) {
-    _clearSwipe();
-    setState(() => _showingTerminals = true);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        _workspace.currentState?.openNewSessionForHost(host);
-      }
-    });
-  }
+  void _openHostSftp(HostProfile host) =>
+      _enterWorkspace((ws) => ws.openHostSftp(host), postFrame: true);
+
+  void _openNewSession(HostProfile host) =>
+      _enterWorkspace((ws) => ws.openNewSessionForHost(host), postFrame: true);
 
   Future<void> _enqueueHostMutation(Future<void> Function() action) {
     final run = _pendingHostMutation.then((_) => action());
@@ -139,9 +129,7 @@ class _HostListState extends State<HostList> {
               hosts[i],
         ];
       });
-    } catch (_) {
-      // Non-fatal metadata update.
-    }
+    } catch (_) {}
   }
 
   @override
@@ -172,7 +160,7 @@ class _HostListState extends State<HostList> {
       await update();
     } catch (_) {
       if (!mounted) return;
-      showTermxToast(context, '无法更新本机记录，请重试。');
+      showTermxToast(context, context.l10n.saveFailed);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -234,7 +222,7 @@ class _HostListState extends State<HostList> {
           }
         } catch (_) {
           if (!mounted) return;
-          showTermxToast(context, '主机已更新，但无法清除旧连接的凭据。');
+          showTermxToast(context, context.l10n.updatedHostOldCredFailed);
         }
       }
     });
@@ -253,6 +241,7 @@ class _HostListState extends State<HostList> {
 
   Future<void> _showHostActionsSheet(HostProfile host) async {
     _clearSwipe();
+    final l10n = context.l10n;
     final action = await showTermxSheet<_HostAction>(
       context,
       builder: (sheetCtx) => TermxSheetFrame(
@@ -264,42 +253,44 @@ class _HostListState extends State<HostList> {
             TermxSettingsGroup(
               children: [
                 TermxSettingsRow(
-                  label: '打开 / 新建会话',
+                  label: l10n.hostActionOpenNew,
                   onTap: () => Navigator.pop(sheetCtx, _HostAction.newSession),
                 ),
                 TermxSettingsRow(
-                  label: '服务器状态',
+                  label: l10n.hostActionMonitor,
                   onTap: () => Navigator.pop(sheetCtx, _HostAction.openMonitor),
                 ),
                 TermxSettingsRow(
-                  label: '文件管理（SFTP）',
+                  label: l10n.hostActionSftp,
                   onTap: () => Navigator.pop(sheetCtx, _HostAction.openSftp),
                 ),
                 TermxSettingsRow(
-                  label: host.pinned ? '取消置顶' : '置顶主机',
+                  label: host.pinned
+                      ? l10n.hostActionUnpin
+                      : l10n.hostActionPin,
                   onTap: () => Navigator.pop(sheetCtx, _HostAction.togglePin),
                 ),
                 TermxSettingsRow(
-                  label: '复制 SSH 命令',
+                  label: l10n.hostActionCopySsh,
                   onTap: () => Navigator.pop(sheetCtx, _HostAction.copyAddress),
                 ),
                 TermxSettingsRow(
-                  label: '编辑',
+                  label: l10n.edit,
                   onTap: () => Navigator.pop(sheetCtx, _HostAction.edit),
                 ),
                 if (host.authMethod == AuthMethod.privateKey)
                   TermxSettingsRow(
-                    label: '清除保存的私钥',
+                    label: l10n.hostActionForgetKey,
                     onTap: () => Navigator.pop(sheetCtx, _HostAction.forgetKey),
                   )
                 else
                   TermxSettingsRow(
-                    label: '清除保存的密码',
+                    label: l10n.hostActionForgetPassword,
                     onTap: () =>
                         Navigator.pop(sheetCtx, _HostAction.forgetPassword),
                   ),
                 TermxSettingsRow(
-                  label: '清除服务器指纹',
+                  label: l10n.hostActionForgetFingerprint,
                   onTap: () =>
                       Navigator.pop(sheetCtx, _HostAction.forgetFingerprint),
                 ),
@@ -307,19 +298,18 @@ class _HostListState extends State<HostList> {
             ),
             const SizedBox(height: TermxSpacing.stackGap),
             TermxDangerSoftButton(
-              label: '删除',
+              label: l10n.delete,
               onPressed: () => Navigator.pop(sheetCtx, _HostAction.delete),
             ),
           ],
         ),
       ),
     );
-    if (action != null && mounted) {
-      await _selectAction(host, action);
-    }
+    if (action != null && mounted) await _selectAction(host, action);
   }
 
   Future<void> _selectAction(HostProfile host, _HostAction action) async {
+    final l10n = context.l10n;
     switch (action) {
       case _HostAction.newSession:
         _openNewSession(host);
@@ -332,9 +322,7 @@ class _HostListState extends State<HostList> {
         return;
       case _HostAction.copyAddress:
         await Clipboard.setData(ClipboardData(text: host.sshCommand));
-        if (mounted) {
-          showTermxToast(context, '已复制连接命令：${host.address}');
-        }
+        if (mounted) showTermxToast(context, l10n.copiedSshCommand(host.address));
         return;
       case _HostAction.togglePin:
         await _update(() async {
@@ -359,43 +347,25 @@ class _HostListState extends State<HostList> {
         break;
     }
 
-    final (title, message, isDestructive) = switch (action) {
-      _HostAction.forgetKey => ('清除已保存的私钥？', '下次连接时需要重新输入私钥。', false),
-      _HostAction.forgetPassword => ('清除已保存的密码？', '下次连接时需要重新输入登录密码。', false),
+    final (title, isDestructive) = switch (action) {
+      _HostAction.forgetKey => (l10n.confirmForgetKeyTitle, false),
+      _HostAction.forgetPassword => (l10n.confirmForgetPasswordTitle, false),
       _HostAction.forgetFingerprint => (
-        '清除服务器指纹？',
-        '同一地址和端口的主机将需要重新核对指纹。请先通过可信渠道确认服务器密钥已变更。',
+        l10n.confirmForgetFingerprintTitle,
         false,
       ),
-      _HostAction.delete => ('删除主机「${host.name}」？', '主机配置与本地保存的凭据将一并移除。', true),
+      _HostAction.delete => (l10n.confirmDeleteHostTitle(host.name), true),
       _ => throw StateError('Unhandled action'),
     };
     if (!mounted) return;
-    final palette = TermxPalette.of(context);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Text(message),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            style: isDestructive
-                ? FilledButton.styleFrom(
-                    backgroundColor: palette.danger,
-                    foregroundColor: palette.onDanger,
-                  )
-                : null,
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('确认'),
-          ),
-        ],
-      ),
+    final confirmed = await showTermxConfirmSheet(
+      context,
+      title: title,
+      subtitle: host.address,
+      confirmLabel: isDestructive ? l10n.delete : l10n.confirm,
+      destructive: isDestructive,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     await _update(() async {
       switch (action) {
         case _HostAction.forgetKey:
@@ -423,11 +393,10 @@ class _HostListState extends State<HostList> {
     });
   }
 
-  List<HostProfile> _orderedHosts(List<HostProfile> hosts) {
-    final pinned = hosts.where((h) => h.pinned);
-    final regular = hosts.where((h) => !h.pinned);
-    return [...pinned, ...regular];
-  }
+  List<HostProfile> _orderedHosts(List<HostProfile> hosts) => [
+    ...hosts.where((h) => h.pinned),
+    ...hosts.where((h) => !h.pinned),
+  ];
 
   @override
   Widget build(BuildContext context) => PopScope(
@@ -465,7 +434,6 @@ class _HostListState extends State<HostList> {
                 onTabsChanged: _onTabsChanged,
                 onHostConnected: _onHostConnected,
                 onAddHost: _edit,
-                onEditHost: _edit,
               ),
             ),
           ),
@@ -477,6 +445,7 @@ class _HostListState extends State<HostList> {
   Widget _buildHostList() {
     final hosts = _hosts;
     final palette = TermxPalette.of(context);
+    final l10n = context.l10n;
     final workspace = _workspace.currentState;
 
     return ListenableBuilder(
@@ -484,95 +453,85 @@ class _HostListState extends State<HostList> {
       builder: (context, _) => Scaffold(
         backgroundColor: palette.bg,
         body: TermxCanvasBackground(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              SafeArea(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _buildHomeHeader(palette),
-                    Expanded(
-                      child: switch (hosts) {
-                        null when _loadFailed => Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.error_outline_rounded,
-                                size: 36,
-                                color: palette.danger,
-                              ),
-                              const SizedBox(height: TermxSpacing.s3),
-                              TextButton(
-                                onPressed: _load,
-                                child: const Text('读取主机失败，点击重试'),
-                              ),
-                            ],
+          child: SafeArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildHomeHeader(palette, l10n),
+                Expanded(
+                  child: switch (hosts) {
+                    null when _loadFailed => Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.error_outline_rounded,
+                            size: TermxSizes.iconXl,
+                            color: palette.danger,
                           ),
-                        ),
-                        null => Center(
-                          child: CircularProgressIndicator(
-                            color: palette.accent,
+                          const SizedBox(height: TermxSpacing.s3),
+                          TextButton(
+                            onPressed: _load,
+                            child: Text(l10n.loadHostsFailed),
                           ),
-                        ),
-                        [] => _EmptyHostState(
-                          onAddHost: _edit,
-                          onQuickConnect: _quickConnect,
-                        ),
-                        _ => _buildHomeContent(hosts, palette, workspace),
-                      },
+                        ],
+                      ),
                     ),
-                  ],
+                    null => Center(
+                      child: CircularProgressIndicator(color: palette.accent),
+                    ),
+                    [] => _EmptyHostState(
+                      onAddHost: _edit,
+                      onQuickConnect: _quickConnect,
+                    ),
+                    _ => _buildHomeContent(hosts, palette, l10n, workspace),
+                  },
                 ),
-              ),
-              TermxSafeZoneOverlay(visible: _settings.settings.showSafeZones),
-            ],
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  /// 50px Home Header (.home-head): Logo + TermX | Settings + Primary Add Circle Buttons.
-  Widget _buildHomeHeader(TermxPalette palette) {
-    return Container(
-      height: TermxSizes.bar,
-      padding: const EdgeInsets.fromLTRB(
-        TermxSpacing.pagePx,
-        0,
-        TermxSpacing.s3,
-        0,
-      ),
-      child: Row(
-        children: [
-          const TermxLogoMark(size: TermxSizes.logoHome),
-          const SizedBox(width: 10),
-          Text('TermX', style: TermxTypography.title(palette.ink)),
-          const Spacer(),
-          TermxCircleButton(
-            icon: Icons.tune_rounded,
-            tooltip: '外观与设置',
-            onTap: () {
-              _clearSwipe();
-              showSettingsSheet(context, controller: _settings);
-            },
-          ),
-          const SizedBox(width: TermxSpacing.s2),
-          TermxCircleButton(
-            icon: Icons.add_rounded,
-            tooltip: '添加主机',
-            primary: true,
-            onTap: _saving ? null : _edit,
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _buildHomeHeader(TermxPalette palette, TermxL10n l10n) => Container(
+    height: TermxSizes.bar,
+    padding: const EdgeInsets.fromLTRB(
+      TermxSpacing.pagePx,
+      0,
+      TermxSpacing.s3,
+      0,
+    ),
+    child: Row(
+      children: [
+        const TermxLogoMark(size: TermxSizes.logoHome),
+        const SizedBox(width: TermxSpacing.s25),
+        Text('TermX', style: TermxTypography.title(palette.ink)),
+        const Spacer(),
+        TermxCircleButton(
+          icon: Icons.tune_rounded,
+          tooltip: l10n.settings,
+          onTap: () {
+            _clearSwipe();
+            showSettingsSheet(context, controller: _settings);
+          },
+        ),
+        const SizedBox(width: TermxSpacing.s2),
+        TermxCircleButton(
+          icon: Icons.add_rounded,
+          tooltip: l10n.addHost,
+          primary: true,
+          onTap: _saving ? null : _edit,
+        ),
+      ],
+    ),
+  );
 
   Widget _buildHomeContent(
     List<HostProfile> hosts,
     TermxPalette palette,
+    TermxL10n l10n,
     TerminalWorkspaceState? workspace,
   ) {
     final visible = _orderedHosts(hosts);
@@ -584,6 +543,7 @@ class _HostListState extends State<HostList> {
     final miniTabs = sortedTabs.length > 1
         ? sortedTabs.skip(1).take(2).toList()
         : const <WorkspaceTabSnapshot>[];
+    final connectedCount = sortedTabs.where((t) => t.isConnected).length;
 
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
@@ -602,9 +562,8 @@ class _HostListState extends State<HostList> {
             if (heroTab != null) ...[
               _LivingTerminalHero(
                 tab: heroTab,
-                totalOpenCount: sortedTabs.length,
-                onTap: () =>
-                    _openHostSession(heroTab.host, heroTab.tmuxSession),
+                connectedCount: connectedCount,
+                onTap: () => _openTab(heroTab.tabId),
               ),
               if (miniTabs.isNotEmpty) ...[
                 const SizedBox(height: TermxSpacing.stackGap),
@@ -613,12 +572,9 @@ class _HostListState extends State<HostList> {
                     for (var i = 0; i < miniTabs.length; i++) ...[
                       if (i > 0) const SizedBox(width: TermxSpacing.itemGap),
                       Expanded(
-                        child: _MiniLiveMonitorTile(
+                        child: _MiniSessionTile(
                           tab: miniTabs[i],
-                          onTap: () => _openHostSession(
-                            miniTabs[i].host,
-                            miniTabs[i].tmuxSession,
-                          ),
+                          onTap: () => _openTab(miniTabs[i].tabId),
                         ),
                       ),
                     ],
@@ -627,16 +583,8 @@ class _HostListState extends State<HostList> {
               ],
               const SizedBox(height: TermxSpacing.stackGap),
             ],
-            // ─── UNIFIED SOFT SCULPTED HOST SHEET (.hosts-sheet) ───
-            Container(
+            TermxCard(
               padding: const EdgeInsets.symmetric(vertical: TermxSpacing.s1),
-              decoration: BoxDecoration(
-                color: palette.card,
-                borderRadius: TermxRadius.brXl,
-                border: palette.cardBorder,
-                boxShadow: palette.cardShadow,
-              ),
-              clipBehavior: Clip.antiAlias,
               child: Column(
                 children: [
                   for (var i = 0; i < visible.length; i++) ...[
@@ -651,7 +599,7 @@ class _HostListState extends State<HostList> {
                           color: palette.hairline,
                         ),
                       ),
-                    _buildHostSheetRow(visible[i], snapshots, palette),
+                    _buildHostSheetRow(visible[i], snapshots, palette, l10n),
                   ],
                 ],
               ),
@@ -665,19 +613,21 @@ class _HostListState extends State<HostList> {
                 child: InkWell(
                   onTap: _saving ? null : _quickConnect,
                   child: Container(
-                    height: TermxSizes.quickPillHeight,
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    height: TermxSizes.circleBtn,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: TermxSpacing.s4,
+                    ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
                           Icons.bolt_rounded,
-                          size: TermxSizes.iconMd,
+                          size: TermxSizes.iconSm,
                           color: palette.ink2,
                         ),
-                        const SizedBox(width: 6),
+                        const SizedBox(width: TermxSpacing.s15),
                         Text(
-                          '临时连接',
+                          l10n.quickConnect,
                           style: TermxTypography.sub(
                             palette.ink2,
                             weight: FontWeight.w500,
@@ -700,6 +650,7 @@ class _HostListState extends State<HostList> {
     HostProfile host,
     List<WorkspaceTabSnapshot> allTabs,
     TermxPalette palette,
+    TermxL10n l10n,
   ) {
     final hostTabs = allTabs.where((t) => t.host.id == host.id).toList();
     final isLive = hostTabs.any((t) => t.isConnected);
@@ -713,7 +664,7 @@ class _HostListState extends State<HostList> {
           children: [
             if (isLive) ...[
               const TermxLiveDot(),
-              const SizedBox(width: 7),
+              const SizedBox(width: TermxSpacing.s2),
             ],
             Flexible(
               child: Text(
@@ -727,12 +678,16 @@ class _HostListState extends State<HostList> {
               ),
             ),
             if (host.pinned) ...[
-              const SizedBox(width: 6),
-              Icon(Icons.push_pin_rounded, size: 12, color: palette.ink3),
+              const SizedBox(width: TermxSpacing.s15),
+              Icon(
+                Icons.push_pin_rounded,
+                size: TermxSizes.iconXs,
+                color: palette.ink3,
+              ),
             ],
           ],
         ),
-        const SizedBox(height: 2),
+        const SizedBox(height: TermxSpacing.s05),
         Text(
           host.note != null ? '${host.address} · ${host.note}' : host.address,
           maxLines: 1,
@@ -757,10 +712,12 @@ class _HostListState extends State<HostList> {
               onTap: _saving ? null : () => _openHost(host),
               child: Container(
                 height: TermxSizes.ctrl,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: TermxSpacing.s35,
+                ),
                 alignment: Alignment.center,
                 child: Text(
-                  '连接',
+                  l10n.connect,
                   style: TermxTypography.sub(
                     palette.accent,
                     weight: FontWeight.w600,
@@ -771,15 +728,16 @@ class _HostListState extends State<HostList> {
           )
         else ...[
           for (final tab in hostTabs.take(2)) ...[
-            _HomeSessionChip(
-              tab: tab,
-              onTap: () => _openHostSession(tab.host, tab.tmuxSession),
+            TermxSessionChip(
+              label: tab.sessionLabel,
+              isConnected: tab.isConnected,
+              onTap: () => _openTab(tab.tabId),
             ),
-            const SizedBox(width: 5),
+            const SizedBox(width: TermxSpacing.s15),
           ],
           if (hostTabs.length > 2)
             Padding(
-              padding: const EdgeInsets.only(right: 4),
+              padding: const EdgeInsets.only(right: TermxSpacing.s1),
               child: Text(
                 '+${hostTabs.length - 2}',
                 style: TermxTypography.meta(
@@ -790,7 +748,7 @@ class _HostListState extends State<HostList> {
             )
           else
             Tooltip(
-              message: '打开会话',
+              message: l10n.openSession,
               child: Material(
                 color: palette.accentSoft,
                 shape: const CircleBorder(),
@@ -798,8 +756,8 @@ class _HostListState extends State<HostList> {
                 child: InkWell(
                   onTap: _saving ? null : () => _openNewSession(host),
                   child: SizedBox(
-                    width: TermxSizes.sessionChipHeight,
-                    height: TermxSizes.sessionChipHeight,
+                    width: TermxSizes.chip,
+                    height: TermxSizes.chip,
                     child: Icon(
                       Icons.add_rounded,
                       size: TermxSizes.iconSm,
@@ -810,18 +768,18 @@ class _HostListState extends State<HostList> {
               ),
             ),
         ],
-        const SizedBox(width: 2),
+        const SizedBox(width: TermxSpacing.s05),
         Tooltip(
-          message: '主机选项',
+          message: l10n.hostOptions,
           child: InkWell(
             onTap: _saving ? null : () => _showHostActionsSheet(host),
             borderRadius: TermxRadius.brPill,
             child: SizedBox(
-              width: TermxSizes.dockActBtn,
-              height: TermxSizes.dockActBtn,
+              width: TermxSizes.chip,
+              height: TermxSizes.chip,
               child: Icon(
                 Icons.more_horiz_rounded,
-                size: TermxSizes.iconStd,
+                size: TermxSizes.iconMd,
                 color: palette.ink3,
               ),
             ),
@@ -846,16 +804,16 @@ class _HostListState extends State<HostList> {
   }
 }
 
-/// Primary Living Terminal Jewel Hero card on Home (`.live-hero`).
+/// Primary Living Terminal Jewel Hero card on Home.
 class _LivingTerminalHero extends StatelessWidget {
   const _LivingTerminalHero({
     required this.tab,
-    required this.totalOpenCount,
+    required this.connectedCount,
     required this.onTap,
   });
 
   final WorkspaceTabSnapshot tab;
-  final int totalOpenCount;
+  final int connectedCount;
   final VoidCallback onTap;
 
   @override
@@ -863,193 +821,120 @@ class _LivingTerminalHero extends StatelessWidget {
     final palette = TermxPalette.of(context);
     final lines = tab.previewLines;
 
-    return Tooltip(
-      message: '已打开的会话',
-      child: Container(
-        decoration: BoxDecoration(
-          gradient: palette.heroGradient,
-          borderRadius: TermxRadius.brXl,
-          border: Border.all(color: palette.heroRing),
-          boxShadow: palette.heroShadow,
-        ),
-        child: Material(
-          color: Colors.transparent,
-          borderRadius: TermxRadius.brXl,
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: Padding(
-              padding: TermxSpacing.cardPadding,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    decoration: BoxDecoration(
-                      border: Border(
-                        bottom: BorderSide(color: palette.heroLine),
+    return Container(
+      decoration: BoxDecoration(
+        gradient: palette.heroGradient,
+        borderRadius: TermxRadius.brXl,
+        border: Border.all(color: palette.heroRing),
+        boxShadow: palette.heroShadow,
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: TermxRadius.brXl,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: TermxSpacing.cardPadding,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  padding: const EdgeInsets.only(bottom: TermxSpacing.s25),
+                  decoration: BoxDecoration(
+                    border: Border(bottom: BorderSide(color: palette.heroLine)),
+                  ),
+                  child: Row(
+                    children: [
+                      TermxLiveDot(
+                        tone: tab.isConnected
+                            ? TermxDotTone.hero
+                            : TermxDotTone.warn,
                       ),
-                    ),
-                    child: Row(
-                      children: [
-                        TermxLiveDot(
-                          tone: tab.isConnected
-                              ? TermxDotTone.hero
-                              : TermxDotTone.warn,
-                        ),
-                        const SizedBox(width: TermxSpacing.s2),
-                        Flexible(
-                          child: Text(
-                            tab.host.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TermxTypography.sub(
-                              palette.heroInk,
-                              weight: FontWeight.w600,
-                            ),
+                      const SizedBox(width: TermxSpacing.s2),
+                      Flexible(
+                        child: Text(
+                          tab.host.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TermxTypography.sub(
+                            palette.heroInk,
+                            weight: FontWeight.w600,
                           ),
                         ),
-                        const SizedBox(width: TermxSpacing.s2),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 9,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.09),
-                            borderRadius: TermxRadius.brPill,
-                          ),
-                          child: Text(
-                            tab.sessionLabel,
-                            style: TermxTypography.mono(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: palette.heroPath,
-                            ),
+                      ),
+                      const SizedBox(width: TermxSpacing.s2),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: TermxSpacing.s25,
+                          vertical: TermxSpacing.s05,
+                        ),
+                        decoration: BoxDecoration(
+                          color: palette.heroGlassPill,
+                          borderRadius: TermxRadius.brPill,
+                        ),
+                        child: Text(
+                          tab.sessionLabel,
+                          style: TermxTypography.mono(
+                            fontWeight: FontWeight.w600,
+                            color: palette.heroPath,
                           ),
                         ),
-                        const Spacer(),
+                      ),
+                      const Spacer(),
+                      if (connectedCount > 1)
                         Text(
-                          totalOpenCount > 1
-                              ? '$totalOpenCount LIVE'
-                              : (tab.isConnected ? 'LIVE' : 'ACTIVE'),
+                          '$connectedCount',
                           style: TermxTypography.mono(
                             fontSize: TermxTypography.metaSize,
-                            color: palette.heroMuted,
+                            color: palette.heroOk,
                             tabular: true,
                           ),
                         ),
-                      ],
-                    ),
+                    ],
                   ),
-                  const SizedBox(height: TermxSpacing.s3),
-                  if (lines.isNotEmpty)
-                    for (final line in lines)
-                      Text(
-                        line,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TermxTypography.mono(
-                          fontSize: 11.5,
-                          height: 1.56,
-                          color: palette.heroInk,
-                        ),
-                      )
-                  else ...[
-                    Text.rich(
-                      TextSpan(
-                        style: TermxTypography.mono(
-                          fontSize: 11.5,
-                          height: 1.56,
-                          color: palette.heroInk,
-                        ),
-                        children: [
-                          TextSpan(
-                            text: '${tab.host.username}@${tab.host.name}',
-                            style: TextStyle(
-                              color: palette.heroUser,
-                              fontWeight: FontWeight.w500,
+                ),
+                const SizedBox(height: TermxSpacing.s3),
+                if (lines.isNotEmpty) ...[
+                  for (var i = 0; i < lines.length; i++)
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            lines[i],
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TermxTypography.mono(
+                              height: TermxTypography.lhProse,
+                              color: palette.heroInk,
                             ),
                           ),
-                          TextSpan(
-                            text: ':',
-                            style: TextStyle(color: palette.heroMuted),
-                          ),
-                          TextSpan(
-                            text: '~',
-                            style: TextStyle(
-                              color: palette.heroPath,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          TextSpan(
-                            text: '# ',
-                            style: TextStyle(color: palette.heroMuted),
-                          ),
-                          TextSpan(
-                            text: tab.isConnected
-                                ? 'session ${tab.sessionLabel} running'
-                                : tab.host.address,
-                            style: TextStyle(
-                              color: tab.isConnected
-                                  ? palette.heroOk
-                                  : palette.heroMuted,
+                        ),
+                        if (i == lines.length - 1 && tab.isConnected) ...[
+                          const SizedBox(width: TermxSpacing.s1),
+                          Container(
+                            width: TermxSpacing.s05 + 1,
+                            height: TermxSpacing.s35,
+                            decoration: BoxDecoration(
+                              color: palette.heroCur,
+                              borderRadius: TermxRadius.brPill,
+                              boxShadow: palette.heroCursorShadow,
                             ),
                           ),
                         ],
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      ],
                     ),
-                  ],
-                  const SizedBox(height: 2),
-                  Row(
-                    children: [
-                      Text.rich(
-                        TextSpan(
-                          style: TermxTypography.mono(
-                            fontSize: 11.5,
-                            height: 1.56,
-                            color: palette.heroMuted,
-                          ),
-                          children: [
-                            TextSpan(
-                              text: '${tab.host.username}@${tab.host.name}',
-                              style: TextStyle(
-                                color: palette.heroUser,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                            const TextSpan(text: ':'),
-                            TextSpan(
-                              text: '~',
-                              style: TextStyle(
-                                color: palette.heroPath,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                            const TextSpan(text: '# '),
-                          ],
-                        ),
-                      ),
-                      Container(
-                        width: 3,
-                        height: 13,
-                        decoration: BoxDecoration(
-                          color: palette.heroCur,
-                          borderRadius: TermxRadius.brPill,
-                          boxShadow: [
-                            BoxShadow(
-                              color: palette.heroCur.withValues(alpha: 0.45),
-                              blurRadius: 6,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                ] else
+                  Text(
+                    tab.host.address,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TermxTypography.mono(
+                      height: TermxTypography.lhProse,
+                      color: palette.heroMuted,
+                    ),
                   ),
-                ],
-              ),
+              ],
             ),
           ),
         ),
@@ -1058,8 +943,8 @@ class _LivingTerminalHero extends StatelessWidget {
   }
 }
 
-class _MiniLiveMonitorTile extends StatelessWidget {
-  const _MiniLiveMonitorTile({required this.tab, required this.onTap});
+class _MiniSessionTile extends StatelessWidget {
+  const _MiniSessionTile({required this.tab, required this.onTap});
 
   final WorkspaceTabSnapshot tab;
   final VoidCallback onTap;
@@ -1067,22 +952,15 @@ class _MiniLiveMonitorTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
-    return Container(
-      decoration: BoxDecoration(
-        color: palette.card,
-        borderRadius: TermxRadius.brLg,
-        border: palette.cardBorder,
-        boxShadow: palette.cardShadow,
-      ),
+    return TermxCard(
+      radius: TermxRadius.brLg,
       child: Material(
         color: Colors.transparent,
-        borderRadius: TermxRadius.brLg,
-        clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(
-              horizontal: 14,
+              horizontal: TermxSpacing.s35,
               vertical: TermxSpacing.s3,
             ),
             child: Column(
@@ -1095,7 +973,7 @@ class _MiniLiveMonitorTile extends StatelessWidget {
                           ? TermxDotTone.live
                           : TermxDotTone.warn,
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: TermxSpacing.s15),
                     Expanded(
                       child: Text(
                         tab.sessionLabel,
@@ -1108,7 +986,7 @@ class _MiniLiveMonitorTile extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 4),
+                    const SizedBox(width: TermxSpacing.s1),
                     Text(
                       tab.host.name,
                       maxLines: 1,
@@ -1136,54 +1014,6 @@ class _MiniLiveMonitorTile extends StatelessWidget {
   }
 }
 
-class _HomeSessionChip extends StatelessWidget {
-  const _HomeSessionChip({required this.tab, required this.onTap});
-
-  final WorkspaceTabSnapshot tab;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = TermxPalette.of(context);
-    return Material(
-      color: palette.chipBg,
-      borderRadius: TermxRadius.brPill,
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Container(
-          height: TermxSizes.sessionChipHeight,
-          padding: const EdgeInsets.symmetric(horizontal: 11),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (tab.isConnected) ...[
-                Container(
-                  width: TermxSizes.smallDot,
-                  height: TermxSizes.smallDot,
-                  decoration: BoxDecoration(
-                    color: palette.live,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: 5),
-              ],
-              Text(
-                tab.sessionLabel,
-                style: TermxTypography.mono(
-                  fontSize: 12,
-                  fontWeight: tab.isConnected ? FontWeight.w600 : FontWeight.w500,
-                  color: tab.isConnected ? palette.ink : palette.ink2,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _EmptyHostState extends StatelessWidget {
   const _EmptyHostState({
     required this.onAddHost,
@@ -1196,46 +1026,30 @@ class _EmptyHostState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
+    final l10n = context.l10n;
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(TermxSpacing.s6),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: TermxSizes.emptyEmblem,
-              height: TermxSizes.emptyEmblem,
-              decoration: BoxDecoration(
-                color: palette.card,
-                borderRadius: TermxRadius.brSheet,
-                border: palette.cardBorder,
-                boxShadow: palette.cardShadow,
-              ),
-              alignment: Alignment.center,
-              child: const TermxLogoMark(size: TermxSizes.emptyLogo),
-            ),
-            const SizedBox(height: TermxSpacing.s4),
-            Text(
-              '准备连接你的远程主机',
-              style: TermxTypography.title(palette.ink),
-            ),
-            const SizedBox(height: 6),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 268),
-              child: Text(
-                '添加常用 SSH 服务器并支持 tmux 持久会话，或直接发起临时连接。',
-                textAlign: TextAlign.center,
-                style: TermxTypography.sub(
-                  palette.ink2,
-                  height: TermxTypography.lhProse,
+            TermxCard(
+              radius: TermxRadius.brSheet,
+              child: const SizedBox(
+                width: TermxSizes.emptyEmblem,
+                height: TermxSizes.emptyEmblem,
+                child: Center(
+                  child: TermxLogoMark(size: TermxSizes.emptyLogo),
                 ),
               ),
             ),
+            const SizedBox(height: TermxSpacing.s4),
+            Text(l10n.emptyTitle, style: TermxTypography.title(palette.ink)),
             const SizedBox(height: TermxSpacing.s5),
             SizedBox(
-              width: 196,
+              width: TermxSizes.segW,
               child: TermxPrimaryButton(
-                label: '添加主机',
+                label: l10n.addHost,
                 icon: Icons.add_rounded,
                 onPressed: onAddHost,
               ),
@@ -1243,8 +1057,8 @@ class _EmptyHostState extends StatelessWidget {
             const SizedBox(height: TermxSpacing.s3),
             TextButton.icon(
               onPressed: onQuickConnect,
-              icon: const Icon(Icons.bolt_rounded, size: TermxSizes.iconMd),
-              label: const Text('临时连接'),
+              icon: const Icon(Icons.bolt_rounded, size: TermxSizes.iconSm),
+              label: Text(l10n.quickConnect),
             ),
           ],
         ),
@@ -1277,7 +1091,7 @@ class _QuickConnectSheetState extends State<_QuickConnectSheet> {
   void _submit() {
     final parsed = parseSshTarget(_target.text);
     if (parsed == null) {
-      setState(() => _error = '请使用有效的 user@host 或 user@host:port 格式');
+      setState(() => _error = context.l10n.quickConnectInvalid);
       return;
     }
     Navigator.pop(
@@ -1297,9 +1111,9 @@ class _QuickConnectSheetState extends State<_QuickConnectSheet> {
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
+    final l10n = context.l10n;
     return TermxSheetFrame(
-      title: '临时连接',
-      subtitle: '不保存到主机列表，立即发起 SSH 会话',
+      title: l10n.quickConnect,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1313,8 +1127,8 @@ class _QuickConnectSheetState extends State<_QuickConnectSheet> {
             autocorrect: false,
             keyboardType: TextInputType.url,
             textInputAction: TextInputAction.done,
-            decoration: const InputDecoration(
-              labelText: '连接地址',
+            decoration: InputDecoration(
+              labelText: l10n.quickConnectAddress,
               hintText: 'root@192.168.1.10:22',
             ),
             onChanged: (_) {
@@ -1330,19 +1144,19 @@ class _QuickConnectSheetState extends State<_QuickConnectSheet> {
           TermxSettingsGroup(
             children: [
               TermxSettingsRow(
-                label: '认证方式',
+                label: l10n.authMethod,
                 trailing: TermxPillSegmentedControl<AuthMethod>(
-                  width: 152,
+                  width: TermxSizes.segCompactW,
                   value: _auth,
-                  options: const [
-                    (AuthMethod.password, '密码', null),
-                    (AuthMethod.privateKey, '私钥', null),
+                  options: [
+                    (AuthMethod.password, l10n.authPassword, null),
+                    (AuthMethod.privateKey, l10n.authPrivateKey, null),
                   ],
                   onChanged: (v) => setState(() => _auth = v),
                 ),
               ),
               TermxSettingsRow(
-                label: '附加 tmux 会话',
+                label: l10n.attachTmux,
                 onTap: () => setState(() => _useTmux = !_useTmux),
                 trailing: TermxSpringSwitch(
                   value: _useTmux,
@@ -1356,7 +1170,7 @@ class _QuickConnectSheetState extends State<_QuickConnectSheet> {
             children: [
               Expanded(
                 child: TermxSecondaryButton(
-                  label: '取消',
+                  label: l10n.cancel,
                   onPressed: () => Navigator.pop(context),
                 ),
               ),
@@ -1364,7 +1178,7 @@ class _QuickConnectSheetState extends State<_QuickConnectSheet> {
               Expanded(
                 flex: 2,
                 child: TermxPrimaryButton(
-                  label: '立即连接',
+                  label: l10n.connectNow,
                   onPressed: _submit,
                 ),
               ),

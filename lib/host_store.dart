@@ -5,6 +5,8 @@ import 'dart:math';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'l10n/termx_l10n.dart';
+
 final _sshTargetPattern = RegExp(
   r'^([^@\s]+)@(\[[^\]]+\]|[^:\s]+)(?::(\d{1,5}))?$',
 );
@@ -45,30 +47,24 @@ ParsedSshTarget? parseSshTarget(String input) {
   return (username: username, host: host, port: port);
 }
 
-String? validateSshUsername(String? value) {
+String? validateSshUsername(String? value, {TermxL10n? l10n}) {
   final trimmed = (value ?? '').trim();
-  if (trimmed.isEmpty) return '请输入用户名';
+  if (trimmed.isEmpty) return l10n?.validateUsernameEmpty ?? '请输入用户名';
   if (_usernameInvalidPattern.hasMatch(trimmed)) {
-    return '用户名不能包含空白、@ 或控制字符';
+    return l10n?.validateUsernameWhitespace ?? '用户名不能包含空白、@ 或控制字符';
   }
   return null;
 }
 
-String? validateTmuxSessionName(String? value) {
+String? validateTmuxSessionName(String? value, {TermxL10n? l10n}) {
   final name = value?.trim() ?? '';
   if (_tmuxInvalidNamePattern.hasMatch(name)) {
-    return '会话名不能包含句点、冒号或控制字符';
+    return l10n?.validateTmuxChars ?? '会话名不能包含句点、冒号或控制字符';
   }
   return null;
 }
 
-enum AuthMethod {
-  password('密码'),
-  privateKey('SSH 私钥');
-
-  const AuthMethod(this.label);
-  final String label;
-}
+enum AuthMethod { password, privateKey }
 
 class HostProfile {
   const HostProfile({

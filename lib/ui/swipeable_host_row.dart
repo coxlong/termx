@@ -1,11 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/termx_l10n.dart';
 import '../theme/termx_theme.dart';
 
-/// In-Place 1:1 Morphing Left-Swipe Host Row (v0.4.0).
-/// Keeps host name & address anchored on left while smoothly fading out right
-/// session pills and springing in sculpted vertical `资源` & `文件` action tiles.
-/// Respects the 28px L/R OS edge-back safe zones.
+/// In-place 1:1 morphing left-swipe host row respecting 28px L/R OS edge zones.
 class SwipeableHostRow extends StatefulWidget {
   const SwipeableHostRow({
     super.key,
@@ -129,6 +127,7 @@ class _SwipeableHostRowState extends State<SwipeableHostRow>
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
+    final l10n = context.l10n;
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -154,8 +153,8 @@ class _SwipeableHostRowState extends State<SwipeableHostRow>
           animation: _anim,
           builder: (context, _) {
             final p = _anim.value.clamp(0.0, 1.0);
-            final leftShift = -p * 4.0 - _overDrag * 0.14;
-            final rightShift = -p * 24.0;
+            final leftShift = -p * TermxSpacing.s1 - _overDrag * 0.14;
+            final rightShift = -p * TermxSpacing.s6;
             final rightScale = 1.0 - p * 0.08;
             final rightOpacity = (1.0 - p * 1.6).clamp(0.0, 1.0);
             final trayShift =
@@ -168,12 +167,12 @@ class _SwipeableHostRowState extends State<SwipeableHostRow>
               children: [
                 ConstrainedBox(
                   constraints: const BoxConstraints(
-                    minHeight: TermxSizes.hostRowMinHeight,
+                    minHeight: TermxSizes.hostRow,
                   ),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: TermxSpacing.cardP,
-                      vertical: 11,
+                      vertical: TermxSpacing.s25,
                     ),
                     child: Row(
                       children: [
@@ -213,7 +212,12 @@ class _SwipeableHostRowState extends State<SwipeableHostRow>
                       child: Transform.translate(
                         offset: Offset(trayShift, 0),
                         child: Container(
-                          padding: const EdgeInsets.fromLTRB(22, 0, 12, 0),
+                          padding: const EdgeInsets.fromLTRB(
+                            TermxSpacing.s5,
+                            0,
+                            TermxSpacing.s3,
+                            0,
+                          ),
                           decoration: BoxDecoration(
                             gradient: LinearGradient(
                               begin: Alignment.centerLeft,
@@ -233,7 +237,7 @@ class _SwipeableHostRowState extends State<SwipeableHostRow>
                                   scale: tileScale,
                                   child: _SwipeActionTile(
                                     icon: Icons.monitor_heart_outlined,
-                                    label: '资源',
+                                    label: l10n.swipeMonitor,
                                     background: palette.liveSoft,
                                     foreground: palette.okInk,
                                     onTap: () {
@@ -244,13 +248,13 @@ class _SwipeableHostRowState extends State<SwipeableHostRow>
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 6),
+                              const SizedBox(width: TermxSpacing.s15),
                               Expanded(
                                 child: Transform.scale(
                                   scale: tileScale,
                                   child: _SwipeActionTile(
                                     icon: Icons.folder_outlined,
-                                    label: '文件',
+                                    label: l10n.swipeFiles,
                                     background: palette.accentSoft,
                                     foreground: palette.accent,
                                     onTap: () {
@@ -301,14 +305,16 @@ class _SwipeActionTile extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: SizedBox(
-          height: TermxSizes.swipeActionHeight,
+          height: TermxSizes.row,
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: TermxSizes.iconMd, color: foreground),
+              Icon(icon, size: TermxSizes.iconSm, color: foreground),
               const SizedBox(height: TermxSpacing.s1),
               Text(
                 label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TermxTypography.meta(
                   foreground,
                   weight: FontWeight.w600,

@@ -2,24 +2,28 @@ import 'package:material_ui/material_ui.dart';
 
 /// Curated brand colorways matching TermX Soft Sculpted & Lively v0.4.0.
 enum TermxColorway {
-  iris('薰衣草', Color(0xFF7A67F2)),
-  sky('晴空', Color(0xFF3A9BFF)),
-  mint('青柠', Color(0xFF1EB87F));
+  iris(Color(0xFF7A67F2)),
+  sky(Color(0xFF3A9BFF)),
+  mint(Color(0xFF1EB87F));
 
-  const TermxColorway(this.label, this.swatch);
+  const TermxColorway(this.swatch);
 
-  final String label;
   final Color swatch;
 }
 
 /// 4px spatial rhythm & global alignment spine.
 abstract final class TermxSpacing {
+  static const double s05 = 2;
   static const double s1 = 4;
+  static const double s15 = 6;
   static const double s2 = 8;
+  static const double s25 = 10;
   static const double s3 = 12;
+  static const double s35 = 14;
   static const double s4 = 16;
   static const double s5 = 20;
   static const double s6 = 24;
+  static const double s8 = 32;
 
   static const double pagePx = s4;
   static const double cardP = s4;
@@ -33,15 +37,15 @@ abstract final class TermxSpacing {
   static const double rowSwipeWidth = 132;
   static const double rowActionsWidth = 146;
 
-  static const EdgeInsets pagePadding = EdgeInsets.symmetric(
-    horizontal: pagePx,
-  );
   static const EdgeInsets cardPadding = EdgeInsets.all(cardP);
-  static const EdgeInsets sheetScrollPadding = EdgeInsets.fromLTRB(
-    pagePx,
-    0,
-    pagePx,
-    s4,
+  static const EdgeInsets compactCardPadding = EdgeInsets.all(s35);
+  static const EdgeInsets chipPadding = EdgeInsets.symmetric(
+    horizontal: s25,
+    vertical: s1,
+  );
+  static const EdgeInsets pillPadding = EdgeInsets.symmetric(
+    horizontal: s35,
+    vertical: s15,
   );
   static const EdgeInsets homeScrollPadding = EdgeInsets.fromLTRB(
     pagePx,
@@ -53,7 +57,13 @@ abstract final class TermxSpacing {
     pagePx,
     s2,
     pagePx,
-    32,
+    s8,
+  );
+  static const EdgeInsets editorScrollPadding = EdgeInsets.fromLTRB(
+    pagePx,
+    s2,
+    pagePx,
+    s8,
   );
 }
 
@@ -79,72 +89,90 @@ abstract final class TermxRadius {
   static const BorderRadius brPill = BorderRadius.all(Radius.circular(pill));
 }
 
-/// Unified control, bar, icon, and touch sizes.
+/// Unified, deduplicated control, bar, icon, and surface dimensions.
 abstract final class TermxSizes {
+  // Interactive heights
+  static const double chip = 30;
   static const double ctrl = 32;
+  static const double compactBtn = 34;
+  static const double circleBtn = 38;
+  static const double dockBrowse = 40;
+  static const double topBar = 42;
   static const double row = 44;
+  static const double ruler = 46;
   static const double cta = 48;
   static const double bar = 50;
-  static const double topBar = 42;
+  static const double fileRow = 54;
+  static const double hostRow = 60;
 
-  static const double circleBtn = 38;
-  static const double sheetCloseBtn = 34;
-  static const double topIconBtn = 38;
-  static const double topActionAccent = 34;
-
-  static const double dockBrowseHeight = 40;
-  static const double dockTypingHeight = 38;
-  static const double dockKeyHeight = 28;
-  static const double dockKeyMinWidth = 26;
-  static const double dockTypingKeyMinWidth = 28;
-  static const double dockActBtn = 30;
-  static const double dockRestoreHeight = 34;
-
-  static const double hostRowMinHeight = 60;
-  static const double fileRowMinHeight = 54;
-  static const double fileIconBox = 34;
-  static const double swipeActionHeight = 44;
-  static const double sessionChipHeight = 30;
-  static const double quickPillHeight = 38;
-
-  static const double switchWidth = 46;
-  static const double switchHeight = 28;
+  // Component geometry
+  static const double dockKey = 28;
+  static const double dockKeyMinW = 26;
+  static const double switchW = 46;
+  static const double switchH = 28;
   static const double switchThumb = 22;
+  static const double handleW = 38;
+  static const double handleH = 4;
+  static const double rulerTickW = 14;
+  static const double segW = 196;
+  static const double segCompactW = 152;
+  static const double swatchH = 40;
+  static const double peekPillH = 36;
 
-  static const double sheetHandleWidth = 38;
-  static const double sheetHandleHeight = 4;
-
-  static const double liveDot = 7;
-  static const double smallDot = 6;
+  // Dots, icons, logos, progress & preview bounds
+  static const double dotSm = 6;
+  static const double dot = 7;
+  static const double iconXxs = 10;
   static const double iconXs = 14;
-  static const double iconSm = 15;
-  static const double iconMd = 16;
-  static const double iconStd = 18;
-  static const double iconNav = 19;
-  static const double logoHome = 28;
+  static const double iconSm = 16;
+  static const double iconMd = 18;
+  static const double iconLg = 24;
+  static const double iconXl = 36;
   static const double logoFooter = 18;
-  static const double emptyEmblem = 92;
+  static const double logoHome = 28;
   static const double emptyLogo = 58;
-
-  static const double rulerHeight = 46;
-  static const double rulerTickWidth = 14;
+  static const double emptyEmblem = 92;
+  static const double spinnerSm = 24;
+  static const double spinnerLg = 40;
+  static const double spinnerStroke = 2.5;
+  static const double blurSigma = 10;
+  static const double progressTrackH = 6;
+  static const double meterTrackH = 7;
+  static const double sparklineH = 34;
+  static const double previewMaxH = 280;
+  static const double imagePreviewH = 200;
+  static const double emptyBoxH = 160;
 }
 
-/// Unified spring motion system.
+/// Centralized opacity scale.
+abstract final class TermxOpacity {
+  static const double glass = 0.10;
+  static const double subtle = 0.32;
+  static const double disabled = 0.48;
+  static const double muted = 0.60;
+  static const double dim = 0.80;
+  static const double overlay = 0.92;
+}
+
+/// Unified spring motion and feedback timing tokens.
 abstract final class TermxMotion {
   static const Duration fast = Duration(milliseconds: 150);
   static const Duration med = Duration(milliseconds: 240);
   static const Duration page = Duration(milliseconds: 320);
+  static const Duration bar = Duration(milliseconds: 360);
+  static const Duration badge = Duration(milliseconds: 900);
+  static const Duration toast = Duration(milliseconds: 2200);
 
   static const Curve ease = Cubic(0.22, 1.0, 0.36, 1.0);
   static const Curve spring = Cubic(0.22, 1.12, 0.36, 1.0);
 }
 
-/// Strict 4-step UI typography scale + monospace helpers.
+/// Strict UI typography scale + monospace helpers.
 abstract final class TermxTypography {
   static const double titleSize = 20;
   static const double bodySize = 15;
   static const double subSize = 13;
+  static const double codeSize = 12;
   static const double metaSize = 11;
 
   static const double lhTight = 1.25;
@@ -194,6 +222,16 @@ abstract final class TermxTypography {
     color: color,
   );
 
+  static TextStyle caption(
+    Color color, {
+    FontWeight weight = FontWeight.w500,
+  }) => TextStyle(
+    fontSize: codeSize,
+    fontWeight: weight,
+    height: lhTight,
+    color: color,
+  );
+
   static TextStyle meta(
     Color color, {
     FontWeight weight = FontWeight.w500,
@@ -207,7 +245,7 @@ abstract final class TermxTypography {
   );
 
   static TextStyle mono({
-    double fontSize = subSize,
+    double fontSize = codeSize,
     FontWeight fontWeight = FontWeight.w400,
     Color? color,
     double? height,

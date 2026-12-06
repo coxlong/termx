@@ -13,13 +13,11 @@ class TermxTerminalChrome {
     required this.muted,
     required this.user,
     required this.path,
-    required this.ok,
     required this.warn,
     required this.err,
     required this.accent,
     required this.dock,
     required this.key,
-    required this.tabActive,
     required this.dockActive,
     required this.line,
     required this.pillBg,
@@ -34,13 +32,11 @@ class TermxTerminalChrome {
   final Color muted;
   final Color user;
   final Color path;
-  final Color ok;
   final Color warn;
   final Color err;
   final Color accent;
   final Color dock;
   final Color key;
-  final Color tabActive;
   final Color dockActive;
   final Color line;
   final Color pillBg;
@@ -49,6 +45,9 @@ class TermxTerminalChrome {
   final Color chromeMuted;
 
   bool get isDark => brightness == Brightness.dark;
+  Color get chromeSubtle => chrome.withValues(alpha: TermxOpacity.subtle);
+  Color get inkSoft => ink.withValues(alpha: 0.72);
+  Color get overlayBg => bg.withValues(alpha: TermxOpacity.overlay);
 
   List<BoxShadow> get pillShadow => isDark
       ? const [
@@ -75,24 +74,19 @@ class TermxTerminalChrome {
 /// All 10 curated WCAG-verified terminal palettes (1 Adaptive + 5 Dark + 4 Light).
 /// Existing enum identifiers are preserved for seamless SharedPreferences migration.
 enum TerminalPaletteId {
-  adaptive('自动', isAdaptive: true),
-  termxDark('曜石'),
-  tokyoNight('Tokyo'),
-  catppuccinMocha('Mocha'),
-  gruvboxDark('Gruvbox'),
-  nord('Nord'),
-  termxLight('瓷白', isLight: true),
-  snow('纯白', isLight: true),
-  catppuccinLatte('Latte', isLight: true),
-  solarizedLight('Solar', isLight: true);
+  adaptive(isAdaptive: true),
+  termxDark(),
+  tokyoNight(),
+  catppuccinMocha(),
+  gruvboxDark(),
+  nord(),
+  termxLight(isLight: true),
+  snow(isLight: true),
+  catppuccinLatte(isLight: true),
+  solarizedLight(isLight: true);
 
-  const TerminalPaletteId(
-    this.label, {
-    this.isLight = false,
-    this.isAdaptive = false,
-  });
+  const TerminalPaletteId({this.isLight = false, this.isAdaptive = false});
 
-  final String label;
   final bool isLight;
   final bool isAdaptive;
 
@@ -183,13 +177,11 @@ TermxTerminalChrome _adaptiveChrome(
       muted: Color(0xFF64617A),
       user: Color(0xFF0F7B55),
       path: Color(0xFF1B6EC6),
-      ok: Color(0xFF0F7B55),
       warn: Color(0xFFB45309),
       err: Color(0xFFC82341),
       accent: Color(0xFF1B6EC6),
       dock: Color(0xFFEDF3FA),
       key: Color(0xFFFFFFFF),
-      tabActive: Color(0xFFFFFFFF),
       dockActive: Color(0x241B6EC6),
       line: Color(0x13221C48),
       pillBg: Color(0xF5FFFFFF),
@@ -204,13 +196,11 @@ TermxTerminalChrome _adaptiveChrome(
       muted: Color(0xFF938EAC),
       user: Color(0xFF7CE0B5),
       path: Color(0xFF7CC2FF),
-      ok: Color(0xFF7CE0B5),
       warn: Color(0xFFF6C85C),
       err: Color(0xFFF77D94),
       accent: Color(0xFF7CC2FF),
       dock: Color(0xFF141C28),
       key: Color(0xFF1E2A3C),
-      tabActive: Color(0xFF26354B),
       dockActive: Color(0x387CC2FF),
       line: Color(0x16E6E0FF),
       pillBg: Color(0xF5141C28),
@@ -225,13 +215,11 @@ TermxTerminalChrome _adaptiveChrome(
       muted: Color(0xFF64617A),
       user: Color(0xFF0D7D55),
       path: Color(0xFF0D7D55),
-      ok: Color(0xFF0F7B55),
       warn: Color(0xFFB45309),
       err: Color(0xFFC82341),
       accent: Color(0xFF0D7D55),
       dock: Color(0xFFECF4EF),
       key: Color(0xFFFFFFFF),
-      tabActive: Color(0xFFFFFFFF),
       dockActive: Color(0x240D7D55),
       line: Color(0x13221C48),
       pillBg: Color(0xF5FFFFFF),
@@ -246,13 +234,11 @@ TermxTerminalChrome _adaptiveChrome(
       muted: Color(0xFF938EAC),
       user: Color(0xFF7CE4B6),
       path: Color(0xFFD6F07A),
-      ok: Color(0xFF7CE4B6),
       warn: Color(0xFFF6C85C),
       err: Color(0xFFF77D94),
       accent: Color(0xFF7CE4B6),
       dock: Color(0xFF141E19),
       key: Color(0xFF1D2B24),
-      tabActive: Color(0xFF26382F),
       dockActive: Color(0x387CE4B6),
       line: Color(0x16E6E0FF),
       pillBg: Color(0xF5141E19),
@@ -270,13 +256,11 @@ const _obsidianChrome = TermxTerminalChrome(
   muted: Color(0xFF938EAC),
   user: Color(0xFF7CE0B5),
   path: Color(0xFFBEB0FF),
-  ok: Color(0xFF7CE0B5),
   warn: Color(0xFFF6C85C),
   err: Color(0xFFF77D94),
   accent: Color(0xFFBEB0FF),
   dock: Color(0xFF1A1824),
   key: Color(0xFF252233),
-  tabActive: Color(0xFF2E2B40),
   dockActive: Color(0x38B8A8FF),
   line: Color(0x16E6E0FF),
   pillBg: Color(0xF51C1A28),
@@ -292,13 +276,11 @@ const _tokyoChrome = TermxTerminalChrome(
   muted: Color(0xFF7F8AB5),
   user: Color(0xFF9ECE6A),
   path: Color(0xFF7AA2F7),
-  ok: Color(0xFF9ECE6A),
   warn: Color(0xFFE0AF68),
   err: Color(0xFFF7768E),
   accent: Color(0xFF7AA2F7),
   dock: Color(0xFF212332),
   key: Color(0xFF2A2D40),
-  tabActive: Color(0xFF2F344A),
   dockActive: Color(0x427AA2F7),
   line: Color(0x16E6E0FF),
   pillBg: Color(0xF51F212F),
@@ -314,13 +296,11 @@ const _mochaChrome = TermxTerminalChrome(
   muted: Color(0xFF8C92AE),
   user: Color(0xFFA6E3A1),
   path: Color(0xFF89B4FA),
-  ok: Color(0xFFA6E3A1),
   warn: Color(0xFFF9E2AF),
   err: Color(0xFFF38BA8),
   accent: Color(0xFF89B4FA),
   dock: Color(0xFF252538),
   key: Color(0xFF303048),
-  tabActive: Color(0xFF35354F),
   dockActive: Color(0x3D89B4FA),
   line: Color(0x16E6E0FF),
   pillBg: Color(0xF5242436),
@@ -336,13 +316,11 @@ const _gruvboxChrome = TermxTerminalChrome(
   muted: Color(0xFFA39586),
   user: Color(0xFFB8BB26),
   path: Color(0xFF83A598),
-  ok: Color(0xFFB8BB26),
   warn: Color(0xFFFABD2F),
   err: Color(0xFFFB4934),
   accent: Color(0xFF83A598),
   dock: Color(0xFF26292A),
   key: Color(0xFF323536),
-  tabActive: Color(0xFF383B3D),
   dockActive: Color(0x4283A598),
   line: Color(0x18EBDBB2),
   pillBg: Color(0xF5282C2D),
@@ -358,13 +336,11 @@ const _nordChrome = TermxTerminalChrome(
   muted: Color(0xFF8996AD),
   user: Color(0xFFA3BE8C),
   path: Color(0xFF88C0D0),
-  ok: Color(0xFFA3BE8C),
   warn: Color(0xFFEBCB8B),
   err: Color(0xFFD08770),
   accent: Color(0xFF88C0D0),
   dock: Color(0xFF252C38),
   key: Color(0xFF2F3847),
-  tabActive: Color(0xFF364052),
   dockActive: Color(0x3D88C0D0),
   line: Color(0x18E5E9F0),
   pillBg: Color(0xF5262E3B),
@@ -380,13 +356,11 @@ const _studioChrome = TermxTerminalChrome(
   muted: Color(0xFF64617A),
   user: Color(0xFF0F7B55),
   path: Color(0xFF5C49D6),
-  ok: Color(0xFF0F7B55),
   warn: Color(0xFFB45309),
   err: Color(0xFFC82341),
   accent: Color(0xFF5C49D6),
   dock: Color(0xFFF0EFF8),
   key: Color(0xFFFFFFFF),
-  tabActive: Color(0xFFFFFFFF),
   dockActive: Color(0x245C49D6),
   line: Color(0x13221C48),
   pillBg: Color(0xF5FFFFFF),
@@ -402,13 +376,11 @@ const _snowChrome = TermxTerminalChrome(
   muted: Color(0xFF626B7C),
   user: Color(0xFF047857),
   path: Color(0xFF1D4ED8),
-  ok: Color(0xFF047857),
   warn: Color(0xFFB45309),
   err: Color(0xFFDC2626),
   accent: Color(0xFF1D4ED8),
   dock: Color(0xFFF3F4F6),
   key: Color(0xFFFFFFFF),
-  tabActive: Color(0xFFFFFFFF),
   dockActive: Color(0x211D4ED8),
   line: Color(0x12111827),
   pillBg: Color(0xF5F9FAFB),
@@ -424,13 +396,11 @@ const _latteChrome = TermxTerminalChrome(
   muted: Color(0xFF5E6278),
   user: Color(0xFF40A02B),
   path: Color(0xFF1E66F5),
-  ok: Color(0xFF40A02B),
   warn: Color(0xFFDF8E1D),
   err: Color(0xFFD20F39),
   accent: Color(0xFF1E66F5),
   dock: Color(0xFFE4E7EE),
   key: Color(0xFFF7F8FB),
-  tabActive: Color(0xFFF9FAFC),
   dockActive: Color(0x241E66F5),
   line: Color(0x142C2F44),
   pillBg: Color(0xF5FFFFFF),
@@ -446,13 +416,11 @@ const _solarizedChrome = TermxTerminalChrome(
   muted: Color(0xFF5C6F75),
   user: Color(0xFF859900),
   path: Color(0xFF268BD2),
-  ok: Color(0xFF859900),
   warn: Color(0xFFB58900),
   err: Color(0xFFDC322F),
   accent: Color(0xFF268BD2),
   dock: Color(0xFFF4ECD4),
   key: Color(0xFFFFFBF0),
-  tabActive: Color(0xFFFFFDF7),
   dockActive: Color(0x29268BD2),
   line: Color(0x182F4046),
   pillBg: Color(0xF5FFFAEB),

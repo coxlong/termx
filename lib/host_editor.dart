@@ -1,8 +1,7 @@
-import 'package:dartssh2/dartssh2.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'host_store.dart';
+import 'l10n/termx_l10n.dart';
 import 'theme/termx_theme.dart';
 import 'ui/common_widgets.dart';
 
@@ -35,8 +34,6 @@ class HostEditorPage extends StatefulWidget {
 }
 
 class _HostEditorPageState extends State<HostEditorPage> {
-  static const _maxKeyLength = 64 * 1024;
-
   final _form = GlobalKey<FormState>();
   late final _name = TextEditingController(text: widget.host?.name);
   late final _host = TextEditingController(text: widget.host?.host);
@@ -55,8 +52,9 @@ class _HostEditorPageState extends State<HostEditorPage> {
   late bool _hasSavedKey = widget.hasSavedPrivateKey;
   bool _showKeyInput = false;
   bool _forgetSavedKey = false;
-  String? _keyHint;
   bool _keyValid = false;
+  bool _keyEncrypted = false;
+  bool _keyTooLong = false;
 
   void _onHostChanged(String raw) {
     if (!raw.contains('@')) return;
@@ -64,66 +62,31 @@ class _HostEditorPageState extends State<HostEditorPage> {
     if (parsed == null) return;
     setState(() {
       _host.text = parsed.host;
-      if (_username.text.trim().isEmpty) {
-        _username.text = parsed.username;
-      }
-      if (parsed.port != null) {
-        _port.text = '${parsed.port}';
-      }
+      if (_username.text.trim().isEmpty) _username.text = parsed.username;
+      if (parsed.port != null) _port.text = '${parsed.port}';
     });
   }
 
-  void _inspectKey(String raw) {
-    if (raw.length > _maxKeyLength) {
-      setState(() {
-        _keyValid = false;
-        _keyHint = '私钥内容过长，请检查是否粘贴了多余文本';
-      });
-      return;
-    }
-    final pem = raw.trim().replaceAll('\r\n', '\n');
-    if (pem.isEmpty) {
-      setState(() {
-        _keyValid = false;
-        _keyHint = null;
-      });
-      return;
-    }
-    try {
-      final encrypted = SSHKeyPair.isEncryptedPem(pem);
-      setState(() {
-        _keyValid = true;
-        _keyHint = encrypted ? '已识别有效私钥 · 已加密（连接时需输入口令）' : '已识别有效私钥 · 无口令（支持直连）';
-      });
-    } catch (_) {
-      setState(() {
-        _keyValid = false;
-        _keyHint = '尚未识别为完整 PEM/OpenSSH 私钥';
-      });
-    }
-  }
-
-  Future<void> _pasteKeyFromClipboard() async {
-    final data = await Clipboard.getData(Clipboard.kTextPlain);
-    final text = data?.text;
-    if (text == null || text.trim().isEmpty) {
-      if (!mounted) return;
-      showTermxToast(context, '剪贴板中没有文本内容');
-      return;
-    }
-    _privateKey.text = text.trim();
-    _inspectKey(text);
+  void _onKeyChanged(String raw) {
+    final res = TermxPemKeyField.inspect(raw);
+    setState(() {
+      _keyValid = res.pem != null;
+      _keyEncrypted = res.encrypted;
+      _keyTooLong = res.tooLong;
+    });
   }
 
   void _submit() {
     if (!_form.currentState!.validate()) return;
+    final l10n = context.l10n;
     final host = normalizeHostAddress(_host.text)!;
     final pem = _privateKey.text.trim().replaceAll('\r\n', '\n');
-    if (_auth == AuthMethod.privateKey && _showKeyInput && pem.isNotEmpty) {
-      if (!_keyValid) {
-        showTermxToast(context, '私钥格式不完整，请检查或清空后再保存');
-        return;
-      }
+    if (_auth == AuthMethod.privateKey &&
+        _showKeyInput &&
+        pem.isNotEmpty &&
+        !_keyValid) {
+      showTermxToast(context, l10n.keyIncompleteToast);
+      return;
     }
     final tmuxName = _tmuxSession.text.trim();
     final profile = HostProfile(
@@ -167,16 +130,25 @@ class _HostEditorPageState extends State<HostEditorPage> {
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
+    final l10n = context.l10n;
     final isEdit = widget.host != null;
+    final rawKey = _privateKey.text.trim();
+    final String? keyStatus = _keyTooLong
+        ? l10n.keyTooLong
+        : rawKey.isEmpty
+        ? null
+        : _keyValid
+        ? (_keyEncrypted ? l10n.keyValidEncrypted : l10n.keyValidPlain)
+        : l10n.keyInvalid;
 
     return Scaffold(
       backgroundColor: palette.bg,
       appBar: AppBar(
-        title: Text(isEdit ? '编辑主机' : '添加主机'),
+        title: Text(isEdit ? l10n.editHost : l10n.addHost),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: TermxSpacing.s3),
-            child: TextButton(onPressed: _submit, child: const Text('保存')),
+            child: TextButton(onPressed: _submit, child: Text(l10n.save)),
           ),
         ],
       ),
@@ -185,27 +157,22 @@ class _HostEditorPageState extends State<HostEditorPage> {
           child: Form(
             key: _form,
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(
-                TermxSpacing.pagePx,
-                TermxSpacing.s2,
-                TermxSpacing.pagePx,
-                36,
-              ),
+              padding: TermxSpacing.editorScrollPadding,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _EditorSection(
-                    title: '连接目标',
+                  TermxCard(
+                    color: palette.sheetGroup,
+                    padding: TermxSpacing.cardPadding,
                     child: Column(
                       children: [
                         TextFormField(
                           controller: _name,
-                          decoration: const InputDecoration(
-                            labelText: '名称（选填）',
-                            hintText: '如：生产节点 · 新加坡',
-                            prefixIcon: Icon(
+                          decoration: InputDecoration(
+                            labelText: l10n.fieldName,
+                            prefixIcon: const Icon(
                               Icons.label_outline_rounded,
-                              size: TermxSizes.iconStd,
+                              size: TermxSizes.iconMd,
                             ),
                           ),
                           textInputAction: TextInputAction.next,
@@ -219,12 +186,12 @@ class _HostEditorPageState extends State<HostEditorPage> {
                               child: TextFormField(
                                 controller: _host,
                                 style: TermxTypography.mono(
-                                  fontSize: TermxTypography.bodySize - 1,
+                                  fontSize: TermxTypography.subSize,
                                   color: palette.ink,
                                 ),
-                                decoration: const InputDecoration(
-                                  labelText: '主机名或 IP 地址',
-                                  hintText: '10.0.0.1 或 user@host:22',
+                                decoration: InputDecoration(
+                                  labelText: l10n.fieldHost,
+                                  hintText: '10.0.0.1',
                                 ),
                                 keyboardType: TextInputType.url,
                                 autocorrect: false,
@@ -232,7 +199,7 @@ class _HostEditorPageState extends State<HostEditorPage> {
                                 onChanged: _onHostChanged,
                                 validator: (value) =>
                                     normalizeHostAddress(value ?? '') == null
-                                    ? '请输入有效的主机名或 IP 地址'
+                                    ? l10n.fieldHostInvalid
                                     : null,
                               ),
                             ),
@@ -242,11 +209,11 @@ class _HostEditorPageState extends State<HostEditorPage> {
                               child: TextFormField(
                                 controller: _port,
                                 style: TermxTypography.mono(
-                                  fontSize: TermxTypography.bodySize - 1,
+                                  fontSize: TermxTypography.subSize,
                                   color: palette.ink,
                                 ),
-                                decoration: const InputDecoration(
-                                  labelText: '端口',
+                                decoration: InputDecoration(
+                                  labelText: l10n.fieldPort,
                                 ),
                                 keyboardType: TextInputType.number,
                                 textInputAction: TextInputAction.next,
@@ -269,30 +236,29 @@ class _HostEditorPageState extends State<HostEditorPage> {
                         TextFormField(
                           controller: _username,
                           style: TermxTypography.mono(
-                            fontSize: TermxTypography.bodySize - 1,
+                            fontSize: TermxTypography.subSize,
                             color: palette.ink,
                           ),
-                          decoration: const InputDecoration(
-                            labelText: '用户名',
-                            hintText: 'root / ubuntu',
-                            prefixIcon: Icon(
+                          decoration: InputDecoration(
+                            labelText: l10n.fieldUsername,
+                            prefixIcon: const Icon(
                               Icons.person_outline_rounded,
-                              size: TermxSizes.iconStd,
+                              size: TermxSizes.iconMd,
                             ),
                           ),
                           textInputAction: TextInputAction.next,
                           autocorrect: false,
-                          validator: validateSshUsername,
+                          validator: (v) =>
+                              validateSshUsername(v, l10n: l10n),
                         ),
                         const SizedBox(height: TermxSpacing.stackGap),
                         TextFormField(
                           controller: _note,
-                          decoration: const InputDecoration(
-                            labelText: '备注（选填）',
-                            hintText: '环境、用途或集群说明',
-                            prefixIcon: Icon(
+                          decoration: InputDecoration(
+                            labelText: l10n.fieldNote,
+                            prefixIcon: const Icon(
                               Icons.notes_rounded,
-                              size: TermxSizes.iconStd,
+                              size: TermxSizes.iconMd,
                             ),
                           ),
                           textInputAction: TextInputAction.done,
@@ -301,16 +267,17 @@ class _HostEditorPageState extends State<HostEditorPage> {
                     ),
                   ),
                   const SizedBox(height: TermxSpacing.s4),
-                  _EditorSection(
-                    title: '认证与凭据',
+                  TermxCard(
+                    color: palette.sheetGroup,
+                    padding: TermxSpacing.cardPadding,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         TermxPillSegmentedControl<AuthMethod>(
                           value: _auth,
-                          options: const [
-                            (AuthMethod.privateKey, 'SSH 私钥', null),
-                            (AuthMethod.password, '密码', null),
+                          options: [
+                            (AuthMethod.privateKey, l10n.authPrivateKey, null),
+                            (AuthMethod.password, l10n.authPassword, null),
                           ],
                           onChanged: (v) => setState(() => _auth = v),
                         ),
@@ -332,13 +299,13 @@ class _HostEditorPageState extends State<HostEditorPage> {
                                 children: [
                                   Icon(
                                     Icons.verified_user_outlined,
-                                    size: TermxSizes.iconStd,
+                                    size: TermxSizes.iconMd,
                                     color: palette.accent,
                                   ),
                                   const SizedBox(width: TermxSpacing.s2),
                                   Expanded(
                                     child: Text(
-                                      '本机已保存此主机的私钥',
+                                      l10n.savedKeyBanner,
                                       style: TermxTypography.sub(
                                         palette.ink,
                                         weight: FontWeight.w600,
@@ -348,7 +315,7 @@ class _HostEditorPageState extends State<HostEditorPage> {
                                   TextButton(
                                     onPressed: () =>
                                         setState(() => _showKeyInput = true),
-                                    child: const Text('更换'),
+                                    child: Text(l10n.replace),
                                   ),
                                   TextButton(
                                     onPressed: () => setState(() {
@@ -356,8 +323,11 @@ class _HostEditorPageState extends State<HostEditorPage> {
                                       _hasSavedKey = false;
                                     }),
                                     child: Text(
-                                      '移除',
-                                      style: TextStyle(color: palette.danger),
+                                      l10n.remove,
+                                      style: TermxTypography.sub(
+                                        palette.danger,
+                                        weight: FontWeight.w600,
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -365,78 +335,18 @@ class _HostEditorPageState extends State<HostEditorPage> {
                             )
                           else if (!_showKeyInput)
                             TermxSecondaryButton(
-                              label: '现在配置私钥（可选）',
+                              label: l10n.configureKey,
                               icon: Icons.vpn_key_outlined,
                               onPressed: () =>
                                   setState(() => _showKeyInput = true),
                             )
-                          else ...[
-                            Row(
-                              children: [
-                                Text(
-                                  '私钥内容（PEM / OpenSSH）',
-                                  style: TermxTypography.sub(
-                                    palette.ink2,
-                                    weight: FontWeight.w600,
-                                  ),
-                                ),
-                                const Spacer(),
-                                TextButton.icon(
-                                  onPressed: _pasteKeyFromClipboard,
-                                  icon: const Icon(
-                                    Icons.content_paste_rounded,
-                                    size: TermxSizes.iconMd,
-                                  ),
-                                  label: const Text('粘贴'),
-                                ),
-                              ],
-                            ),
-                            TextField(
+                          else
+                            TermxPemKeyField(
                               controller: _privateKey,
-                              minLines: 4,
-                              maxLines: 6,
-                              style: TermxTypography.mono(
-                                fontSize: 12,
-                                color: palette.ink,
-                              ),
-                              keyboardType: TextInputType.multiline,
-                              autocorrect: false,
-                              enableSuggestions: false,
-                              enableIMEPersonalizedLearning: false,
-                              decoration: const InputDecoration(
-                                hintText: '-----BEGIN OPENSSH PRIVATE KEY-----',
-                                alignLabelWithHint: true,
-                              ),
-                              onChanged: _inspectKey,
+                              onChanged: _onKeyChanged,
+                              isValid: _keyValid,
+                              statusMessage: keyStatus,
                             ),
-                            if (_keyHint != null) ...[
-                              const SizedBox(height: TermxSpacing.s2),
-                              Row(
-                                children: [
-                                  Icon(
-                                    _keyValid
-                                        ? Icons.check_circle_rounded
-                                        : Icons.info_outline_rounded,
-                                    size: TermxSizes.iconSm,
-                                    color: _keyValid
-                                        ? palette.okInk
-                                        : palette.warn,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Expanded(
-                                    child: Text(
-                                      _keyHint!,
-                                      style: TermxTypography.meta(
-                                        _keyValid
-                                            ? palette.okInk
-                                            : palette.ink2,
-                                      ).copyWith(fontSize: 12),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ],
                         ],
                       ],
                     ),
@@ -445,8 +355,7 @@ class _HostEditorPageState extends State<HostEditorPage> {
                   TermxSettingsGroup(
                     children: [
                       TermxSettingsRow(
-                        label: '默认开启 tmux',
-                        subtitle: '连接时自动附加或新建 tmux 持久会话',
+                        label: l10n.defaultTmux,
                         onTap: () => setState(() => _useTmux = !_useTmux),
                         trailing: TermxSpringSwitch(
                           value: _useTmux,
@@ -464,24 +373,24 @@ class _HostEditorPageState extends State<HostEditorPage> {
                           child: TextFormField(
                             controller: _tmuxSession,
                             style: TermxTypography.mono(
-                              fontSize: TermxTypography.bodySize - 1,
+                              fontSize: TermxTypography.subSize,
                               color: palette.ink,
                             ),
                             autocorrect: false,
-                            decoration: const InputDecoration(
-                              labelText: '默认 tmux 会话名',
+                            decoration: InputDecoration(
+                              labelText: l10n.defaultTmuxSession,
                               hintText: 'termx',
-                              prefixIcon: Icon(
+                              prefixIcon: const Icon(
                                 Icons.layers_outlined,
-                                size: TermxSizes.iconStd,
+                                size: TermxSizes.iconMd,
                               ),
                             ),
-                            validator: validateTmuxSessionName,
+                            validator: (v) =>
+                                validateTmuxSessionName(v, l10n: l10n),
                           ),
                         ),
                       TermxSettingsRow(
-                        label: '置顶此主机',
-                        subtitle: '在主机列表顶部优先显示',
+                        label: l10n.pinHost,
                         onTap: () => setState(() => _pinned = !_pinned),
                         trailing: TermxSpringSwitch(
                           value: _pinned,
@@ -492,7 +401,7 @@ class _HostEditorPageState extends State<HostEditorPage> {
                   ),
                   const SizedBox(height: TermxSpacing.s6),
                   TermxPrimaryButton(
-                    label: '保存主机',
+                    label: l10n.saveHost,
                     icon: Icons.check_rounded,
                     onPressed: _submit,
                   ),
@@ -501,38 +410,6 @@ class _HostEditorPageState extends State<HostEditorPage> {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _EditorSection extends StatelessWidget {
-  const _EditorSection({required this.title, required this.child});
-
-  final String title;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = TermxPalette.of(context);
-    return Container(
-      padding: TermxSpacing.cardPadding,
-      decoration: BoxDecoration(
-        color: palette.sheetGroup,
-        borderRadius: TermxRadius.brXl,
-        border: palette.cardBorder,
-        boxShadow: palette.cardShadow,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            title,
-            style: TermxTypography.sub(palette.ink2, weight: FontWeight.w600),
-          ),
-          const SizedBox(height: TermxSpacing.s3),
-          child,
-        ],
       ),
     );
   }

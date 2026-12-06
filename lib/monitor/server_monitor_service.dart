@@ -4,7 +4,6 @@ import 'dart:math' as math;
 
 import '../ssh_connection.dart';
 
-/// Raw kernel counters captured on each SSH telemetry poll for delta calculation.
 class _RawCounters {
   const _RawCounters({
     required this.at,
@@ -38,7 +37,10 @@ class ServerTelemetry {
     required this.netUpMbps,
     required this.netHistory,
     required this.netSubLabel,
-    this.isHealthy = true,
+    this.hasCpu = true,
+    this.hasMem = true,
+    this.hasDisk = true,
+    this.hasNet = true,
   });
 
   final String osName;
@@ -55,52 +57,63 @@ class ServerTelemetry {
   final double netUpMbps;
   final List<double> netHistory;
   final String netSubLabel;
-  final bool isHealthy;
+  final bool hasCpu;
+  final bool hasMem;
+  final bool hasDisk;
+  final bool hasNet;
 }
 
-/// Lightweight pure-SSH telemetry probe (Linux `/proc` + `df` + `uname`).
+/// Lightweight pure-SSH telemetry probe (Linux `/proc` + POSIX `df` + macOS `sysctl` fallback).
 const String serverMonitorProbeCommand = r'''
 sh -c '
 echo "===OS==="
 (grep -m1 "^PRETTY_NAME=" /etc/os-release 2>/dev/null | cut -d= -f2- | tr -d "\"") || uname -sr
 echo "===UPTIME==="
-cat /proc/uptime 2>/dev/null || echo "0 0"
+if [ -r /proc/uptime ]; then
+  cat /proc/uptime
+elif command -v sysctl >/dev/null 2>&1; then
+  boot=$(sysctl -n kern.boottime 2>/dev/null | sed -n "s/.*sec = \([0-9]*\).*/\1/p")
+  now=$(date +%s)
+  [ -n "$boot" ] && echo "$((now - boot)) 0" || echo ""
+fi
 echo "===LOAD==="
-cat /proc/loadavg 2>/dev/null || echo "0.00 0.00 0.00"
+if [ -r /proc/loadavg ]; then
+  cat /proc/loadavg
+elif command -v sysctl >/dev/null 2>&1; then
+  sysctl -n vm.loadavg 2>/dev/null | tr -d "{}"
+fi
 echo "===CPU==="
-head -n 1 /proc/stat 2>/dev/null || echo "cpu 0 0 0 0"
+[ -r /proc/stat ] && head -n 1 /proc/stat || echo ""
 echo "===CORES==="
-nproc 2>/dev/null || grep -c ^processor /proc/cpuinfo 2>/dev/null || echo 1
+nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || grep -c ^processor /proc/cpuinfo 2>/dev/null || echo ""
 echo "===TEMP==="
 cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo ""
 echo "===MEM==="
-awk "/^MemTotal:|^MemAvailable:|^MemFree:|^Buffers:|^Cached:/ {print \$1,\$2}" /proc/meminfo 2>/dev/null || true
+[ -r /proc/meminfo ] && awk "/^MemTotal:|^MemAvailable:|^MemFree:|^Buffers:|^Cached:/ {print \$1,\$2}" /proc/meminfo || true
 echo "===DISK==="
 df -kP / 2>/dev/null | tail -n 1 || true
 echo "===NET==="
-awk "NR>2 && \$1 !~ /^lo:/ {gsub(/:/,\"\",\$1); print \$1,\$2,\$10}" /proc/net/dev 2>/dev/null || true
+[ -r /proc/net/dev ] && awk "NR>2 && \$1 !~ /^lo:/ {gsub(/:/,\"\",\$1); print \$1,\$2,\$10}" /proc/net/dev || true
 '
 ''';
 
-/// Stateless parser for [serverMonitorProbeCommand] output, supporting delta CPU & network rates.
+/// Parser for [serverMonitorProbeCommand] output with delta CPU & network rates.
 class ServerMonitorParser {
   _RawCounters? _previous;
   final List<double> _cpuHistory = [];
   final List<double> _netHistory = [];
 
-  ServerTelemetry parse(
-    String stdout, {
-    int? rttMs,
-    DateTime? now,
-  }) {
+  ServerTelemetry parse(String stdout, {int? rttMs, DateTime? now}) {
     final timestamp = now ?? DateTime.now();
     final sections = _splitSections(stdout);
 
     final osRaw = (sections['OS'] ?? '').trim();
-    final osName = osRaw.isEmpty ? 'Linux' : _shortenOsName(osRaw);
+    final osName = osRaw.isEmpty ? 'Unix' : _shortenOsName(osRaw);
 
-    final uptimeSeconds = _parseFirstDouble(sections['UPTIME'] ?? '');
-    final uptimeLabel = formatUptime(uptimeSeconds);
+    final uptimeSeconds = _parseOptionalDouble(sections['UPTIME'] ?? '');
+    final uptimeLabel = uptimeSeconds != null
+        ? formatUptime(uptimeSeconds)
+        : '—';
 
     final loadParts = (sections['LOAD'] ?? '')
         .trim()
@@ -111,44 +124,57 @@ class ServerMonitorParser {
         ? '${loadParts[0]} ${loadParts[1]} ${loadParts[2]}'
         : '—';
 
-    final (cpuTotal, cpuIdle) = _parseCpuLine(sections['CPU'] ?? '');
-    final cores = int.tryParse((sections['CORES'] ?? '').trim()) ?? 1;
+    final (cpuTotal, cpuIdle, hasCpuStat) = _parseCpuLine(
+      sections['CPU'] ?? '',
+    );
+    final cores = int.tryParse((sections['CORES'] ?? '').trim());
     final tempMilliC = int.tryParse((sections['TEMP'] ?? '').trim());
     final tempText =
         tempMilliC != null && tempMilliC > 1000 && tempMilliC < 130000
         ? ' · ${(tempMilliC / 1000).round()}°C'
         : '';
-    final coresLabel = '$cores vCPU$tempText';
+    final coresLabel = cores != null ? '$cores vCPU$tempText' : '—';
 
-    final (memPercent, memSubLabel) = _parseMem(sections['MEM'] ?? '');
-    final (diskPercent, diskSubLabel) = _parseDisk(sections['DISK'] ?? '');
-    final (iface, rxBytes, txBytes) = _parseNet(sections['NET'] ?? '');
+    final (memPercent, memSubLabel, hasMem) = _parseMem(sections['MEM'] ?? '');
+    final (diskPercent, diskSubLabel, hasDisk) = _parseDisk(
+      sections['DISK'] ?? '',
+    );
+    final (iface, rxBytes, txBytes, hasNet) = _parseNet(sections['NET'] ?? '');
 
-    int cpuPercent = 0;
-    double netDownMbps = 0;
-    double netUpMbps = 0;
+    var cpuPercent = 0;
+    var hasCpu = hasCpuStat || loadParts.isNotEmpty;
+    var netDownMbps = 0.0;
+    var netUpMbps = 0.0;
 
     final prev = _previous;
     if (prev != null) {
-      final totalDiff = cpuTotal - prev.cpuTotal;
-      final idleDiff = cpuIdle - prev.cpuIdle;
-      if (totalDiff > 0) {
-        cpuPercent = (((totalDiff - idleDiff) * 100) / totalDiff)
-            .round()
-            .clamp(0, 100);
+      if (hasCpuStat) {
+        final totalDiff = cpuTotal - prev.cpuTotal;
+        final idleDiff = cpuIdle - prev.cpuIdle;
+        if (totalDiff > 0) {
+          cpuPercent = (((totalDiff - idleDiff) * 100) / totalDiff)
+              .round()
+              .clamp(0, 100);
+        }
+      } else if (loadParts.isNotEmpty && cores != null && cores > 0) {
+        final load1 = double.tryParse(loadParts[0]) ?? 0;
+        cpuPercent = ((load1 / cores) * 100).round().clamp(0, 100);
       }
       final elapsedSec =
           timestamp.difference(prev.at).inMilliseconds / 1000.0;
-      if (elapsedSec > 0.1) {
+      if (hasNet && elapsedSec > 0.1) {
         final rxDiff = math.max(0, rxBytes - prev.rxBytes);
         final txDiff = math.max(0, txBytes - prev.txBytes);
         netDownMbps = rxDiff / elapsedSec / (1024 * 1024);
         netUpMbps = txDiff / elapsedSec / (1024 * 1024);
       }
     } else if (loadParts.isNotEmpty) {
-      // First sample before a delta window exists: approximate busy % from 1m load/cores.
       final load1 = double.tryParse(loadParts[0]) ?? 0;
-      cpuPercent = ((load1 / math.max(1, cores)) * 100).round().clamp(1, 100);
+      cpuPercent = ((load1 / math.max(1, cores ?? 1)) * 100)
+          .round()
+          .clamp(0, 100);
+    } else {
+      hasCpu = false;
     }
 
     _previous = _RawCounters(
@@ -159,17 +185,22 @@ class ServerMonitorParser {
       txBytes: txBytes,
     );
 
-    _cpuHistory.add(cpuPercent.toDouble());
-    if (_cpuHistory.length > 16) _cpuHistory.removeAt(0);
-    final totalNet = netDownMbps + netUpMbps;
-    _netHistory.add(totalNet);
-    if (_netHistory.length > 16) _netHistory.removeAt(0);
+    if (hasCpu) {
+      _cpuHistory.add(cpuPercent.toDouble());
+      if (_cpuHistory.length > 16) _cpuHistory.removeAt(0);
+    }
+    if (hasNet) {
+      _netHistory.add(netDownMbps + netUpMbps);
+      if (_netHistory.length > 16) _netHistory.removeAt(0);
+    }
 
-    final rttLabel = rttMs != null ? '${rttMs}ms RTT' : iface;
-    final netSubLabel =
-        '↑ ${formatRate(netUpMbps)} · ${iface.isNotEmpty && rttMs != null ? '$iface · $rttLabel' : rttLabel}';
-
-    final healthy = cpuPercent < 90 && memPercent < 92 && diskPercent < 92;
+    final rttLabel = rttMs != null ? '${rttMs}ms RTT' : '';
+    final netParts = <String>[
+      if (hasNet) '↑ ${formatRate(netUpMbps)}',
+      if (iface.isNotEmpty) iface,
+      if (rttLabel.isNotEmpty) rttLabel,
+    ];
+    final netSubLabel = netParts.isEmpty ? '—' : netParts.join(' · ');
 
     return ServerTelemetry(
       osName: osName,
@@ -190,7 +221,10 @@ class ServerMonitorParser {
           ? [_netHistory.first, _netHistory.first]
           : List.unmodifiable(_netHistory),
       netSubLabel: netSubLabel,
-      isHealthy: healthy,
+      hasCpu: hasCpu,
+      hasMem: hasMem,
+      hasDisk: hasDisk,
+      hasNet: hasNet,
     );
   }
 }
@@ -203,9 +237,7 @@ class ServerMonitorService {
   final ServerMonitorParser _parser = ServerMonitorParser();
 
   Future<ServerTelemetry> fetchSample() async {
-    if (!lease.isAlive) {
-      throw StateError('SSH connection is closed');
-    }
+    if (!lease.isAlive) throw StateError('SSH connection is closed');
     int? rttMs;
     final sw = Stopwatch()..start();
     try {
@@ -247,9 +279,10 @@ String _shortenOsName(String raw) {
   return cleaned.substring(0, 24).trim();
 }
 
-double _parseFirstDouble(String raw) {
+double? _parseOptionalDouble(String raw) {
   final first = raw.trim().split(RegExp(r'\s+')).firstOrNull ?? '';
-  return double.tryParse(first) ?? 0;
+  if (first.isEmpty) return null;
+  return double.tryParse(first);
 }
 
 String formatUptime(double seconds) {
@@ -269,16 +302,18 @@ String formatRate(double mbPerSec) {
   return '${mbPerSec.round()} MB/s';
 }
 
-(int total, int idle) _parseCpuLine(String raw) {
+(int total, int idle, bool valid) _parseCpuLine(String raw) {
   final parts = raw.trim().split(RegExp(r'\s+'));
-  if (parts.length < 5) return (0, 0);
+  if (parts.length < 5) return (0, 0, false);
   final nums = [for (final p in parts.skip(1)) int.tryParse(p) ?? 0];
   final total = nums.fold<int>(0, (a, b) => a + b);
-  final idle = (nums.length > 3 ? nums[3] : 0) + (nums.length > 4 ? nums[4] : 0);
-  return (total, idle);
+  if (total <= 0) return (0, 0, false);
+  final idle =
+      (nums.length > 3 ? nums[3] : 0) + (nums.length > 4 ? nums[4] : 0);
+  return (total, idle, true);
 }
 
-(int percent, String sub) _parseMem(String raw) {
+(int percent, String sub, bool valid) _parseMem(String raw) {
   final values = <String, int>{};
   for (final line in const LineSplitter().convert(raw)) {
     final parts = line.trim().split(RegExp(r'\s+'));
@@ -289,7 +324,7 @@ String formatRate(double mbPerSec) {
     }
   }
   final totalKb = values['MemTotal'] ?? 0;
-  if (totalKb <= 0) return (0, '—');
+  if (totalKb <= 0) return (0, '—', false);
   final availKb =
       values['MemAvailable'] ??
       ((values['MemFree'] ?? 0) +
@@ -297,12 +332,12 @@ String formatRate(double mbPerSec) {
           (values['Cached'] ?? 0));
   final usedKb = math.max(0, totalKb - availKb);
   final pct = ((usedKb * 100) / totalKb).round().clamp(0, 100);
-  return (pct, '${_formatGb(usedKb)} / ${_formatGb(totalKb)}');
+  return (pct, '${_formatGb(usedKb)} / ${_formatGb(totalKb)}', true);
 }
 
-(int percent, String sub) _parseDisk(String raw) {
+(int percent, String sub, bool valid) _parseDisk(String raw) {
   final parts = raw.trim().split(RegExp(r'\s+'));
-  if (parts.length < 5) return (0, '—');
+  if (parts.length < 5) return (0, '—', false);
   final device = parts[0].split('/').last;
   final totalKb = int.tryParse(parts[1]) ?? 0;
   final usedKb = int.tryParse(parts[2]) ?? 0;
@@ -310,17 +345,19 @@ String formatRate(double mbPerSec) {
   final pct =
       int.tryParse(pctStr) ??
       (totalKb > 0 ? ((usedKb * 100) / totalKb).round().clamp(0, 100) : 0);
-  return (pct, '${_formatGb(usedKb)} / ${_formatGb(totalKb)} · $device');
+  return (pct, '${_formatGb(usedKb)} / ${_formatGb(totalKb)} · $device', true);
 }
 
-(String iface, int rxBytes, int txBytes) _parseNet(String raw) {
-  String primaryIface = '';
+(String iface, int rxBytes, int txBytes, bool valid) _parseNet(String raw) {
+  var primaryIface = '';
   var maxTraffic = -1;
   var totalRx = 0;
   var totalTx = 0;
+  var found = false;
   for (final line in const LineSplitter().convert(raw)) {
     final parts = line.trim().split(RegExp(r'\s+'));
     if (parts.length < 3) continue;
+    found = true;
     final name = parts[0];
     final rx = int.tryParse(parts[1]) ?? 0;
     final tx = int.tryParse(parts[2]) ?? 0;
@@ -331,12 +368,11 @@ String formatRate(double mbPerSec) {
       primaryIface = name;
     }
   }
-  return (primaryIface, totalRx, totalTx);
+  return (primaryIface, totalRx, totalTx, found);
 }
 
 String _formatGb(int kib) {
   final gb = kib / (1024 * 1024);
   if (gb >= 100) return '${gb.round()} GB';
-  if (gb >= 10) return '${gb.toStringAsFixed(1)} GB';
   return '${gb.toStringAsFixed(1)} GB';
 }

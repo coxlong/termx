@@ -4,12 +4,13 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../host_store.dart';
+import '../l10n/termx_l10n.dart';
 import '../ssh_connection.dart';
 import '../theme/termx_theme.dart';
 import '../ui/common_widgets.dart';
 import 'server_monitor_service.dart';
 
-/// Opens the zero-context-loss Glass Server Monitor bottom sheet over the live terminal.
+/// Opens the Glass Server Monitor bottom sheet over the active terminal.
 Future<void> showServerMonitorSheet(
   BuildContext context, {
   required HostProfile host,
@@ -48,8 +49,10 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
   ServerMonitorService? _service;
   SshClientLease? _boundLease;
   ServerTelemetry? _telemetry;
-  String? _error;
+  bool _notConnected = false;
+  bool _pollFailed = false;
   bool _loading = true;
+  bool _polling = false;
   Timer? _timer;
 
   @override
@@ -67,12 +70,13 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
   }
 
   Future<void> _poll() async {
+    if (_polling) return;
     final lease = widget.getLease();
     if (lease == null || !lease.isAlive) {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = '当前主机尚未连接，连接后即可查看实时资源指标。';
+        _notConnected = true;
       });
       return;
     }
@@ -80,20 +84,24 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
       _boundLease = lease;
       _service = ServerMonitorService(lease);
     }
+    _polling = true;
     try {
       final sample = await _service!.fetchSample();
       if (!mounted) return;
       setState(() {
         _telemetry = sample;
-        _error = null;
+        _notConnected = false;
+        _pollFailed = false;
         _loading = false;
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error ??= '无法读取远端系统指标，请确认主机支持标准 Linux /proc。';
+        _pollFailed = true;
       });
+    } finally {
+      _polling = false;
     }
   }
 
@@ -106,61 +114,55 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
+    final l10n = context.l10n;
     final data = _telemetry;
-    final hasLease = widget.getLease()?.isAlive == true || data != null;
-    final healthy = data?.isHealthy ?? true;
 
     return TermxSheetFrame(
       title: widget.host.name,
       subtitle: widget.host.address,
-      titleLeading: TermxLiveDot(
-        tone: !hasLease
-            ? TermxDotTone.warn
-            : healthy
-            ? TermxDotTone.live
-            : TermxDotTone.warn,
-      ),
-      headerTrailing: data != null
-          ? Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: healthy ? palette.liveSoft : palette.warnSoft,
-                borderRadius: TermxRadius.brPill,
-              ),
-              child: Text(
-                healthy ? '运行健康' : '负载偏高',
-                style: TermxTypography.meta(
-                  healthy ? palette.okInk : palette.warn,
-                  weight: FontWeight.w600,
+      trailing: widget.initialTelemetry == null
+          ? Tooltip(
+              message: l10n.refresh,
+              child: Material(
+                color: palette.btnBg,
+                shape: const CircleBorder(),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () => unawaited(_poll()),
+                  child: SizedBox(
+                    width: TermxSizes.compactBtn,
+                    height: TermxSizes.compactBtn,
+                    child: Icon(
+                      Icons.refresh_rounded,
+                      size: TermxSizes.iconMd,
+                      color: palette.ink2,
+                    ),
+                  ),
                 ),
               ),
             )
           : null,
-      child: _buildBody(palette, data),
+      child: _buildBody(palette, l10n, data),
     );
   }
 
-  Widget _buildBody(TermxPalette palette, ServerTelemetry? data) {
+  Widget _buildBody(
+    TermxPalette palette,
+    TermxL10n l10n,
+    ServerTelemetry? data,
+  ) {
     if (_loading && data == null) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: TermxSpacing.s6),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              width: 28,
-              height: 28,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.6,
-                color: palette.accent,
-              ),
+        child: Center(
+          child: SizedBox(
+            width: TermxSizes.spinnerSm,
+            height: TermxSizes.spinnerSm,
+            child: CircularProgressIndicator(
+              strokeWidth: TermxSizes.spinnerStroke,
+              color: palette.accent,
             ),
-            const SizedBox(height: TermxSpacing.s3),
-            Text(
-              '正在通过 SSH 采集系统指标…',
-              style: TermxTypography.sub(palette.ink2),
-            ),
-          ],
+          ),
         ),
       );
     }
@@ -169,26 +171,19 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
+          TermxCard(
+            color: palette.sheetGroup,
+            radius: TermxRadius.brLg,
             padding: TermxSpacing.cardPadding,
-            decoration: BoxDecoration(
-              color: palette.sheetGroup,
-              borderRadius: TermxRadius.brLg,
-              border: palette.cardBorder,
-              boxShadow: palette.cardShadow,
-            ),
             child: Text(
-              _error ?? '暂无实时指标',
-              style: TermxTypography.sub(
-                palette.ink2,
-                height: TermxTypography.lhProse,
-              ),
+              _notConnected ? l10n.monitorNotConnected : l10n.monitorLoadFailed,
+              style: TermxTypography.sub(palette.ink2),
             ),
           ),
           if (widget.onReconnect != null) ...[
             const SizedBox(height: TermxSpacing.stackGap),
             TermxPrimaryButton(
-              label: '重新连接并刷新',
+              label: l10n.reconnect,
               icon: Icons.refresh_rounded,
               onPressed: () {
                 Navigator.of(context).pop();
@@ -212,25 +207,56 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Single-line OS / Uptime + Load pill (.mon-meta-pill)
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
-          decoration: BoxDecoration(
-            color: palette.sheetGroup,
-            borderRadius: TermxRadius.brLg,
-            border: palette.cardBorder,
-            boxShadow: palette.cardShadow,
+        if (_notConnected || _pollFailed) ...[
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: TermxSpacing.s3,
+              vertical: TermxSpacing.s2,
+            ),
+            decoration: BoxDecoration(
+              color: palette.warnSoft,
+              borderRadius: TermxRadius.brMd,
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.warning_amber_rounded,
+                  size: TermxSizes.iconSm,
+                  color: palette.warn,
+                ),
+                const SizedBox(width: TermxSpacing.s2),
+                Expanded(
+                  child: Text(
+                    _notConnected
+                        ? l10n.monitorNotConnected
+                        : l10n.monitorRefreshFailed,
+                    style: TermxTypography.caption(
+                      palette.warn,
+                      weight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: TermxSpacing.stackGap),
+        ],
+        TermxCard(
+          color: palette.sheetGroup,
+          radius: TermxRadius.brLg,
+          padding: const EdgeInsets.symmetric(
+            horizontal: TermxSpacing.s35,
+            vertical: TermxSpacing.s25,
           ),
           child: Row(
             children: [
               Expanded(
                 child: Text(
-                  '${data.osName} · 已运行 ${data.uptimeLabel}',
+                  '${data.osName} · ${l10n.monitorUptime} ${data.uptimeLabel}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TermxTypography.mono(
                     fontSize: TermxTypography.metaSize,
-                    letterSpacing: -0.2,
                     color: palette.ink2,
                   ),
                 ),
@@ -240,17 +266,18 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
                 TextSpan(
                   style: TermxTypography.mono(
                     fontSize: TermxTypography.metaSize,
-                    letterSpacing: -0.2,
                     color: palette.ink2,
                     tabular: true,
                   ),
                   children: [
-                    const TextSpan(text: '负载 '),
+                    TextSpan(text: '${l10n.monitorLoad} '),
                     TextSpan(
                       text: data.loadAverage,
-                      style: TextStyle(
-                        color: palette.ink,
+                      style: TermxTypography.mono(
+                        fontSize: TermxTypography.metaSize,
                         fontWeight: FontWeight.w600,
+                        color: palette.ink,
+                        tabular: true,
                       ),
                     ),
                   ],
@@ -261,14 +288,13 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
           ),
         ),
         const SizedBox(height: TermxSpacing.stackGap),
-        // 2×2 Bento Metric Grid (.mon-grid) — Pure-SSH truthful, zero htop clutter
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
               child: _MonitorCard(
-                label: 'CPU',
-                value: '${data.cpuPercent}%',
+                label: l10n.monitorCpu,
+                value: data.hasCpu ? '${data.cpuPercent}%' : '—',
                 subLabel: data.coresLabel,
                 visual: _Sparkline(
                   values: data.cpuHistory,
@@ -280,11 +306,11 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
             const SizedBox(width: TermxSpacing.itemGap),
             Expanded(
               child: _MonitorCard(
-                label: '内存',
-                value: '${data.memPercent}%',
+                label: l10n.monitorMemory,
+                value: data.hasMem ? '${data.memPercent}%' : '—',
                 subLabel: data.memSubLabel,
                 visual: _ProgressBar(
-                  fraction: data.memPercent / 100.0,
+                  fraction: data.hasMem ? data.memPercent / 100.0 : 0,
                   gradient: palette.liveGradient,
                 ),
               ),
@@ -297,11 +323,11 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
           children: [
             Expanded(
               child: _MonitorCard(
-                label: '磁盘',
-                value: '${data.diskPercent}%',
+                label: l10n.monitorDisk,
+                value: data.hasDisk ? '${data.diskPercent}%' : '—',
                 subLabel: data.diskSubLabel,
                 visual: _ProgressBar(
-                  fraction: data.diskPercent / 100.0,
+                  fraction: data.hasDisk ? data.diskPercent / 100.0 : 0,
                   gradient: palette.accentGradient,
                 ),
               ),
@@ -309,8 +335,8 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
             const SizedBox(width: TermxSpacing.itemGap),
             Expanded(
               child: _MonitorCard(
-                label: '网络',
-                value: '↓${formatRate(data.netDownMbps)}',
+                label: l10n.monitorNetwork,
+                value: data.hasNet ? '↓${formatRate(data.netDownMbps)}' : '—',
                 compactValue: true,
                 subLabel: data.netSubLabel,
                 visual: _Sparkline(
@@ -345,19 +371,15 @@ class _MonitorCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: palette.sheetGroup,
-        borderRadius: TermxRadius.brLg,
-        border: palette.cardBorder,
-        boxShadow: palette.cardShadow,
-      ),
+    return TermxCard(
+      color: palette.sheetGroup,
+      radius: TermxRadius.brLg,
+      padding: TermxSpacing.compactCardPadding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SizedBox(
-            height: 25,
+            height: TermxSpacing.s6,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               crossAxisAlignment: CrossAxisAlignment.center,
@@ -380,7 +402,6 @@ class _MonitorCard extends StatelessWidget {
                           ? TermxTypography.bodySize
                           : TermxTypography.titleSize,
                       fontWeight: FontWeight.w700,
-                      letterSpacing: -0.4,
                       color: palette.ink,
                       tabular: true,
                     ),
@@ -389,9 +410,9 @@ class _MonitorCard extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: TermxSpacing.s25),
           visual,
-          const SizedBox(height: 10),
+          const SizedBox(height: TermxSpacing.s25),
           Text(
             subLabel,
             maxLines: 1,
@@ -418,10 +439,10 @@ class _ProgressBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
     return SizedBox(
-      height: 34,
+      height: TermxSizes.sparklineH,
       child: Center(
         child: Container(
-          height: 7,
+          height: TermxSizes.meterTrackH,
           decoration: BoxDecoration(
             color: palette.chipBg,
             borderRadius: TermxRadius.brPill,
@@ -430,7 +451,7 @@ class _ProgressBar extends StatelessWidget {
           child: Align(
             alignment: Alignment.centerLeft,
             child: AnimatedFractionallySizedBox(
-              duration: const Duration(milliseconds: 400),
+              duration: TermxMotion.bar,
               curve: TermxMotion.ease,
               widthFactor: fraction.clamp(0.0, 1.0),
               child: DecoratedBox(
@@ -461,7 +482,7 @@ class _Sparkline extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    height: 34,
+    height: TermxSizes.sparklineH,
     width: double.infinity,
     child: CustomPaint(
       painter: _SparklinePainter(
@@ -508,7 +529,10 @@ class _SparklinePainter extends CustomPainter {
       ..lineTo(0, size.height)
       ..close();
 
-    canvas.drawPath(areaPath, Paint()..color = color.withValues(alpha: 0.14));
+    canvas.drawPath(
+      areaPath,
+      Paint()..color = color.withValues(alpha: TermxOpacity.glass),
+    );
     canvas.drawPath(
       linePath,
       Paint()
