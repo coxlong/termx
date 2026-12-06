@@ -8,9 +8,12 @@ import 'settings_store.dart';
 import 'terminal_page.dart';
 import 'theme/termx_theme.dart';
 import 'ui/common_widgets.dart';
+import 'ui/swipeable_host_row.dart';
 
 enum _HostAction {
   newSession,
+  openMonitor,
+  openSftp,
   togglePin,
   copyAddress,
   edit,
@@ -42,24 +45,62 @@ class _HostListState extends State<HostList> {
   bool _loadFailed = false;
   bool _saving = false;
   bool _showingTerminals = false;
+  String? _swipedHostId;
   Future<void> _pendingHostMutation = Future.value();
 
   SettingsController get _settings =>
       widget.settingsController ??
       (_fallbackSettings ??= SettingsController(persist: false));
 
-  void _showHosts() => setState(() => _showingTerminals = false);
+  void _clearSwipe() {
+    if (_swipedHostId != null) {
+      setState(() => _swipedHostId = null);
+    }
+  }
+
+  void _showHosts() => setState(() {
+    _showingTerminals = false;
+    _swipedHostId = null;
+  });
 
   void _onTabsChanged() {
     if (mounted) setState(() {});
   }
 
   void _openHost(HostProfile host) {
+    _clearSwipe();
     _workspace.currentState!.openHost(host);
     setState(() => _showingTerminals = true);
   }
 
+  void _openHostSession(HostProfile host, String? tmuxSession) {
+    _clearSwipe();
+    _workspace.currentState!.openHostSession(host, tmuxSession);
+    setState(() => _showingTerminals = true);
+  }
+
+  void _openHostMonitor(HostProfile host) {
+    _clearSwipe();
+    setState(() => _showingTerminals = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _workspace.currentState?.openHostMonitor(host);
+      }
+    });
+  }
+
+  void _openHostSftp(HostProfile host) {
+    _clearSwipe();
+    setState(() => _showingTerminals = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _workspace.currentState?.openHostSftp(host);
+      }
+    });
+  }
+
   void _openNewSession(HostProfile host) {
+    _clearSwipe();
     setState(() => _showingTerminals = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
@@ -131,15 +172,14 @@ class _HostListState extends State<HostList> {
       await update();
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('无法更新本机记录，请重试。')));
+      showTermxToast(context, '无法更新本机记录，请重试。');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
 
   Future<void> _edit([HostProfile? previous]) async {
+    _clearSwipe();
     var hasSavedKey = false;
     if (previous != null && previous.authMethod == AuthMethod.privateKey) {
       try {
@@ -151,8 +191,11 @@ class _HostListState extends State<HostList> {
     if (!mounted) return;
     final result = await Navigator.of(context).push<HostEditorResult>(
       MaterialPageRoute(
-        builder: (_) =>
-            HostEditorPage(host: previous, hasSavedPrivateKey: hasSavedKey),
+        builder: (_) => HostEditorPage(
+          host: previous,
+          hasSavedPrivateKey: hasSavedKey,
+          defaultUseTmux: _settings.settings.defaultTmux,
+        ),
       ),
     );
     if (result == null || !mounted) return;
@@ -191,23 +234,89 @@ class _HostListState extends State<HostList> {
           }
         } catch (_) {
           if (!mounted) return;
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(const SnackBar(content: Text('主机已更新，但无法清除旧连接的凭据。')));
+          showTermxToast(context, '主机已更新，但无法清除旧连接的凭据。');
         }
       }
     });
   }
 
   Future<void> _quickConnect() async {
-    final profile = await showModalBottomSheet<HostProfile>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (_) => const _QuickConnectSheet(),
+    _clearSwipe();
+    final profile = await showTermxSheet<HostProfile>(
+      context,
+      builder: (_) =>
+          _QuickConnectSheet(defaultUseTmux: _settings.settings.defaultTmux),
     );
     if (profile == null || !mounted) return;
     _openHost(profile);
+  }
+
+  Future<void> _showHostActionsSheet(HostProfile host) async {
+    _clearSwipe();
+    final action = await showTermxSheet<_HostAction>(
+      context,
+      builder: (sheetCtx) => TermxSheetFrame(
+        title: host.name,
+        subtitle: host.address,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TermxSettingsGroup(
+              children: [
+                TermxSettingsRow(
+                  label: '打开 / 新建会话',
+                  onTap: () => Navigator.pop(sheetCtx, _HostAction.newSession),
+                ),
+                TermxSettingsRow(
+                  label: '服务器状态',
+                  onTap: () => Navigator.pop(sheetCtx, _HostAction.openMonitor),
+                ),
+                TermxSettingsRow(
+                  label: '文件管理（SFTP）',
+                  onTap: () => Navigator.pop(sheetCtx, _HostAction.openSftp),
+                ),
+                TermxSettingsRow(
+                  label: host.pinned ? '取消置顶' : '置顶主机',
+                  onTap: () => Navigator.pop(sheetCtx, _HostAction.togglePin),
+                ),
+                TermxSettingsRow(
+                  label: '复制 SSH 命令',
+                  onTap: () => Navigator.pop(sheetCtx, _HostAction.copyAddress),
+                ),
+                TermxSettingsRow(
+                  label: '编辑',
+                  onTap: () => Navigator.pop(sheetCtx, _HostAction.edit),
+                ),
+                if (host.authMethod == AuthMethod.privateKey)
+                  TermxSettingsRow(
+                    label: '清除保存的私钥',
+                    onTap: () => Navigator.pop(sheetCtx, _HostAction.forgetKey),
+                  )
+                else
+                  TermxSettingsRow(
+                    label: '清除保存的密码',
+                    onTap: () =>
+                        Navigator.pop(sheetCtx, _HostAction.forgetPassword),
+                  ),
+                TermxSettingsRow(
+                  label: '清除服务器指纹',
+                  onTap: () =>
+                      Navigator.pop(sheetCtx, _HostAction.forgetFingerprint),
+                ),
+              ],
+            ),
+            const SizedBox(height: TermxSpacing.stackGap),
+            TermxDangerSoftButton(
+              label: '删除',
+              onPressed: () => Navigator.pop(sheetCtx, _HostAction.delete),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (action != null && mounted) {
+      await _selectAction(host, action);
+    }
   }
 
   Future<void> _selectAction(HostProfile host, _HostAction action) async {
@@ -215,12 +324,16 @@ class _HostListState extends State<HostList> {
       case _HostAction.newSession:
         _openNewSession(host);
         return;
+      case _HostAction.openMonitor:
+        _openHostMonitor(host);
+        return;
+      case _HostAction.openSftp:
+        _openHostSftp(host);
+        return;
       case _HostAction.copyAddress:
         await Clipboard.setData(ClipboardData(text: host.sshCommand));
         if (mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text('已复制连接命令：${host.address}')));
+          showTermxToast(context, '已复制连接命令：${host.address}');
         }
         return;
       case _HostAction.togglePin:
@@ -272,8 +385,8 @@ class _HostListState extends State<HostList> {
           FilledButton(
             style: isDestructive
                 ? FilledButton.styleFrom(
-                    backgroundColor: palette.disconnected,
-                    foregroundColor: Colors.white,
+                    backgroundColor: palette.danger,
+                    foregroundColor: palette.onDanger,
                   )
                 : null,
             onPressed: () => Navigator.pop(context, true),
@@ -316,18 +429,6 @@ class _HostListState extends State<HostList> {
     return [...pinned, ...regular];
   }
 
-  HostProfile? _mostRecentHost(List<HostProfile> hosts) {
-    HostProfile? latest;
-    for (final host in hosts) {
-      final ts = host.lastConnectedAt;
-      if (ts == null) continue;
-      if (latest == null || ts.isAfter(latest.lastConnectedAt!)) {
-        latest = host;
-      }
-    }
-    return latest;
-  }
-
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !_showingTerminals,
@@ -338,23 +439,34 @@ class _HostListState extends State<HostList> {
       index: _showingTerminals ? 1 : 0,
       sizing: StackFit.expand,
       children: [
-        ExcludeFocus(
-          excluding: _showingTerminals,
-          child: HeroMode(enabled: !_showingTerminals, child: _buildHostList()),
+        TickerMode(
+          enabled: !_showingTerminals,
+          child: ExcludeFocus(
+            excluding: _showingTerminals,
+            child: HeroMode(
+              enabled: !_showingTerminals,
+              child: _buildHostList(),
+            ),
+          ),
         ),
-        ExcludeFocus(
-          excluding: !_showingTerminals,
-          child: HeroMode(
-            enabled: _showingTerminals,
-            child: TerminalWorkspace(
-              key: _workspace,
-              store: widget.store,
-              hosts: _hosts ?? const [],
-              settingsController: _settings,
-              isVisible: _showingTerminals,
-              onShowHosts: _showHosts,
-              onTabsChanged: _onTabsChanged,
-              onHostConnected: _onHostConnected,
+        TickerMode(
+          enabled: _showingTerminals,
+          child: ExcludeFocus(
+            excluding: !_showingTerminals,
+            child: HeroMode(
+              enabled: _showingTerminals,
+              child: TerminalWorkspace(
+                key: _workspace,
+                store: widget.store,
+                hosts: _hosts ?? const [],
+                settingsController: _settings,
+                isVisible: _showingTerminals,
+                onShowHosts: _showHosts,
+                onTabsChanged: _onTabsChanged,
+                onHostConnected: _onHostConnected,
+                onAddHost: _edit,
+                onEditHost: _edit,
+              ),
             ),
           ),
         ),
@@ -365,283 +477,655 @@ class _HostListState extends State<HostList> {
   Widget _buildHostList() {
     final hosts = _hosts;
     final palette = TermxPalette.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final workspace = _workspace.currentState;
 
-    return Scaffold(
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 18, 10),
-              child: Row(
-                children: [
-                  Text(
-                    'TermX',
-                    style: TextStyle(
-                      fontSize: 27,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.8,
-                      color: palette.textPrimary,
-                    ),
-                  ),
-                  const Spacer(),
-                  Tooltip(
-                    message: '外观与设置',
-                    child: Material(
-                      color: palette.lavenderSoft,
-                      shape: const CircleBorder(),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        onTap: () => showSettingsSheet(
-                          context,
-                          controller: _settings,
+    return ListenableBuilder(
+      listenable: _settings,
+      builder: (context, _) => Scaffold(
+        backgroundColor: palette.bg,
+        body: TermxCanvasBackground(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              SafeArea(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildHomeHeader(palette),
+                    Expanded(
+                      child: switch (hosts) {
+                        null when _loadFailed => Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.error_outline_rounded,
+                                size: 36,
+                                color: palette.danger,
+                              ),
+                              const SizedBox(height: TermxSpacing.s3),
+                              TextButton(
+                                onPressed: _load,
+                                child: const Text('读取主机失败，点击重试'),
+                              ),
+                            ],
+                          ),
                         ),
-                        child: SizedBox(
-                          width: 42,
-                          height: 42,
-                          child: Icon(
-                            Icons.tune_rounded,
-                            size: 20,
-                            color: isDark
-                                ? palette.textPrimary
-                                : palette.obsidian,
+                        null => Center(
+                          child: CircularProgressIndicator(
+                            color: palette.accent,
+                          ),
+                        ),
+                        [] => _EmptyHostState(
+                          onAddHost: _edit,
+                          onQuickConnect: _quickConnect,
+                        ),
+                        _ => _buildHomeContent(hosts, palette, workspace),
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              TermxSafeZoneOverlay(visible: _settings.settings.showSafeZones),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 50px Home Header (.home-head): Logo + TermX | Settings + Primary Add Circle Buttons.
+  Widget _buildHomeHeader(TermxPalette palette) {
+    return Container(
+      height: TermxSizes.bar,
+      padding: const EdgeInsets.fromLTRB(
+        TermxSpacing.pagePx,
+        0,
+        TermxSpacing.s3,
+        0,
+      ),
+      child: Row(
+        children: [
+          const TermxLogoMark(size: TermxSizes.logoHome),
+          const SizedBox(width: 10),
+          Text('TermX', style: TermxTypography.title(palette.ink)),
+          const Spacer(),
+          TermxCircleButton(
+            icon: Icons.tune_rounded,
+            tooltip: '外观与设置',
+            onTap: () {
+              _clearSwipe();
+              showSettingsSheet(context, controller: _settings);
+            },
+          ),
+          const SizedBox(width: TermxSpacing.s2),
+          TermxCircleButton(
+            icon: Icons.add_rounded,
+            tooltip: '添加主机',
+            primary: true,
+            onTap: _saving ? null : _edit,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHomeContent(
+    List<HostProfile> hosts,
+    TermxPalette palette,
+    TerminalWorkspaceState? workspace,
+  ) {
+    final visible = _orderedHosts(hosts);
+    final snapshots = workspace?.tabSnapshots ?? const <WorkspaceTabSnapshot>[];
+    final sortedTabs = [...snapshots]
+      ..sort((a, b) => (b.isActive ? 1 : 0) - (a.isActive ? 1 : 0));
+
+    final heroTab = sortedTabs.isNotEmpty ? sortedTabs.first : null;
+    final miniTabs = sortedTabs.length > 1
+        ? sortedTabs.skip(1).take(2).toList()
+        : const <WorkspaceTabSnapshot>[];
+
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: _clearSwipe,
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (notification) {
+          if (notification is ScrollStartNotification &&
+              _swipedHostId != null) {
+            _clearSwipe();
+          }
+          return false;
+        },
+        child: ListView(
+          padding: TermxSpacing.homeScrollPadding,
+          children: [
+            if (heroTab != null) ...[
+              _LivingTerminalHero(
+                tab: heroTab,
+                totalOpenCount: sortedTabs.length,
+                onTap: () =>
+                    _openHostSession(heroTab.host, heroTab.tmuxSession),
+              ),
+              if (miniTabs.isNotEmpty) ...[
+                const SizedBox(height: TermxSpacing.stackGap),
+                Row(
+                  children: [
+                    for (var i = 0; i < miniTabs.length; i++) ...[
+                      if (i > 0) const SizedBox(width: TermxSpacing.itemGap),
+                      Expanded(
+                        child: _MiniLiveMonitorTile(
+                          tab: miniTabs[i],
+                          onTap: () => _openHostSession(
+                            miniTabs[i].host,
+                            miniTabs[i].tmuxSession,
                           ),
                         ),
                       ),
-                    ),
-                  ),
+                    ],
+                  ],
+                ),
+              ],
+              const SizedBox(height: TermxSpacing.stackGap),
+            ],
+            // ─── UNIFIED SOFT SCULPTED HOST SHEET (.hosts-sheet) ───
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: TermxSpacing.s1),
+              decoration: BoxDecoration(
+                color: palette.card,
+                borderRadius: TermxRadius.brXl,
+                border: palette.cardBorder,
+                boxShadow: palette.cardShadow,
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  for (var i = 0; i < visible.length; i++) ...[
+                    if (i > 0)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: TermxSpacing.cardP,
+                        ),
+                        child: Divider(
+                          height: 1,
+                          thickness: 1,
+                          color: palette.hairline,
+                        ),
+                      ),
+                    _buildHostSheetRow(visible[i], snapshots, palette),
+                  ],
                 ],
               ),
             ),
-            Expanded(
-              child: switch (hosts) {
-                null when _loadFailed => Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.error_outline_rounded,
-                        size: 36,
-                        color: palette.disconnected,
-                      ),
-                      const SizedBox(height: 12),
-                      TextButton(
-                        onPressed: _load,
-                        child: const Text('读取主机失败，点击重试'),
-                      ),
-                    ],
+            const SizedBox(height: TermxSpacing.s4),
+            Center(
+              child: Material(
+                color: palette.chipBg,
+                borderRadius: TermxRadius.brPill,
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: _saving ? null : _quickConnect,
+                  child: Container(
+                    height: TermxSizes.quickPillHeight,
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.bolt_rounded,
+                          size: TermxSizes.iconMd,
+                          color: palette.ink2,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          '临时连接',
+                          style: TermxTypography.sub(
+                            palette.ink2,
+                            weight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                null => const Center(child: CircularProgressIndicator()),
-                [] => _EmptyHostState(
-                  onAddHost: _edit,
-                  onQuickConnect: _quickConnect,
-                ),
-                _ => _buildHostContent(hosts, palette, workspace),
-              },
+              ),
             ),
+            const SizedBox(height: TermxSpacing.s4),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildHostContent(
-    List<HostProfile> hosts,
+  Widget _buildHostSheetRow(
+    HostProfile host,
+    List<WorkspaceTabSnapshot> allTabs,
     TermxPalette palette,
-    TerminalWorkspaceState? workspace,
   ) {
-    final visible = _orderedHosts(hosts);
-    final activeTabCount = workspace?.tabCount ?? 0;
-    final recentHost = _mostRecentHost(hosts);
-    final tmuxCount = hosts.where((h) => h.useTmuxByDefault).length;
+    final hostTabs = allTabs.where((t) => t.host.id == host.id).toList();
+    final isLive = hostTabs.any((t) => t.isConnected);
+    final isOpen = hostTabs.isNotEmpty;
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(18, 6, 18, 32),
+    final leftContent = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        _BentoActionHeader(
-          activeTabCount: activeTabCount,
-          activeHostName: workspace?.activeHostName,
-          activeSessionLabel: workspace?.activeSessionLabel,
-          recentHost: recentHost,
-          hostCount: hosts.length,
-          tmuxCount: tmuxCount,
-          enabled: !_saving,
-          onReturnToTerminals: () => setState(() => _showingTerminals = true),
-          onResumeHost: recentHost == null ? null : () => _openHost(recentHost),
-          onQuickConnect: _quickConnect,
-          onAddHost: _edit,
+        Row(
+          children: [
+            if (isLive) ...[
+              const TermxLiveDot(),
+              const SizedBox(width: 7),
+            ],
+            Flexible(
+              child: Text(
+                host.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TermxTypography.body(
+                  isOpen ? palette.ink : palette.ink2,
+                  weight: isOpen ? FontWeight.w600 : FontWeight.w500,
+                ),
+              ),
+            ),
+            if (host.pinned) ...[
+              const SizedBox(width: 6),
+              Icon(Icons.push_pin_rounded, size: 12, color: palette.ink3),
+            ],
+          ],
         ),
-        const SizedBox(height: 22),
-        Padding(
-          padding: const EdgeInsets.only(left: 4, bottom: 10),
-          child: Text(
-            'HOSTS · ${visible.length}',
-            style: termxMonoStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.0,
-              color: palette.textMuted,
+        const SizedBox(height: 2),
+        Text(
+          host.note != null ? '${host.address} · ${host.note}' : host.address,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TermxTypography.mono(
+            fontSize: TermxTypography.metaSize,
+            color: palette.ink3,
+          ),
+        ),
+      ],
+    );
+
+    final rightContent = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (!isOpen)
+          Material(
+            color: palette.accentSoft,
+            borderRadius: TermxRadius.brPill,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: _saving ? null : () => _openHost(host),
+              child: Container(
+                height: TermxSizes.ctrl,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                alignment: Alignment.center,
+                child: Text(
+                  '连接',
+                  style: TermxTypography.sub(
+                    palette.accent,
+                    weight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+          )
+        else ...[
+          for (final tab in hostTabs.take(2)) ...[
+            _HomeSessionChip(
+              tab: tab,
+              onTap: () => _openHostSession(tab.host, tab.tmuxSession),
+            ),
+            const SizedBox(width: 5),
+          ],
+          if (hostTabs.length > 2)
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: Text(
+                '+${hostTabs.length - 2}',
+                style: TermxTypography.meta(
+                  palette.ink3,
+                  weight: FontWeight.w600,
+                ),
+              ),
+            )
+          else
+            Tooltip(
+              message: '打开会话',
+              child: Material(
+                color: palette.accentSoft,
+                shape: const CircleBorder(),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: _saving ? null : () => _openNewSession(host),
+                  child: SizedBox(
+                    width: TermxSizes.sessionChipHeight,
+                    height: TermxSizes.sessionChipHeight,
+                    child: Icon(
+                      Icons.add_rounded,
+                      size: TermxSizes.iconSm,
+                      color: palette.accent,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+        const SizedBox(width: 2),
+        Tooltip(
+          message: '主机选项',
+          child: InkWell(
+            onTap: _saving ? null : () => _showHostActionsSheet(host),
+            borderRadius: TermxRadius.brPill,
+            child: SizedBox(
+              width: TermxSizes.dockActBtn,
+              height: TermxSizes.dockActBtn,
+              child: Icon(
+                Icons.more_horiz_rounded,
+                size: TermxSizes.iconStd,
+                color: palette.ink3,
+              ),
             ),
           ),
         ),
-        for (var i = 0; i < visible.length; i++) ...[
-          if (i > 0) const SizedBox(height: 10),
-          _HostCard(
-            host: visible[i],
-            openCount: workspace?.tabCountForHost(visible[i]) ?? 0,
-            hasConnected: workspace?.hasConnectedTabForHost(visible[i]) ?? false,
-            enabled: !_saving,
-            onTap: () => _openHost(visible[i]),
-            onSelectAction: (action) => _selectAction(visible[i], action),
-          ),
-        ],
       ],
+    );
+
+    return SwipeableHostRow(
+      isSwiped: _swipedHostId == host.id,
+      enabled: !_saving,
+      onSwipeChanged: (opened) {
+        setState(() => _swipedHostId = opened ? host.id : null);
+      },
+      onOpenMonitor: () => _openHostMonitor(host),
+      onOpenSftp: () => _openHostSftp(host),
+      onTapRow: () => _openHost(host),
+      onLongPressRow: () => _showHostActionsSheet(host),
+      leftContent: leftContent,
+      rightContent: rightContent,
     );
   }
 }
 
-class _BentoActionHeader extends StatelessWidget {
-  const _BentoActionHeader({
-    required this.activeTabCount,
-    required this.activeHostName,
-    required this.activeSessionLabel,
-    required this.recentHost,
-    required this.hostCount,
-    required this.tmuxCount,
-    required this.enabled,
-    required this.onReturnToTerminals,
-    required this.onResumeHost,
-    required this.onQuickConnect,
-    required this.onAddHost,
+/// Primary Living Terminal Jewel Hero card on Home (`.live-hero`).
+class _LivingTerminalHero extends StatelessWidget {
+  const _LivingTerminalHero({
+    required this.tab,
+    required this.totalOpenCount,
+    required this.onTap,
   });
 
-  final int activeTabCount;
-  final String? activeHostName;
-  final String? activeSessionLabel;
-  final HostProfile? recentHost;
-  final int hostCount;
-  final int tmuxCount;
-  final bool enabled;
-  final VoidCallback onReturnToTerminals;
-  final VoidCallback? onResumeHost;
-  final VoidCallback onQuickConnect;
-  final VoidCallback onAddHost;
+  final WorkspaceTabSnapshot tab;
+  final int totalOpenCount;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final hasActive = activeTabCount > 0;
+    final lines = tab.previewLines;
 
-    final heroDotColor = hasActive ? palette.lime : palette.mint;
-    final heroEyebrow = hasActive
-        ? 'ACTIVE · $activeTabCount'
-        : recentHost != null
-        ? 'RECENT'
-        : 'WORKSPACE';
-    final heroTitle = hasActive
-        ? (activeHostName ?? '当前终端')
-        : recentHost != null
-        ? '继续 ${recentHost!.name}'
-        : '$hostCount 台主机';
-    final heroSubtitle = hasActive
-        ? (activeSessionLabel ?? 'SSH')
-        : recentHost != null
-        ? recentHost!.address
-        : '$tmuxCount tmux · ${hostCount - tmuxCount} ssh';
-    final heroOnTap = !enabled
-        ? null
-        : hasActive
-        ? onReturnToTerminals
-        : onResumeHost;
+    return Tooltip(
+      message: '已打开的会话',
+      child: Container(
+        decoration: BoxDecoration(
+          gradient: palette.heroGradient,
+          borderRadius: TermxRadius.brXl,
+          border: Border.all(color: palette.heroRing),
+          boxShadow: palette.heroShadow,
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: TermxRadius.brXl,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: TermxSpacing.cardPadding,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    decoration: BoxDecoration(
+                      border: Border(
+                        bottom: BorderSide(color: palette.heroLine),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        TermxLiveDot(
+                          tone: tab.isConnected
+                              ? TermxDotTone.hero
+                              : TermxDotTone.warn,
+                        ),
+                        const SizedBox(width: TermxSpacing.s2),
+                        Flexible(
+                          child: Text(
+                            tab.host.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TermxTypography.sub(
+                              palette.heroInk,
+                              weight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: TermxSpacing.s2),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.09),
+                            borderRadius: TermxRadius.brPill,
+                          ),
+                          child: Text(
+                            tab.sessionLabel,
+                            style: TermxTypography.mono(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: palette.heroPath,
+                            ),
+                          ),
+                        ),
+                        const Spacer(),
+                        Text(
+                          totalOpenCount > 1
+                              ? '$totalOpenCount LIVE'
+                              : (tab.isConnected ? 'LIVE' : 'ACTIVE'),
+                          style: TermxTypography.mono(
+                            fontSize: TermxTypography.metaSize,
+                            color: palette.heroMuted,
+                            tabular: true,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: TermxSpacing.s3),
+                  if (lines.isNotEmpty)
+                    for (final line in lines)
+                      Text(
+                        line,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TermxTypography.mono(
+                          fontSize: 11.5,
+                          height: 1.56,
+                          color: palette.heroInk,
+                        ),
+                      )
+                  else ...[
+                    Text.rich(
+                      TextSpan(
+                        style: TermxTypography.mono(
+                          fontSize: 11.5,
+                          height: 1.56,
+                          color: palette.heroInk,
+                        ),
+                        children: [
+                          TextSpan(
+                            text: '${tab.host.username}@${tab.host.name}',
+                            style: TextStyle(
+                              color: palette.heroUser,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          TextSpan(
+                            text: ':',
+                            style: TextStyle(color: palette.heroMuted),
+                          ),
+                          TextSpan(
+                            text: '~',
+                            style: TextStyle(
+                              color: palette.heroPath,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          TextSpan(
+                            text: '# ',
+                            style: TextStyle(color: palette.heroMuted),
+                          ),
+                          TextSpan(
+                            text: tab.isConnected
+                                ? 'session ${tab.sessionLabel} running'
+                                : tab.host.address,
+                            style: TextStyle(
+                              color: tab.isConnected
+                                  ? palette.heroOk
+                                  : palette.heroMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                  const SizedBox(height: 2),
+                  Row(
+                    children: [
+                      Text.rich(
+                        TextSpan(
+                          style: TermxTypography.mono(
+                            fontSize: 11.5,
+                            height: 1.56,
+                            color: palette.heroMuted,
+                          ),
+                          children: [
+                            TextSpan(
+                              text: '${tab.host.username}@${tab.host.name}',
+                              style: TextStyle(
+                                color: palette.heroUser,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            const TextSpan(text: ':'),
+                            TextSpan(
+                              text: '~',
+                              style: TextStyle(
+                                color: palette.heroPath,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            const TextSpan(text: '# '),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        width: 3,
+                        height: 13,
+                        decoration: BoxDecoration(
+                          color: palette.heroCur,
+                          borderRadius: TermxRadius.brPill,
+                          boxShadow: [
+                            BoxShadow(
+                              color: palette.heroCur.withValues(alpha: 0.45),
+                              blurRadius: 6,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
-    Widget heroCard = Container(
+class _MiniLiveMonitorTile extends StatelessWidget {
+  const _MiniLiveMonitorTile({required this.tab, required this.onTap});
+
+  final WorkspaceTabSnapshot tab;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TermxPalette.of(context);
+    return Container(
       decoration: BoxDecoration(
-        color: isDark ? palette.surfaceElevated : palette.obsidian,
-        borderRadius: BorderRadius.circular(22),
-        boxShadow: isDark ? null : palette.softShadow,
+        color: palette.card,
+        borderRadius: TermxRadius.brLg,
+        border: palette.cardBorder,
+        boxShadow: palette.cardShadow,
       ),
       child: Material(
         color: Colors.transparent,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: TermxRadius.brLg,
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: heroOnTap,
+          onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 15, 14, 15),
+            padding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: TermxSpacing.s3,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        color: heroDotColor,
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: heroDotColor.withValues(alpha: 0.55),
-                            blurRadius: 6,
-                          ),
-                        ],
-                      ),
+                    TermxLiveDot(
+                      tone: tab.isConnected
+                          ? TermxDotTone.live
+                          : TermxDotTone.warn,
                     ),
-                    const SizedBox(width: 7),
+                    const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        heroEyebrow,
+                        tab.sessionLabel,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: termxMonoStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.7,
-                          color: const Color(0xFFA7A3B8),
+                        style: TermxTypography.mono(
+                          fontSize: TermxTypography.subSize,
+                          fontWeight: FontWeight.w600,
+                          color: palette.ink,
                         ),
                       ),
                     ),
+                    const SizedBox(width: 4),
+                    Text(
+                      tab.host.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TermxTypography.meta(palette.ink3),
+                    ),
                   ],
                 ),
-                const Spacer(),
+                const SizedBox(height: TermxSpacing.s1),
                 Text(
-                  heroTitle,
+                  tab.latestLine,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.3,
-                    color: Color(0xFFF6F5F9),
+                  style: TermxTypography.mono(
+                    fontSize: TermxTypography.metaSize,
+                    color: tab.isConnected ? palette.okInk : palette.ink2,
                   ),
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        heroSubtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: termxMonoStyle(
-                          fontSize: 12,
-                          color: const Color(0xFF9C98AD),
-                        ),
-                      ),
-                    ),
-                    if (heroOnTap != null) ...[
-                      const SizedBox(width: 6),
-                      const Icon(
-                        Icons.arrow_forward_rounded,
-                        size: 16,
-                        color: Color(0xFFD6D3E3),
-                      ),
-                    ],
-                  ],
                 ),
               ],
             ),
@@ -649,355 +1133,55 @@ class _BentoActionHeader extends StatelessWidget {
         ),
       ),
     );
-
-    if (hasActive) {
-      heroCard = Tooltip(message: '已打开的会话', child: heroCard);
-    }
-
-    return SizedBox(
-      height: 124,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(flex: 14, child: heroCard),
-          const SizedBox(width: 10),
-          Expanded(
-            flex: 10,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: _BentoActionTile(
-                    icon: Icons.bolt_rounded,
-                    label: '快速连接',
-                    background: isDark
-                        ? palette.lavender
-                        : palette.lavenderSoft,
-                    foreground: palette.inkOnPastel,
-                    enabled: enabled,
-                    onTap: onQuickConnect,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Expanded(
-                  child: _BentoActionTile(
-                    icon: Icons.add_rounded,
-                    label: '添加主机',
-                    background: isDark ? palette.lime : palette.surface,
-                    foreground: palette.inkOnPastel,
-                    elevatedShadow: !isDark,
-                    enabled: enabled,
-                    onTap: onAddHost,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
   }
 }
 
-class _BentoActionTile extends StatelessWidget {
-  const _BentoActionTile({
-    required this.icon,
-    required this.label,
-    required this.background,
-    required this.foreground,
-    required this.enabled,
-    required this.onTap,
-    this.elevatedShadow = false,
-  });
+class _HomeSessionChip extends StatelessWidget {
+  const _HomeSessionChip({required this.tab, required this.onTap});
 
-  final IconData icon;
-  final String label;
-  final Color background;
-  final Color foreground;
-  final bool enabled;
+  final WorkspaceTabSnapshot tab;
   final VoidCallback onTap;
-  final bool elevatedShadow;
 
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
-    return Container(
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: elevatedShadow ? palette.softShadow : null,
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(18),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: enabled ? onTap : null,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(icon, size: 18, color: foreground),
+    return Material(
+      color: palette.chipBg,
+      borderRadius: TermxRadius.brPill,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          height: TermxSizes.sessionChipHeight,
+          padding: const EdgeInsets.symmetric(horizontal: 11),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (tab.isConnected) ...[
+                Container(
+                  width: TermxSizes.smallDot,
+                  height: TermxSizes.smallDot,
+                  decoration: BoxDecoration(
+                    color: palette.live,
+                    shape: BoxShape.circle,
+                  ),
+                ),
                 const SizedBox(width: 5),
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.1,
-                      color: foreground,
-                    ),
-                  ),
-                ),
               ],
-            ),
+              Text(
+                tab.sessionLabel,
+                style: TermxTypography.mono(
+                  fontSize: 12,
+                  fontWeight: tab.isConnected ? FontWeight.w600 : FontWeight.w500,
+                  color: tab.isConnected ? palette.ink : palette.ink2,
+                ),
+              ),
+            ],
           ),
         ),
       ),
     );
   }
-}
-
-class _HostCard extends StatelessWidget {
-  const _HostCard({
-    required this.host,
-    required this.openCount,
-    required this.hasConnected,
-    required this.enabled,
-    required this.onTap,
-    required this.onSelectAction,
-  });
-
-  final HostProfile host;
-  final int openCount;
-  final bool hasConnected;
-  final bool enabled;
-  final VoidCallback onTap;
-  final void Function(_HostAction action) onSelectAction;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = TermxPalette.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Container(
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: isDark ? null : palette.softShadow,
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(20),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: enabled ? onTap : null,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 15, 6, 15),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              host.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 15.5,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: -0.25,
-                                color: palette.textPrimary,
-                              ),
-                            ),
-                          ),
-                          if (host.pinned) ...[
-                            const SizedBox(width: 6),
-                            Icon(
-                              Icons.push_pin_rounded,
-                              size: 13,
-                              color: palette.textMuted,
-                            ),
-                          ],
-                        ],
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        host.address,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: termxMonoStyle(
-                          fontSize: 12.5,
-                          color: palette.textSecondary,
-                        ),
-                      ),
-                      if (host.note != null) ...[
-                        const SizedBox(height: 3),
-                        Text(
-                          host.note!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: palette.textMuted,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (openCount > 0) ...[
-                      _StatusPill(
-                        label: hasConnected
-                            ? (openCount > 1 ? '$openCount 在线' : '在线')
-                            : '连接中',
-                        background: hasConnected ? palette.mint : palette.lime,
-                        foreground: palette.inkOnPastel,
-                      ),
-                      const SizedBox(width: 6),
-                    ],
-                    if (host.useTmuxByDefault)
-                      _StatusPill(
-                        label: 'tmux',
-                        background: isDark
-                            ? palette.lavenderSoft
-                            : (openCount > 0
-                                  ? palette.lavender
-                                  : palette.lavenderSoft),
-                        foreground: isDark
-                            ? palette.lavender
-                            : palette.inkOnPastel,
-                      )
-                    else
-                      _StatusPill(
-                        label: 'ssh',
-                        background: isDark
-                            ? const Color(0xFF2B2835)
-                            : const Color(0xFFF0EEF5),
-                        foreground: palette.textSecondary,
-                      ),
-                  ],
-                ),
-                PopupMenuButton<_HostAction>(
-                  enabled: enabled,
-                  tooltip: '主机选项',
-                  iconSize: 20,
-                  iconColor: palette.textMuted,
-                  onSelected: onSelectAction,
-                  itemBuilder: (_) => [
-                    const PopupMenuItem(
-                      value: _HostAction.newSession,
-                      child: PopupMenuItemRow(
-                        icon: Icons.add_to_queue_rounded,
-                        label: '打开 / 新建会话',
-                      ),
-                    ),
-                    PopupMenuItem(
-                      value: _HostAction.togglePin,
-                      child: PopupMenuItemRow(
-                        icon: host.pinned
-                            ? Icons.push_pin_outlined
-                            : Icons.push_pin_rounded,
-                        label: host.pinned ? '取消置顶' : '置顶主机',
-                      ),
-                    ),
-                    const PopupMenuItem(
-                      value: _HostAction.copyAddress,
-                      child: PopupMenuItemRow(
-                        icon: Icons.copy_rounded,
-                        label: '复制 SSH 命令',
-                      ),
-                    ),
-                    const PopupMenuDivider(),
-                    const PopupMenuItem(
-                      value: _HostAction.edit,
-                      child: PopupMenuItemRow(
-                        icon: Icons.edit_outlined,
-                        label: '编辑',
-                      ),
-                    ),
-                    if (host.authMethod == AuthMethod.privateKey)
-                      const PopupMenuItem(
-                        value: _HostAction.forgetKey,
-                        child: PopupMenuItemRow(
-                          icon: Icons.key_off_outlined,
-                          label: '清除保存的私钥',
-                        ),
-                      )
-                    else
-                      const PopupMenuItem(
-                        value: _HostAction.forgetPassword,
-                        child: PopupMenuItemRow(
-                          icon: Icons.lock_reset_rounded,
-                          label: '清除保存的密码',
-                        ),
-                      ),
-                    const PopupMenuItem(
-                      value: _HostAction.forgetFingerprint,
-                      child: PopupMenuItemRow(
-                        icon: Icons.fingerprint_rounded,
-                        label: '清除服务器指纹',
-                      ),
-                    ),
-                    const PopupMenuDivider(),
-                    PopupMenuItem(
-                      value: _HostAction.delete,
-                      child: PopupMenuItemRow(
-                        icon: Icons.delete_outline_rounded,
-                        label: '删除',
-                        color: palette.disconnected,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _StatusPill extends StatelessWidget {
-  const _StatusPill({
-    required this.label,
-    required this.background,
-    required this.foreground,
-  });
-
-  final String label;
-  final Color background;
-  final Color foreground;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-    decoration: BoxDecoration(
-      color: background,
-      borderRadius: BorderRadius.circular(999),
-    ),
-    child: Text(
-      label,
-      style: termxMonoStyle(
-        fontSize: 11,
-        fontWeight: FontWeight.w700,
-        color: foreground,
-      ),
-    ),
-  );
 }
 
 class _EmptyHostState extends StatelessWidget {
@@ -1012,79 +1196,55 @@ class _EmptyHostState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(28, 24, 28, 56),
+        padding: const EdgeInsets.all(TermxSpacing.s6),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 76,
-              height: 76,
+              width: TermxSizes.emptyEmblem,
+              height: TermxSizes.emptyEmblem,
               decoration: BoxDecoration(
-                color: isDark ? palette.surfaceElevated : palette.obsidian,
-                borderRadius: BorderRadius.circular(24),
-                boxShadow: isDark ? null : palette.softShadow,
+                color: palette.card,
+                borderRadius: TermxRadius.brSheet,
+                border: palette.cardBorder,
+                boxShadow: palette.cardShadow,
               ),
               alignment: Alignment.center,
-              child: Text(
-                '>_',
-                style: termxMonoStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.w800,
-                  color: palette.lime,
-                ),
-              ),
+              child: const TermxLogoMark(size: TermxSizes.emptyLogo),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: TermxSpacing.s4),
             Text(
               '准备连接你的远程主机',
-              style: TextStyle(
-                fontSize: 19,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.3,
-                color: palette.textPrimary,
+              style: TermxTypography.title(palette.ink),
+            ),
+            const SizedBox(height: 6),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 268),
+              child: Text(
+                '添加常用 SSH 服务器并支持 tmux 持久会话，或直接发起临时连接。',
+                textAlign: TextAlign.center,
+                style: TermxTypography.sub(
+                  palette.ink2,
+                  height: TermxTypography.lhProse,
+                ),
               ),
             ),
-            const SizedBox(height: 8),
-            Text(
-              '添加常用 SSH 服务器并支持 tmux 持久会话，\n或直接使用快速连接发起临时登录。',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 13.5,
-                height: 1.55,
-                color: palette.textSecondary,
+            const SizedBox(height: TermxSpacing.s5),
+            SizedBox(
+              width: 196,
+              child: TermxPrimaryButton(
+                label: '添加主机',
+                icon: Icons.add_rounded,
+                onPressed: onAddHost,
               ),
             ),
-            const SizedBox(height: 24),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                FilledButton.icon(
-                  style: isDark
-                      ? FilledButton.styleFrom(
-                          backgroundColor: palette.lime,
-                          foregroundColor: palette.inkOnPastel,
-                        )
-                      : null,
-                  onPressed: onAddHost,
-                  icon: const Icon(Icons.add_rounded, size: 19),
-                  label: const Text('添加主机'),
-                ),
-                const SizedBox(width: 10),
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: isDark
-                        ? palette.lavender
-                        : palette.lavenderSoft,
-                    foregroundColor: palette.inkOnPastel,
-                  ),
-                  onPressed: onQuickConnect,
-                  icon: const Icon(Icons.bolt_rounded, size: 18),
-                  label: const Text('快速连接'),
-                ),
-              ],
+            const SizedBox(height: TermxSpacing.s3),
+            TextButton.icon(
+              onPressed: onQuickConnect,
+              icon: const Icon(Icons.bolt_rounded, size: TermxSizes.iconMd),
+              label: const Text('临时连接'),
             ),
           ],
         ),
@@ -1094,7 +1254,9 @@ class _EmptyHostState extends StatelessWidget {
 }
 
 class _QuickConnectSheet extends StatefulWidget {
-  const _QuickConnectSheet();
+  const _QuickConnectSheet({this.defaultUseTmux = true});
+
+  final bool defaultUseTmux;
 
   @override
   State<_QuickConnectSheet> createState() => _QuickConnectSheetState();
@@ -1103,7 +1265,7 @@ class _QuickConnectSheet extends StatefulWidget {
 class _QuickConnectSheetState extends State<_QuickConnectSheet> {
   final _target = TextEditingController();
   AuthMethod _auth = AuthMethod.password;
-  bool _useTmux = false;
+  late bool _useTmux = widget.defaultUseTmux;
   String? _error;
 
   @override
@@ -1135,131 +1297,80 @@ class _QuickConnectSheetState extends State<_QuickConnectSheet> {
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
-
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(20, 12, 20, 22 + bottomInset),
+    return TermxSheetFrame(
+      title: '临时连接',
+      subtitle: '不保存到主机列表，立即发起 SSH 会话',
       child: Column(
-        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SheetDragHandle(),
-          const SizedBox(height: 18),
-            Row(
-              children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: isDark ? palette.lavender : palette.lavenderSoft,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(
-                    Icons.bolt_rounded,
-                    color: palette.inkOnPastel,
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '快速连接',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
-                          color: palette.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '不保存到主机列表，立即发起临时 SSH 会话',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: palette.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+          TextField(
+            controller: _target,
+            autofocus: true,
+            style: TermxTypography.mono(
+              fontSize: TermxTypography.bodySize,
+              color: palette.ink,
             ),
-            const SizedBox(height: 18),
-            TextField(
-              controller: _target,
-              autofocus: true,
-              style: termxMonoStyle(fontSize: 14, color: palette.textPrimary),
-              autocorrect: false,
-              keyboardType: TextInputType.url,
-              textInputAction: TextInputAction.done,
-              decoration: const InputDecoration(
-                labelText: '连接地址',
-                hintText: 'root@192.168.1.10:22',
+            autocorrect: false,
+            keyboardType: TextInputType.url,
+            textInputAction: TextInputAction.done,
+            decoration: const InputDecoration(
+              labelText: '连接地址',
+              hintText: 'root@192.168.1.10:22',
+            ),
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
+            onSubmitted: (_) => _submit(),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: TermxSpacing.s2),
+            Text(_error!, style: TermxTypography.sub(palette.danger)),
+          ],
+          const SizedBox(height: TermxSpacing.stackGap),
+          TermxSettingsGroup(
+            children: [
+              TermxSettingsRow(
+                label: '认证方式',
+                trailing: TermxPillSegmentedControl<AuthMethod>(
+                  width: 152,
+                  value: _auth,
+                  options: const [
+                    (AuthMethod.password, '密码', null),
+                    (AuthMethod.privateKey, '私钥', null),
+                  ],
+                  onChanged: (v) => setState(() => _auth = v),
+                ),
               ),
-              onChanged: (_) {
-                if (_error != null) setState(() => _error = null);
-              },
-              onSubmitted: (_) => _submit(),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                _error!,
-                style: TextStyle(fontSize: 12.5, color: palette.disconnected),
+              TermxSettingsRow(
+                label: '附加 tmux 会话',
+                onTap: () => setState(() => _useTmux = !_useTmux),
+                trailing: TermxSpringSwitch(
+                  value: _useTmux,
+                  onChanged: (v) => setState(() => _useTmux = v),
+                ),
               ),
             ],
-            const SizedBox(height: 14),
-            SegmentedButton<AuthMethod>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(
-                  value: AuthMethod.password,
-                  icon: Icon(Icons.password_rounded, size: 16),
-                  label: Text('密码'),
+          ),
+          const SizedBox(height: TermxSpacing.s4),
+          Row(
+            children: [
+              Expanded(
+                child: TermxSecondaryButton(
+                  label: '取消',
+                  onPressed: () => Navigator.pop(context),
                 ),
-                ButtonSegment(
-                  value: AuthMethod.privateKey,
-                  icon: Icon(Icons.key_rounded, size: 16),
-                  label: Text('SSH 私钥'),
-                ),
-              ],
-              selected: {_auth},
-              onSelectionChanged: (v) => setState(() => _auth = v.first),
-            ),
-            const SizedBox(height: 10),
-            Material(
-              color: palette.surfaceSubtle,
-              borderRadius: BorderRadius.circular(16),
-              clipBehavior: Clip.antiAlias,
-              child: SwitchListTile(
-                title: const Text('附加 tmux 会话'),
-                value: _useTmux,
-                onChanged: (v) => setState(() => _useTmux = v),
               ),
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('取消'),
-                  ),
+              const SizedBox(width: TermxSpacing.itemGap),
+              Expanded(
+                flex: 2,
+                child: TermxPrimaryButton(
+                  label: '立即连接',
+                  onPressed: _submit,
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  flex: 2,
-                  child: FilledButton(
-                    onPressed: _submit,
-                    child: const Text('立即连接'),
-                  ),
-                ),
-              ],
-            ),
-          ],
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

@@ -12,14 +12,14 @@ Future<TmuxSessionSelection?> showTmuxSessionSheet(
   BuildContext context, {
   required bool useTmux,
   required Set<String> localNames,
+  String? hostLabel,
   String baseSessionName = defaultTmuxSession,
   Future<List<TmuxSessionInfo>> Function()? loadSessions,
   Future<void> Function(String id)? onKillSession,
-}) => showModalBottomSheet<TmuxSessionSelection>(
-  context: context,
-  isScrollControlled: true,
-  useSafeArea: true,
+}) => showTermxSheet<TmuxSessionSelection>(
+  context,
   builder: (_) => TmuxSessionDialog(
+    hostLabel: hostLabel,
     useTmux: useTmux,
     localNames: localNames,
     baseSessionName: baseSessionName,
@@ -33,6 +33,7 @@ class TmuxSessionDialog extends StatefulWidget {
     super.key,
     required this.useTmux,
     required this.localNames,
+    this.hostLabel,
     this.baseSessionName = defaultTmuxSession,
     this.loadSessions,
     this.onKillSession,
@@ -40,6 +41,7 @@ class TmuxSessionDialog extends StatefulWidget {
 
   final bool useTmux;
   final Set<String> localNames;
+  final String? hostLabel;
   final String baseSessionName;
   final Future<List<TmuxSessionInfo>> Function()? loadSessions;
   final Future<void> Function(String id)? onKillSession;
@@ -92,9 +94,7 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
       }
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('无法终止 tmux 会话 ${session.name}')));
+      showTermxToast(context, '无法终止 tmux 会话 ${session.name}');
     } finally {
       if (mounted) setState(() => _killingSession = false);
     }
@@ -103,7 +103,6 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
-    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
 
     return FutureBuilder<List<TmuxSessionInfo>>(
       future: _sessions,
@@ -124,161 +123,115 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
           }
         }
 
-        return SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + bottomInset),
+        return TermxSheetFrame(
+          title: '打开会话',
+          subtitle:
+              widget.hostLabel ??
+              (_useTmux ? '连接或新建远端 tmux 持久会话' : '打开独立的交互式 SSH Shell'),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              const SheetDragHandle(),
-              const SizedBox(height: 16),
-              Row(
+              TermxSettingsGroup(
                 children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: _useTmux
-                          ? palette.lavender
-                          : palette.lavenderSoft,
-                      borderRadius: BorderRadius.circular(13),
-                    ),
-                    child: Icon(
-                      _useTmux
-                          ? Icons.layers_rounded
-                          : Icons.terminal_rounded,
-                      size: 20,
-                      color: _useTmux
-                          ? palette.inkOnPastel
-                          : (Theme.of(context).brightness == Brightness.dark
-                                ? palette.lavender
-                                : palette.obsidian),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '打开会话',
-                          style: TextStyle(
-                            fontSize: 17.5,
-                            fontWeight: FontWeight.w800,
-                            color: palette.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          _useTmux ? '连接或新建远端 tmux 持久会话' : '打开独立的交互式 SSH Shell',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: palette.textSecondary,
-                          ),
-                        ),
-                      ],
+                  TermxSettingsRow(
+                    label: '使用 tmux',
+                    subtitle: '断网重连可无损恢复运行中的任务',
+                    onTap: () => setState(() {
+                      _useTmux = !_useTmux;
+                      if (_useTmux) _sessions ??= widget.loadSessions?.call();
+                    }),
+                    trailing: TermxSpringSwitch(
+                      value: _useTmux,
+                      onChanged: (value) => setState(() {
+                        _useTmux = value;
+                        if (value) _sessions ??= widget.loadSessions?.call();
+                      }),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
-              Material(
-                color: palette.surfaceSubtle,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: SwitchListTile(
-                  title: const Text('使用 tmux'),
-                  subtitle: const Text('断网重连可无损恢复运行中的任务'),
-                  value: _useTmux,
-                  onChanged: (value) => setState(() {
-                    _useTmux = value;
-                    if (value) _sessions ??= widget.loadSessions?.call();
-                  }),
-                ),
-              ),
               if (_useTmux) ...[
-                const SizedBox(height: 14),
+                const SizedBox(height: TermxSpacing.stackGap),
                 Form(
                   key: _form,
                   child: TextFormField(
                     controller: _name,
-                    style: termxMonoStyle(
-                      fontSize: 14,
-                      color: palette.textPrimary,
+                    style: TermxTypography.mono(
+                      fontSize: TermxTypography.bodySize,
+                      color: palette.ink,
                     ),
                     autocorrect: false,
                     textInputAction: TextInputAction.done,
                     decoration: InputDecoration(
                       labelText: '会话名称',
                       hintText: suggested,
-                      prefixIcon: const Icon(Icons.tag_rounded, size: 19),
+                      prefixIcon: const Icon(
+                        Icons.tag_rounded,
+                        size: TermxSizes.iconStd,
+                      ),
                     ),
                     validator: validateTmuxSessionName,
                     onFieldSubmitted: (_) => submit(),
                   ),
                 ),
                 if (snapshot.connectionState == ConnectionState.waiting) ...[
-                  const SizedBox(height: 10),
+                  const SizedBox(height: TermxSpacing.s2),
                   const LinearProgressIndicator(),
                 ],
                 if (snapshot.hasError)
                   Padding(
-                    padding: const EdgeInsets.only(top: 10),
+                    padding: const EdgeInsets.only(top: TermxSpacing.s2),
                     child: Text(
                       '无法读取服务器会话列表，仍可直接输入名称打开。',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: palette.textSecondary,
-                      ),
+                      style: TermxTypography.sub(palette.ink3),
                     ),
                   ),
                 if (allNames.isNotEmpty) ...[
-                  const SizedBox(height: 16),
+                  const SizedBox(height: TermxSpacing.s4),
                   Text(
                     '已有会话',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: palette.textSecondary,
+                    style: TermxTypography.sub(
+                      palette.ink2,
+                      weight: FontWeight.w600,
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  for (final name in allNames)
-                    _TmuxSessionRow(
-                      name: name,
-                      info: remoteByName[name],
-                      isOpenLocally: widget.localNames.contains(name),
-                      onTap: () => _open(name),
-                      onKill:
-                          widget.onKillSession != null &&
-                              !_killingSession &&
-                              snapshot.connectionState ==
-                                  ConnectionState.done &&
-                              remoteByName.containsKey(name) &&
-                              !widget.localNames.contains(name)
-                          ? () => _killSession(remoteByName[name]!)
-                          : null,
-                    ),
+                  const SizedBox(height: TermxSpacing.s2),
+                  TermxSettingsGroup(
+                    children: [
+                      for (final name in allNames)
+                        _TmuxSessionRow(
+                          name: name,
+                          info: remoteByName[name],
+                          isOpenLocally: widget.localNames.contains(name),
+                          onTap: () => _open(name),
+                          onKill:
+                              widget.onKillSession != null &&
+                                  !_killingSession &&
+                                  snapshot.connectionState ==
+                                      ConnectionState.done &&
+                                  remoteByName.containsKey(name) &&
+                                  !widget.localNames.contains(name)
+                              ? () => _killSession(remoteByName[name]!)
+                              : null,
+                        ),
+                    ],
+                  ),
                 ],
               ],
-              const SizedBox(height: 18),
+              const SizedBox(height: TermxSpacing.s4),
               Row(
                 children: [
                   Expanded(
-                    child: OutlinedButton(
+                    child: TermxSecondaryButton(
+                      label: '取消',
                       onPressed: () => Navigator.pop(context),
-                      child: const Text('取消'),
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: TermxSpacing.itemGap),
                   Expanded(
                     flex: 2,
-                    child: FilledButton(
-                      onPressed: submit,
-                      child: const Text('打开'),
-                    ),
+                    child: TermxPrimaryButton(label: '打开', onPressed: submit),
                   ),
                 ],
               ),
@@ -308,84 +261,72 @@ class _TmuxSessionRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Material(
-        color: palette.surfaceSubtle,
-        borderRadius: BorderRadius.circular(16),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.layers_outlined,
-                  size: 18,
-                  color: isOpenLocally ? palette.connected : palette.tmuxAccent,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: termxMonoStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w700,
-                          color: palette.textPrimary,
-                        ),
-                      ),
-                      if (info != null) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          '${info!.windows} 个窗口 · ${info!.attached ? '已附加' : '后台运行'}',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: palette.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                if (isOpenLocally)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: palette.mint,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      '已打开',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: palette.inkOnPastel,
-                      ),
-                    ),
-                  ),
-                if (onKill != null)
-                  IconButton(
-                    tooltip: '终止此 tmux 会话',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: onKill,
-                    icon: Icon(
-                      Icons.delete_outline_rounded,
-                      size: 18,
-                      color: palette.disconnected,
-                    ),
-                  ),
-              ],
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: TermxSpacing.cardP,
+          vertical: TermxSpacing.s3,
+        ),
+        child: Row(
+          children: [
+            Icon(
+              Icons.layers_outlined,
+              size: TermxSizes.iconStd,
+              color: isOpenLocally ? palette.live : palette.accent,
             ),
-          ),
+            const SizedBox(width: TermxSpacing.s3),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TermxTypography.mono(
+                      fontSize: TermxTypography.subSize,
+                      fontWeight: FontWeight.w600,
+                      color: palette.ink,
+                    ),
+                  ),
+                  if (info != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      '${info!.windows} 个窗口 · ${info!.attached ? '已附加' : '后台运行'}',
+                      style: TermxTypography.meta(palette.ink3),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (isOpenLocally)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                decoration: BoxDecoration(
+                  color: palette.liveSoft,
+                  borderRadius: TermxRadius.brPill,
+                ),
+                child: Text(
+                  '已打开',
+                  style: TermxTypography.meta(
+                    palette.okInk,
+                    weight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            if (onKill != null)
+              IconButton(
+                tooltip: '终止此 tmux 会话',
+                visualDensity: VisualDensity.compact,
+                onPressed: onKill,
+                icon: Icon(
+                  Icons.delete_outline_rounded,
+                  size: TermxSizes.iconStd,
+                  color: palette.danger,
+                ),
+              ),
+          ],
         ),
       ),
     );

@@ -11,7 +11,11 @@ import 'package:termx/connection_credentials.dart';
 import 'package:termx/host_list.dart';
 import 'package:termx/host_store.dart';
 import 'package:termx/main.dart';
+import 'package:termx/monitor/server_monitor_service.dart';
+import 'package:termx/monitor/server_monitor_sheet.dart';
 import 'package:termx/settings_store.dart';
+import 'package:termx/sftp/sftp_pane.dart';
+import 'package:termx/sftp/sftp_service.dart';
 import 'package:termx/ssh_connection.dart';
 import 'package:termx/terminal/extra_keys_bar.dart';
 import 'package:termx/terminal/virtual_keyboard.dart';
@@ -104,6 +108,45 @@ class _FakeSshSession implements SSHSession {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _FakeSftpBackend implements SftpBackend {
+  _FakeSftpBackend(this.tree, {this.contents = const {}});
+
+  final Map<String, List<SftpEntry>> tree;
+  final Map<String, String> contents;
+
+  @override
+  Future<String> resolveInitialPath() async => '/srv/app';
+
+  @override
+  Future<List<SftpEntry>> listDirectory(String path) async =>
+      tree[path] ?? const [];
+
+  @override
+  Future<Uint8List> readFileBytes(
+    String path, {
+    int maxBytes = 512 * 1024,
+    void Function(double progress)? onProgress,
+  }) async {
+    onProgress?.call(1.0);
+    return Uint8List.fromList(utf8.encode(contents[path] ?? ''));
+  }
+
+  @override
+  Future<void> writeFileBytes(
+    String path,
+    Uint8List bytes, {
+    void Function(double progress)? onProgress,
+  }) async {
+    onProgress?.call(1.0);
+  }
+
+  @override
+  Future<void> makeDirectory(String path) async {}
+
+  @override
+  Future<void> close() async {}
+}
+
 HostProfile _host(
   String name, {
   bool useTmux = false,
@@ -126,8 +169,6 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
   await tester.tap(finder);
   await tester.pumpAndSettle();
 }
-
-Finder _label(String name) => find.widgetWithText(InputChip, name);
 
 void main() {
   test('existing profiles default to SSH and new values round trip', () {
@@ -156,13 +197,11 @@ void main() {
     final handler = VirtualKeyboardInputHandler(controller);
     final terminal = Terminal(inputHandler: handler);
 
-    // One-shot Ctrl+c via IME text output
     controller.cycleCtrl();
     expect(controller.ctrl, ModifierState.armed);
     expect(controller.transformOutput('c'), '\x03');
     expect(controller.ctrl, ModifierState.off);
 
-    // Locked Ctrl persists across multiple keys
     controller.lockCtrl();
     expect(controller.ctrl, ModifierState.locked);
     expect(controller.transformOutput('a'), '\x01');
@@ -170,7 +209,6 @@ void main() {
     expect(controller.ctrl, ModifierState.locked);
     controller.resetAll();
 
-    // Alt+x produces ESC + lowercase x
     String? emitted;
     terminal.onOutput = (data) => emitted = data;
     controller.cycleAlt();
@@ -178,7 +216,6 @@ void main() {
     expect(emitted, '\x1bx');
     expect(controller.alt, ModifierState.off);
 
-    // Key release events do not emit output or consume armed modifiers
     emitted = null;
     controller.cycleCtrl();
     expect(
@@ -203,8 +240,6 @@ void main() {
   test('xterm3 emits standard SGR 64/65 mouse wheel codes and tmux command', () {
     final outputs = <String>[];
     final terminal = Terminal()..onOutput = outputs.add;
-    // Enable normal mouse tracking (?1000h) + SGR extended encoding (?1006h),
-    // matching what tmux sends when `mouse on` is active.
     terminal.write('\x1b[?1000h\x1b[?1006h');
 
     expect(
@@ -239,9 +274,24 @@ void main() {
     );
   });
 
-  test('adaptive terminal palette follows light and dark app brightness', () {
-    final lightTerm = TerminalPaletteId.adaptive.resolve(Brightness.light);
-    final darkTerm = TerminalPaletteId.adaptive.resolve(Brightness.dark);
+  test('adaptive terminal palette follows brightness and colorway tokens', () {
+    final lightIris = TerminalPaletteId.adaptive.resolve(
+      Brightness.light,
+      TermxColorway.iris,
+    );
+    final darkIris = TerminalPaletteId.adaptive.resolve(
+      Brightness.dark,
+      TermxColorway.iris,
+    );
+    final lightSky = TerminalPaletteId.adaptive.resolveChrome(
+      Brightness.light,
+      TermxColorway.sky,
+    );
+    final darkMint = TerminalPaletteId.adaptive.resolveChrome(
+      Brightness.dark,
+      TermxColorway.mint,
+    );
+    expect(TerminalPaletteId.values.length, 10);
     expect(
       TerminalPaletteId.adaptive.resolvedBrightness(Brightness.light),
       Brightness.light,
@@ -250,8 +300,10 @@ void main() {
       TerminalPaletteId.adaptive.resolvedBrightness(Brightness.dark),
       Brightness.dark,
     );
-    expect(lightTerm.background.computeLuminance(), greaterThan(0.8));
-    expect(darkTerm.background.computeLuminance(), lessThan(0.1));
+    expect(lightIris.background.computeLuminance(), greaterThan(0.8));
+    expect(darkIris.background.computeLuminance(), lessThan(0.1));
+    expect(lightSky.accent, const Color(0xFF1B6EC6));
+    expect(darkMint.accent, const Color(0xFF7CE4B6));
   });
 
   testWidgets('the host editor persists the tmux default', (tester) async {
@@ -277,8 +329,17 @@ void main() {
     final firstView = tester.widget<TerminalView>(find.byType(TerminalView));
     expect(firstView.keyboardType, TextInputType.visiblePassword);
     final first = firstView.terminal;
-    expect(_label('alpha · termx'), findsOneWidget);
+    expect(find.byTooltip('切换主机与会话'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byTooltip('切换主机与会话'),
+        matching: find.text('termx'),
+      ),
+      findsOneWidget,
+    );
 
+    // Open a second tmux session via the Switcher sheet.
+    await _tap(tester, find.byTooltip('切换主机与会话'));
     await _tap(tester, find.byTooltip('打开会话'));
     expect(
       tester.widget<TextFormField>(find.byType(TextFormField)),
@@ -287,92 +348,121 @@ void main() {
     await _tap(tester, find.text('打开'));
     await _tap(tester, find.text('取消'));
     expect(
-      tester.widget<InputChip>(_label('alpha · termx-2')).selected,
-      isTrue,
+      find.descendant(
+        of: find.byTooltip('切换主机与会话'),
+        matching: find.text('termx-2'),
+      ),
+      findsOneWidget,
     );
 
     await _tap(tester, find.byTooltip('返回主机列表'));
-    // Active session indicator badge updates reactively on host list.
+    // Living Terminal Jewel Hero updates reactively on Home.
     expect(find.byTooltip('已打开的会话'), findsOneWidget);
 
     await _tap(tester, find.text('beta'));
     await _tap(tester, find.text('取消'));
-    expect(tester.widget<InputChip>(_label('beta · SSH')).selected, isTrue);
-
-    await _tap(tester, _label('alpha · termx'));
     expect(
-      tester.widget<TerminalView>(find.byType(TerminalView)).terminal,
-      first,
-    );
-    await _tap(
-      tester,
       find.descendant(
-        of: _label('alpha · termx-2'),
-        matching: find.byTooltip('关闭标签'),
+        of: find.byTooltip('切换主机与会话'),
+        matching: find.text('SSH'),
       ),
+      findsOneWidget,
     );
-    expect(_label('alpha · termx-2'), findsNothing);
+
+    // Switch back to alpha / termx via Switcher and verify original Terminal instance preserved.
+    await _tap(tester, find.byTooltip('切换主机与会话'));
+    await _tap(tester, find.text('termx').last);
     expect(
       tester.widget<TerminalView>(find.byType(TerminalView)).terminal,
       first,
     );
-    expect(_label('beta · SSH'), findsOneWidget);
+
+    // Close alpha / termx-2 from Switcher; beta / SSH and alpha / termx remain.
+    await _tap(tester, find.byTooltip('切换主机与会话'));
+    final closeButtons = find.byTooltip('关闭标签');
+    expect(closeButtons, findsNWidgets(3));
+    await _tap(tester, closeButtons.at(1));
+    expect(find.text('termx-2'), findsNothing);
+    expect(find.text('SSH'), findsOneWidget);
+    await _tap(tester, find.byTooltip('关闭'));
+    expect(
+      tester.widget<TerminalView>(find.byType(TerminalView)).terminal,
+      first,
+    );
   });
 
-  testWidgets('supports light, dark, and follow system theme modes live', (
-    tester,
-  ) async {
-    final store = _HostStore([_host('prod-sg', useTmux: true)]);
-    final settings = SettingsController(persist: false);
+  testWidgets(
+    'supports light, dark, system themes and iris/sky/mint colorways live',
+    (tester) async {
+      final store = _HostStore([_host('prod-sg', useTmux: true)]);
+      final settings = SettingsController(persist: false);
 
-    await tester.pumpWidget(
-      MainApp(store: store, settingsController: settings),
-    );
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        MainApp(store: store, settingsController: settings),
+      );
+      await tester.pumpAndSettle();
 
-    expect(settings.settings.themeMode, ThemeMode.system);
+      expect(settings.settings.themeMode, ThemeMode.system);
+      expect(settings.settings.colorway, TermxColorway.iris);
 
-    await _tap(tester, find.byTooltip('外观与设置'));
-    expect(find.text('跟随系统'), findsOneWidget);
-    expect(find.text('浅色'), findsOneWidget);
-    expect(find.text('深色'), findsOneWidget);
+      await _tap(tester, find.byTooltip('外观与设置'));
+      expect(find.text('跟随系统'), findsOneWidget);
+      expect(find.text('浅色'), findsOneWidget);
+      expect(find.text('深色'), findsOneWidget);
+      expect(find.text('薰衣草'), findsOneWidget);
+      expect(find.text('晴空'), findsOneWidget);
+      expect(find.text('青柠'), findsOneWidget);
 
-    await _tap(tester, find.text('浅色'));
-    expect(settings.settings.themeMode, ThemeMode.light);
-    var scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
-    expect(
-      Theme.of(tester.element(find.byWidget(scaffold))).brightness,
-      Brightness.light,
-    );
-    expect(
-      TermxPalette.of(tester.element(find.byWidget(scaffold))).canvas,
-      TermxPalette.light.canvas,
-    );
+      await _tap(tester, find.text('浅色'));
+      expect(settings.settings.themeMode, ThemeMode.light);
+      var scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+      expect(
+        Theme.of(tester.element(find.byWidget(scaffold))).brightness,
+        Brightness.light,
+      );
+      expect(
+        TermxPalette.of(tester.element(find.byWidget(scaffold))).bg,
+        TermxPalette.lightIris.bg,
+      );
 
-    await _tap(tester, find.text('深色'));
-    expect(settings.settings.themeMode, ThemeMode.dark);
-    scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
-    expect(
-      Theme.of(tester.element(find.byWidget(scaffold))).brightness,
-      Brightness.dark,
-    );
-    expect(
-      TermxPalette.of(tester.element(find.byWidget(scaffold))).canvas,
-      TermxPalette.dark.canvas,
-    );
+      await _tap(tester, find.text('晴空'));
+      expect(settings.settings.colorway, TermxColorway.sky);
+      scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+      expect(
+        TermxPalette.of(tester.element(find.byWidget(scaffold))).accent,
+        TermxPalette.lightSky.accent,
+      );
 
-    await _tap(tester, find.text('跟随系统'));
-    expect(settings.settings.themeMode, ThemeMode.system);
-  });
+      await _tap(tester, find.text('深色'));
+      await _tap(tester, find.text('青柠'));
+      expect(settings.settings.themeMode, ThemeMode.dark);
+      expect(settings.settings.colorway, TermxColorway.mint);
+      scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+      expect(
+        TermxPalette.of(tester.element(find.byWidget(scaffold))).bg,
+        TermxPalette.darkMint.bg,
+      );
+      expect(
+        TermxPalette.of(tester.element(find.byWidget(scaffold))).accent,
+        TermxPalette.darkMint.accent,
+      );
 
-  testWidgets('extra keys bar sends common keys without tmux toggle or paste', (
+      await _tap(tester, find.text('跟随系统'));
+      expect(settings.settings.themeMode, ThemeMode.system);
+    },
+  );
+
+  testWidgets('dual-mode ExtraKeysBar supports Browse pill and 18-key Typing bar', (
     tester,
   ) async {
     final controller = VirtualKeyboardController();
     final sentKeys = <TerminalKey>[];
     final sentText = <String>[];
     var keyboardToggled = false;
+    var monitorOpened = false;
+    var sftpOpened = false;
 
+    // 1. Browse Mode (40px floating pill)
     await tester.pumpWidget(
       MaterialApp(
         theme: TermxTheme.dark(),
@@ -381,6 +471,9 @@ void main() {
             controller: controller,
             enabled: true,
             hapticsEnabled: false,
+            keyboardUp: false,
+            onOpenMonitor: () => monitorOpened = true,
+            onOpenSftp: () => sftpOpened = true,
             onSendKey: sentKeys.add,
             onSendText: sentText.add,
             onToggleKeyboard: () => keyboardToggled = true,
@@ -392,42 +485,302 @@ void main() {
     expect(find.text('KEYS'), findsNothing);
     expect(find.text('TMUX'), findsNothing);
     expect(find.byTooltip('粘贴剪贴板'), findsNothing);
+    expect(find.byTooltip('服务器状态'), findsOneWidget);
+    expect(find.byTooltip('文件管理'), findsOneWidget);
 
     await _tap(tester, find.text('ESC'));
     await _tap(tester, find.byTooltip('上方向键'));
-    expect(sentKeys, [TerminalKey.escape, TerminalKey.arrowUp]);
+    await _tap(tester, find.byTooltip('回车'));
+    expect(sentKeys, [
+      TerminalKey.escape,
+      TerminalKey.arrowUp,
+      TerminalKey.enter,
+    ]);
+    await _tap(tester, find.text('^C'));
+    expect(sentText, ['\x03']);
+    await _tap(tester, find.byTooltip('服务器状态'));
+    await _tap(tester, find.byTooltip('文件管理'));
+    await _tap(tester, find.byTooltip('切换软键盘'));
+    expect(monitorOpened, isTrue);
+    expect(sftpOpened, isTrue);
+    expect(keyboardToggled, isTrue);
+
+    // 2. Typing Mode (keyboardUp: true -> 18 keys, hides Monitor & SFTP)
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: TermxTheme.dark(),
+        home: Scaffold(
+          body: ExtraKeysBar(
+            controller: controller,
+            enabled: true,
+            hapticsEnabled: false,
+            keyboardUp: true,
+            onOpenMonitor: () {},
+            onOpenSftp: () {},
+            onSendKey: sentKeys.add,
+            onSendText: sentText.add,
+            onToggleKeyboard: () {},
+          ),
+        ),
+      ),
+    );
+    expect(find.byTooltip('服务器状态'), findsNothing);
+    expect(find.byTooltip('文件管理'), findsNothing);
 
     await _tap(tester, find.text('CTRL'));
     expect(controller.ctrl, ModifierState.armed);
     await _tap(tester, find.text('CTRL'));
     expect(controller.ctrl, ModifierState.locked);
-
-    await _tap(tester, find.text('^C'));
-    expect(sentText, ['\x03']);
-
-    await _tap(tester, find.byTooltip('切换软键盘'));
-    expect(keyboardToggled, isTrue);
   });
 
-  testWidgets('host deck renders Bento actions without search bar or FAB', (
+  testWidgets(
+    'home renders sculpted host sheet, quick pill, and 1:1 left-swipe actions',
+    (tester) async {
+      final store = _HostStore([
+        _host('prod-api-01', useTmux: true, pinned: true),
+        _host('gpu-train-box', useTmux: true),
+        _host('staging-db'),
+      ]);
+      await tester.pumpWidget(
+        MainApp(
+          store: store,
+          settingsController: SettingsController(persist: false),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TextField), findsNothing);
+      expect(find.byType(FloatingActionButton), findsNothing);
+      expect(find.byTooltip('添加主机'), findsOneWidget);
+      expect(find.text('临时连接'), findsOneWidget);
+      expect(find.text('prod-api-01'), findsOneWidget);
+      expect(find.text('gpu-train-box'), findsOneWidget);
+      expect(find.text('staging-db'), findsOneWidget);
+
+      // Left-swipe inside safe zone reveals `资源` and `文件` action tiles.
+      final rowCenter = tester.getCenter(find.text('prod-api-01'));
+      await tester.dragFrom(
+        Offset(rowCenter.dx + 120, rowCenter.dy),
+        const Offset(-140, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('资源').hitTestable(), findsOneWidget);
+      expect(find.text('文件').hitTestable(), findsOneWidget);
+    },
+  );
+
+  test('ServerMonitorParser parses real Linux /proc sections & delta rates', () {
+    final parser = ServerMonitorParser();
+    const sample1 = '''
+===OS===
+Ubuntu 24.04.1 LTS
+===UPTIME===
+3607200.12 7200000.00
+===LOAD===
+0.14 0.19 0.20 1/210 12345
+===CPU===
+cpu  1000 0 500 8500 0 0 0 0
+===CORES===
+8
+===TEMP===
+42000
+===MEM===
+MemTotal: 16777216
+MemAvailable: 6039797
+===DISK===
+/dev/nvme0n1p1 167772160 53687091 107374182 32% /
+===NET===
+eth0 10485760 2097152
+''';
+    const sample2 = '''
+===OS===
+Ubuntu 24.04.1 LTS
+===UPTIME===
+3607202.12 7200000.00
+===LOAD===
+0.14 0.19 0.20 1/210 12345
+===CPU===
+cpu  1200 0 600 9200 0 0 0 0
+===CORES===
+8
+===TEMP===
+42000
+===MEM===
+MemTotal: 16777216
+MemAvailable: 6039797
+===DISK===
+/dev/nvme0n1p1 167772160 53687091 107374182 32% /
+===NET===
+eth0 14680064 4194304
+''';
+    final t0 = DateTime(2026, 12, 6, 10, 0, 0);
+    final first = parser.parse(sample1, rttMs: 14, now: t0);
+    expect(first.osName, 'Ubuntu 24.04.1');
+    expect(first.uptimeLabel, '41d 18h');
+    expect(first.loadAverage, '0.14 0.19 0.20');
+    expect(first.coresLabel, '8 vCPU · 42°C');
+    expect(first.memPercent, 64);
+    expect(first.diskPercent, 32);
+
+    final second = parser.parse(
+      sample2,
+      rttMs: 12,
+      now: t0.add(const Duration(seconds: 2)),
+    );
+    // CPU delta: totalDiff = 1000, idleDiff = 700 -> 30%
+    expect(second.cpuPercent, 30);
+    // Net delta over 2s: rx +4MB -> 2.0 MB/s, tx +2MB -> 1.0 MB/s
+    expect(second.netDownMbps, closeTo(2.0, 0.05));
+    expect(second.netUpMbps, closeTo(1.0, 0.05));
+    expect(second.netSubLabel, contains('12ms RTT'));
+  });
+
+  testWidgets('ServerMonitorSheet renders 2x2 Bento metrics with zero htop button', (
     tester,
   ) async {
-    final store = _HostStore([
-      _host('prod-api-01', useTmux: true, pinned: true),
-      _host('gpu-train-box', useTmux: true),
-      _host('staging-db'),
-    ]);
+    const telemetry = ServerTelemetry(
+      osName: 'Ubuntu 24.04',
+      uptimeLabel: '41d 18h',
+      loadAverage: '0.14 0.19 0.20',
+      cpuPercent: 18,
+      cpuHistory: [12, 16, 18, 15, 18],
+      coresLabel: '8 vCPU · 42°C',
+      memPercent: 64,
+      memSubLabel: '10.2 GB / 16.0 GB',
+      diskPercent: 32,
+      diskSubLabel: '51.2 GB / 160 GB · nvme0n1',
+      netDownMbps: 2.4,
+      netUpMbps: 0.8,
+      netHistory: [1.5, 2.0, 2.4],
+      netSubLabel: '↑ 0.8 MB/s · eth0 · 14ms RTT',
+    );
     await tester.pumpWidget(
-      MainApp(store: store, settingsController: SettingsController(persist: false)),
+      MaterialApp(
+        theme: TermxTheme.light(),
+        home: Scaffold(
+          body: ServerMonitorSheet(
+            host: _host('prod-sg'),
+            getLease: () => null,
+            initialTelemetry: telemetry,
+          ),
+        ),
+      ),
     );
     await tester.pumpAndSettle();
 
-    expect(find.byType(TextField), findsNothing);
-    expect(find.byType(FloatingActionButton), findsNothing);
-    expect(find.text('快速连接'), findsOneWidget);
-    expect(find.text('添加主机'), findsOneWidget);
-    expect(find.text('HOSTS · 3'), findsOneWidget);
-    expect(find.text('3 台主机'), findsOneWidget);
+    expect(find.text('运行健康'), findsOneWidget);
+    expect(find.text('CPU'), findsOneWidget);
+    expect(find.text('18%'), findsOneWidget);
+    expect(find.text('内存'), findsOneWidget);
+    expect(find.text('64%'), findsOneWidget);
+    expect(find.text('磁盘'), findsOneWidget);
+    expect(find.text('32%'), findsOneWidget);
+    expect(find.text('网络'), findsOneWidget);
+    expect(find.textContaining('htop'), findsNothing);
+  });
+
+  testWidgets(
+    'SftpPane renders unified list without search bar and hides dotfiles until Eye tapped',
+    (tester) async {
+      final now = DateTime.now();
+      final backend = _FakeSftpBackend({
+        '/srv/app': [
+          SftpEntry(
+            name: 'config',
+            fullPath: '/srv/app/config',
+            kind: SftpEntryKind.dir,
+            sizeBytes: 0,
+            permissions: 'drwxr-xr-x',
+            modifiedAt: now,
+          ),
+          SftpEntry(
+            name: '.git',
+            fullPath: '/srv/app/.git',
+            kind: SftpEntryKind.dir,
+            sizeBytes: 0,
+            permissions: 'drwxr-xr-x',
+            modifiedAt: now,
+          ),
+          SftpEntry(
+            name: 'docker-compose.yml',
+            fullPath: '/srv/app/docker-compose.yml',
+            kind: SftpEntryKind.code,
+            sizeBytes: 2480,
+            permissions: '-rw-r--r--',
+            modifiedAt: now,
+          ),
+          SftpEntry(
+            name: '.env.production',
+            fullPath: '/srv/app/.env.production',
+            kind: SftpEntryKind.code,
+            sizeBytes: 512,
+            permissions: '-rw-------',
+            modifiedAt: now,
+          ),
+        ],
+        '/srv/app/.git': [
+          SftpEntry(
+            name: 'HEAD',
+            fullPath: '/srv/app/.git/HEAD',
+            kind: SftpEntryKind.code,
+            sizeBytes: 23,
+            permissions: '-rw-r--r--',
+            modifiedAt: now,
+          ),
+        ],
+      }, contents: const {'/srv/app/.git/HEAD': 'ref: refs/heads/main\n'});
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: TermxTheme.light(),
+          home: Scaffold(
+            body: SftpPane(
+              host: _host('prod'),
+              isConnected: true,
+              getLease: () => null,
+              onBackToTerminal: () {},
+              backendOverride: backend,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Zero search box
+      expect(find.byType(TextField), findsNothing);
+      // Hidden dotfiles excluded by default
+      expect(find.text('2 项'), findsOneWidget);
+      expect(find.text('config/'), findsOneWidget);
+      expect(find.text('docker-compose.yml'), findsOneWidget);
+      expect(find.text('.git/'), findsNothing);
+      expect(find.text('.env.production'), findsNothing);
+
+      // Directories appear above files in the unified card
+      expect(
+        tester.getTopLeft(find.text('config/')).dy,
+        lessThan(tester.getTopLeft(find.text('docker-compose.yml')).dy),
+      );
+
+      // Tap Eye toggle -> reveals .git/ and .env.production and updates count
+      await _tap(tester, find.byTooltip('显示隐藏文件'));
+      expect(find.text('4 项'), findsOneWidget);
+      expect(find.text('.git/'), findsOneWidget);
+      expect(find.text('.env.production'), findsOneWidget);
+
+      // Enter .git/ directory and return via ..
+      await _tap(tester, find.text('.git/'));
+      expect(find.text('HEAD'), findsOneWidget);
+      expect(find.text('..'), findsOneWidget);
+      await _tap(tester, find.text('..'));
+      expect(find.text('docker-compose.yml'), findsOneWidget);
+    },
+  );
+
+  test('computeSha256Hex matches standard NIST vector', () {
+    expect(
+      computeSha256Hex(Uint8List.fromList(utf8.encode('abc'))),
+      'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+    );
   });
 
   test('SshClientLease manages refcounts, markDead, and checkAlive', () async {
@@ -447,7 +800,6 @@ void main() {
     expect(lease.retain(), isFalse);
     expect(client.closeCount, 1);
 
-    // Releasing after markDead must not close client a second time.
     await lease.release();
     expect(client.closeCount, 1);
   });
@@ -511,16 +863,17 @@ void main() {
 
       final loadFuture = controller.load();
       controller.setThemeMode(ThemeMode.dark);
+      controller.setColorway(TermxColorway.sky);
       controller.setFontSize(15.0);
       controller.setFontSize(17.0);
       controller.setFontSize(19.0);
 
-      // Slow load finishes after local mutations: must NOT clobber user changes.
       loadCompleter.complete(
         const AppSettings(themeMode: ThemeMode.light, fontSize: 11.0),
       );
       await loadFuture;
       expect(controller.settings.themeMode, ThemeMode.dark);
+      expect(controller.settings.colorway, TermxColorway.sky);
       expect(controller.settings.fontSize, 19.0);
 
       saveGate.complete();
@@ -574,21 +927,31 @@ void main() {
 
     await _tap(tester, find.text('alpha'));
     await _tap(tester, find.text('取消'));
-    expect(_label('alpha · termx'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byTooltip('切换主机与会话'),
+        matching: find.text('alpha'),
+      ),
+      findsOneWidget,
+    );
 
     await _tap(tester, find.byTooltip('返回主机列表'));
     expect(find.byTooltip('已打开的会话'), findsOneWidget);
 
-    // Edit host name and verify open tab updates.
     await _tap(tester, find.byTooltip('主机选项'));
     await _tap(tester, find.text('编辑'));
     await tester.enterText(find.byType(TextFormField).first, 'alpha-v2');
     await _tap(tester, find.text('保存主机'));
 
     await _tap(tester, find.byTooltip('已打开的会话'));
-    expect(_label('alpha-v2 · termx'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byTooltip('切换主机与会话'),
+        matching: find.text('alpha-v2'),
+      ),
+      findsOneWidget,
+    );
 
-    // Delete host and verify open tab closes and both credential stores purge.
     await _tap(tester, find.byTooltip('返回主机列表'));
     await _tap(tester, find.byTooltip('主机选项'));
     await _tap(tester, find.text('删除'));
@@ -836,4 +1199,50 @@ void main() {
     expect(find.text('应用版本').hitTestable(), findsOneWidget);
     expect(version.hitTestable(), findsOneWidget);
   });
+
+  testWidgets(
+    '375x812 phone viewport renders Home, Settings, Monitor, SFTP, and safe-zone swipe with zero overflow',
+    (tester) async {
+      tester.view.physicalSize = const Size(375, 812);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final store = _HostStore([
+        _host('prod-sg-primary', useTmux: true, pinned: true, note: '核心 API'),
+        _host('dev-workstation', useTmux: true),
+      ]);
+      final settings = SettingsController(persist: false);
+      addTearDown(settings.dispose);
+
+      await tester.pumpWidget(
+        MainApp(store: store, settingsController: settings),
+      );
+      await tester.pumpAndSettle();
+
+      // Drag starting inside the 28px right edge safe-zone must NOT open swipe actions.
+      final rowY = tester.getCenter(find.text('prod-sg-primary')).dy;
+      await tester.dragFrom(Offset(365, rowY), const Offset(-140, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('资源').hitTestable(), findsNothing);
+
+      // Drag starting inside safe content area opens swipe actions cleanly.
+      await tester.dragFrom(Offset(260, rowY), const Offset(-140, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('资源').hitTestable(), findsOneWidget);
+      expect(find.text('文件').hitTestable(), findsOneWidget);
+
+      // Open Settings on narrow 375px phone (checks segmented controls, 5x2 palette grid & ruler).
+      await _tap(tester, find.byTooltip('外观与设置'));
+      expect(find.text('终端配色'), findsOneWidget);
+      expect(find.text('13.5 pt'), findsOneWidget);
+      await _tap(tester, find.byTooltip('关闭'));
+
+      // Open host -> Terminal workspace -> Topbar & Workspace More menu render cleanly.
+      await _tap(tester, find.text('prod-sg-primary'));
+      await _tap(tester, find.text('取消'));
+      await _tap(tester, find.byTooltip('终端选项'));
+      expect(find.text('纯净阅读模式'), findsOneWidget);
+      expect(find.text('28px 边缘安全区提示'), findsOneWidget);
+    },
+  );
 }

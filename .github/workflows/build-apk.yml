@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - main
+      - dev
   pull_request:
     branches:
       - main
+      - dev
   workflow_dispatch:
 
 concurrency:
@@ -65,7 +67,7 @@ jobs:
           fi
           badging="$("$build_tools/aapt" dump badging "$apk")"
           package_id="$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<< "$badging")"
-          if [[ "$package_id" != 'io.github.coxlong.termx' ]]; then
+          if [[ "$package_id" != 'io.github.coxlong.termx.debug' ]]; then
             echo "::error::Unexpected APK package name: $package_id"
             exit 1
           fi

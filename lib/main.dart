@@ -52,21 +52,24 @@ class _MainAppState extends State<MainApp> {
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: _settings,
-      builder: (context, _) => MaterialApp(
-        title: 'TermX',
-        debugShowCheckedModeBanner: false,
-        theme: TermxTheme.light(),
-        darkTheme: TermxTheme.dark(),
-        themeMode: _settings.settings.themeMode,
-        builder: (context, child) {
-          final brightness = Theme.of(context).brightness;
-          return AnnotatedRegion<SystemUiOverlayStyle>(
-            value: TermxTheme.overlayStyleFor(brightness),
-            child: child ?? const SizedBox.shrink(),
-          );
-        },
-        home: HostList(store: _store, settingsController: _settings),
-      ),
+      builder: (context, _) {
+        final colorway = _settings.settings.colorway;
+        return MaterialApp(
+          title: 'TermX',
+          debugShowCheckedModeBanner: false,
+          theme: TermxTheme.light(colorway),
+          darkTheme: TermxTheme.dark(colorway),
+          themeMode: _settings.settings.themeMode,
+          builder: (context, child) {
+            final brightness = Theme.of(context).brightness;
+            return AnnotatedRegion<SystemUiOverlayStyle>(
+              value: TermxTheme.overlayStyleFor(brightness, colorway),
+              child: child ?? const SizedBox.shrink(),
+            );
+          },
+          home: HostList(store: _store, settingsController: _settings),
+        );
+      },
     );
   }
 }

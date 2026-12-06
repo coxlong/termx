@@ -258,6 +258,25 @@ class SshConnection {
     }
   }
 
+  Future<void> renameTmuxSession(String currentName, String newName) async {
+    final client = _lease?.client;
+    if (client == null || !isConnected) {
+      throw StateError('SSH connection is closed');
+    }
+    final trimmed = newName.trim();
+    if (trimmed.isEmpty || validateTmuxSessionName(trimmed) != null) {
+      throw ArgumentError.value(newName, 'newName', 'Invalid tmux session name');
+    }
+    final result = await client
+        .runWithResult(
+          'exec tmux rename-session -t ${_shellQuoteTmuxArg(currentName)} ${_shellQuoteTmuxArg(trimmed)}',
+        )
+        .timeout(const Duration(seconds: 5));
+    if (result.exitCode != 0 || result.exitSignal != null) {
+      throw StateError('Unable to rename tmux session');
+    }
+  }
+
   Future<bool> checkAlive() async {
     final lease = _lease;
     if (lease == null || _closed) return false;

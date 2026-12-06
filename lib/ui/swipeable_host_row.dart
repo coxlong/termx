@@ -1,0 +1,323 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../theme/termx_theme.dart';
+
+/// In-Place 1:1 Morphing Left-Swipe Host Row (v0.4.0).
+/// Keeps host name & address anchored on left while smoothly fading out right
+/// session pills and springing in sculpted vertical `资源` & `文件` action tiles.
+/// Respects the 28px L/R OS edge-back safe zones.
+class SwipeableHostRow extends StatefulWidget {
+  const SwipeableHostRow({
+    super.key,
+    required this.isSwiped,
+    required this.onSwipeChanged,
+    required this.onOpenMonitor,
+    required this.onOpenSftp,
+    required this.leftContent,
+    required this.rightContent,
+    this.onTapRow,
+    this.onLongPressRow,
+    this.enabled = true,
+  });
+
+  final bool isSwiped;
+  final ValueChanged<bool> onSwipeChanged;
+  final VoidCallback onOpenMonitor;
+  final VoidCallback onOpenSftp;
+  final Widget leftContent;
+  final Widget rightContent;
+  final VoidCallback? onTapRow;
+  final VoidCallback? onLongPressRow;
+  final bool enabled;
+
+  @override
+  State<SwipeableHostRow> createState() => _SwipeableHostRowState();
+}
+
+class _SwipeableHostRowState extends State<SwipeableHostRow>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _anim = AnimationController(
+    vsync: this,
+    value: widget.isSwiped ? 1.0 : 0.0,
+    duration: TermxMotion.med,
+  );
+
+  double _overDrag = 0;
+  bool _dragging = false;
+  bool _edgeBlocked = false;
+  double _startValue = 0;
+  double _dragDx = 0;
+
+  @override
+  void didUpdateWidget(covariant SwipeableHostRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isSwiped != widget.isSwiped && !_dragging) {
+      _animateTo(widget.isSwiped ? 1.0 : 0.0);
+    }
+  }
+
+  void _animateTo(double target) {
+    _overDrag = 0;
+    _anim.animateTo(
+      target,
+      duration: TermxMotion.med,
+      curve: target > 0.5 ? TermxMotion.spring : TermxMotion.ease,
+    );
+  }
+
+  void _onDragStart(DragStartDetails details) {
+    if (!widget.enabled) return;
+    final screenW = MediaQuery.sizeOf(context).width;
+    final gx = details.globalPosition.dx;
+    if (gx < TermxSpacing.safeEdge || gx > screenW - TermxSpacing.safeEdge) {
+      _edgeBlocked = true;
+      return;
+    }
+    _edgeBlocked = false;
+    _dragging = true;
+    _startValue = _anim.value;
+    _dragDx = 0;
+    _overDrag = 0;
+    _anim.stop();
+  }
+
+  void _onDragUpdate(DragUpdateDetails details) {
+    if (!widget.enabled || _edgeBlocked || !_dragging) return;
+    _dragDx += details.delta.dx;
+    final rawPx = -_startValue * TermxSpacing.rowSwipeWidth + _dragDx;
+    if (rawPx >= 0) {
+      _overDrag = 0;
+      _anim.value = 0;
+    } else if (-rawPx <= TermxSpacing.rowSwipeWidth) {
+      _overDrag = 0;
+      _anim.value = (-rawPx / TermxSpacing.rowSwipeWidth).clamp(0.0, 1.0);
+    } else {
+      _anim.value = 1.0;
+      _overDrag = ((-rawPx - TermxSpacing.rowSwipeWidth) * 0.24).clamp(
+        0.0,
+        22.0,
+      );
+      setState(() {});
+    }
+  }
+
+  void _onDragEnd(DragEndDetails details) {
+    if (_edgeBlocked || !_dragging) return;
+    _dragging = false;
+    final vx = details.velocity.pixelsPerSecond.dx;
+    final fastOpen = vx < -320;
+    final fastClose = vx > 320;
+    final shouldOpen = !fastClose && (fastOpen || _anim.value >= 0.42);
+    _animateTo(shouldOpen ? 1.0 : 0.0);
+    if (shouldOpen != widget.isSwiped) {
+      widget.onSwipeChanged(shouldOpen);
+    }
+  }
+
+  void _onDragCancel() {
+    if (!_dragging) return;
+    _dragging = false;
+    _animateTo(widget.isSwiped ? 1.0 : 0.0);
+  }
+
+  @override
+  void dispose() {
+    _anim.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TermxPalette.of(context);
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onHorizontalDragStart: _onDragStart,
+      onHorizontalDragUpdate: _onDragUpdate,
+      onHorizontalDragEnd: _onDragEnd,
+      onHorizontalDragCancel: _onDragCancel,
+      onTap: !widget.enabled
+          ? null
+          : () {
+              if (widget.isSwiped || _anim.value > 0.1) {
+                widget.onSwipeChanged(false);
+                _animateTo(0);
+              } else {
+                widget.onTapRow?.call();
+              }
+            },
+      onLongPress: !widget.enabled || widget.isSwiped
+          ? null
+          : widget.onLongPressRow,
+      child: ClipRect(
+        child: AnimatedBuilder(
+          animation: _anim,
+          builder: (context, _) {
+            final p = _anim.value.clamp(0.0, 1.0);
+            final leftShift = -p * 4.0 - _overDrag * 0.14;
+            final rightShift = -p * 24.0;
+            final rightScale = 1.0 - p * 0.08;
+            final rightOpacity = (1.0 - p * 1.6).clamp(0.0, 1.0);
+            final trayShift =
+                (1.0 - p) * TermxSpacing.rowSwipeWidth - _overDrag * 0.2;
+            final trayOpacity = (p * 1.35).clamp(0.0, 1.0);
+            final tileScale = 0.86 + p * 0.14;
+
+            return Stack(
+              alignment: Alignment.centerLeft,
+              children: [
+                ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minHeight: TermxSizes.hostRowMinHeight,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: TermxSpacing.cardP,
+                      vertical: 11,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Transform.translate(
+                            offset: Offset(leftShift, 0),
+                            child: widget.leftContent,
+                          ),
+                        ),
+                        const SizedBox(width: TermxSpacing.s2),
+                        IgnorePointer(
+                          ignoring: p > 0.35,
+                          child: Opacity(
+                            opacity: rightOpacity,
+                            child: Transform.translate(
+                              offset: Offset(rightShift, 0),
+                              child: Transform.scale(
+                                scale: rightScale,
+                                child: widget.rightContent,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: TermxSpacing.rowActionsWidth,
+                  child: IgnorePointer(
+                    ignoring: p < 0.35,
+                    child: Opacity(
+                      opacity: trayOpacity,
+                      child: Transform.translate(
+                        offset: Offset(trayShift, 0),
+                        child: Container(
+                          padding: const EdgeInsets.fromLTRB(22, 0, 12, 0),
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.centerLeft,
+                              end: Alignment.centerRight,
+                              colors: [
+                                palette.card.withValues(alpha: 0),
+                                palette.card,
+                                palette.card,
+                              ],
+                              stops: const [0.0, 0.14, 1.0],
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Transform.scale(
+                                  scale: tileScale,
+                                  child: _SwipeActionTile(
+                                    icon: Icons.monitor_heart_outlined,
+                                    label: '资源',
+                                    background: palette.liveSoft,
+                                    foreground: palette.okInk,
+                                    onTap: () {
+                                      widget.onSwipeChanged(false);
+                                      _animateTo(0);
+                                      widget.onOpenMonitor();
+                                    },
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Transform.scale(
+                                  scale: tileScale,
+                                  child: _SwipeActionTile(
+                                    icon: Icons.folder_outlined,
+                                    label: '文件',
+                                    background: palette.accentSoft,
+                                    foreground: palette.accent,
+                                    onTap: () {
+                                      widget.onSwipeChanged(false);
+                                      _animateTo(0);
+                                      widget.onOpenSftp();
+                                    },
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _SwipeActionTile extends StatelessWidget {
+  const _SwipeActionTile({
+    required this.icon,
+    required this.label,
+    required this.background,
+    required this.foreground,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color background;
+  final Color foreground;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: background,
+      borderRadius: TermxRadius.brSm,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: SizedBox(
+          height: TermxSizes.swipeActionHeight,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: TermxSizes.iconMd, color: foreground),
+              const SizedBox(height: TermxSpacing.s1),
+              Text(
+                label,
+                style: TermxTypography.meta(
+                  foreground,
+                  weight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

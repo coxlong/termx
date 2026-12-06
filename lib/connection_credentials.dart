@@ -39,10 +39,8 @@ Future<ConnectionCredentials?> showCredentialsSheet(
   String? savedPassword,
   String? initialError,
   bool allowRemember = true,
-}) => showModalBottomSheet<ConnectionCredentials>(
-  context: context,
-  isScrollControlled: true,
-  useSafeArea: true,
+}) => showTermxSheet<ConnectionCredentials>(
+  context,
   builder: (_) => CredentialsDialog(
     host: host,
     savedPrivateKey: savedPrivateKey,
@@ -205,92 +203,41 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
     final error = _error;
-    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
 
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + bottomInset),
+    return TermxSheetFrame(
+      title: _usesPassword ? '密码登录' : '密钥登录',
+      subtitle: widget.host.address,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          const SheetDragHandle(),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: palette.lavenderSoft,
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: Icon(
-                  _usesPassword ? Icons.password_rounded : Icons.key_rounded,
-                  size: 20,
-                  color: Theme.of(context).brightness == Brightness.dark
-                      ? palette.lavender
-                      : palette.obsidian,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _usesPassword ? '密码登录' : '密钥登录',
-                      style: TextStyle(
-                        fontSize: 17.5,
-                        fontWeight: FontWeight.w800,
-                        color: palette.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      widget.host.address,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: termxMonoStyle(
-                        fontSize: 12.5,
-                        color: palette.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
           if (!_usesPassword) ...[
             if (_usingSavedKey) ...[
               Container(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 10,
+                  horizontal: TermxSpacing.s3,
+                  vertical: TermxSpacing.s2,
                 ),
                 decoration: BoxDecoration(
-                  color: palette.lavenderSoft,
-                  borderRadius: BorderRadius.circular(14),
+                  color: palette.accentSoft,
+                  borderRadius: TermxRadius.brMd,
                 ),
                 child: Row(
                   children: [
                     Icon(
                       Icons.verified_user_outlined,
-                      size: 18,
-                      color: Theme.of(context).brightness == Brightness.dark
-                          ? palette.lavender
-                          : palette.obsidian,
+                      size: TermxSizes.iconStd,
+                      color: palette.accent,
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: TermxSpacing.s2),
                     Expanded(
                       child: Text(
                         _needsPassphrase
                             ? '使用已保存的私钥（需要口令）'
                             : '使用已保存的私钥',
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
-                          color: palette.textPrimary,
+                        style: TermxTypography.sub(
+                          palette.ink,
+                          weight: FontWeight.w600,
                         ),
                       ),
                     ),
@@ -301,22 +248,24 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
                   ],
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: TermxSpacing.stackGap),
             ] else ...[
               Row(
                 children: [
                   Text(
                     'SSH 私钥内容',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: palette.textSecondary,
+                    style: TermxTypography.sub(
+                      palette.ink2,
+                      weight: FontWeight.w600,
                     ),
                   ),
                   const Spacer(),
                   TextButton.icon(
                     onPressed: _busy ? null : _pasteKey,
-                    icon: const Icon(Icons.content_paste_rounded, size: 16),
+                    icon: const Icon(
+                      Icons.content_paste_rounded,
+                      size: TermxSizes.iconMd,
+                    ),
                     label: const Text('粘贴'),
                   ),
                 ],
@@ -326,7 +275,7 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
                 enabled: !_busy,
                 minLines: 4,
                 maxLines: 6,
-                style: termxMonoStyle(fontSize: 12, color: palette.textPrimary),
+                style: TermxTypography.mono(fontSize: 12, color: palette.ink),
                 keyboardType: TextInputType.multiline,
                 autocorrect: false,
                 enableSuggestions: false,
@@ -338,39 +287,48 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
                 onChanged: _changeKeyText,
               ),
               if (_pem != null) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: TermxSpacing.s2),
                 Row(
                   children: [
                     Icon(
                       Icons.check_circle_rounded,
-                      size: 15,
-                      color: palette.connected,
+                      size: TermxSizes.iconSm,
+                      color: palette.okInk,
                     ),
                     const SizedBox(width: 6),
                     Text(
                       _needsPassphrase ? '私钥格式有效 · 已加密' : '私钥格式有效 · 无口令',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: palette.connected,
+                      style: TermxTypography.meta(
+                        palette.okInk,
+                        weight: FontWeight.w600,
+                      ).copyWith(fontSize: 12),
+                    ),
+                  ],
+                ),
+              ],
+              if (widget.allowRemember) ...[
+                const SizedBox(height: TermxSpacing.stackGap),
+                TermxSettingsGroup(
+                  children: [
+                    TermxSettingsRow(
+                      label: '在此设备安全记住私钥',
+                      onTap: _busy
+                          ? null
+                          : () => setState(() => _remember = !_remember),
+                      trailing: TermxSpringSwitch(
+                        value: _remember,
+                        onChanged: _busy
+                            ? null
+                            : (value) => setState(() => _remember = value),
                       ),
                     ),
                   ],
                 ),
               ],
-              if (widget.allowRemember)
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: _remember,
-                  onChanged: _busy
-                      ? null
-                      : (value) => setState(() => _remember = value ?? false),
-                  title: const Text('在此设备安全记住私钥'),
-                  controlAffinity: ListTileControlAffinity.leading,
-                ),
             ],
           ],
           if (_usesPassword || _needsPassphrase) ...[
+            if (!_usesPassword) const SizedBox(height: TermxSpacing.stackGap),
             TextField(
               controller: _secret,
               enabled: !_busy,
@@ -380,7 +338,10 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
               enableSuggestions: false,
               decoration: InputDecoration(
                 labelText: _usesPassword ? 'SSH 登录密码' : '私钥口令',
-                prefixIcon: const Icon(Icons.lock_outline_rounded, size: 20),
+                prefixIcon: const Icon(
+                  Icons.lock_outline_rounded,
+                  size: TermxSizes.iconStd,
+                ),
                 suffixIcon: IconButton(
                   tooltip: _obscureSecret ? '显示' : '隐藏',
                   onPressed: () =>
@@ -389,74 +350,80 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
                     _obscureSecret
                         ? Icons.visibility_outlined
                         : Icons.visibility_off_outlined,
-                    size: 20,
+                    size: TermxSizes.iconStd,
                   ),
                 ),
               ),
               textInputAction: TextInputAction.done,
               onSubmitted: (_) => _submit(),
             ),
-            if (_usesPassword && widget.allowRemember)
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                value: _remember,
-                onChanged: _busy
-                    ? null
-                    : (value) => setState(() => _remember = value ?? false),
-                title: const Text('在此设备安全记住密码'),
-                controlAffinity: ListTileControlAffinity.leading,
+            if (_usesPassword && widget.allowRemember) ...[
+              const SizedBox(height: TermxSpacing.stackGap),
+              TermxSettingsGroup(
+                children: [
+                  TermxSettingsRow(
+                    label: '在此设备安全记住密码',
+                    onTap: _busy
+                        ? null
+                        : () => setState(() => _remember = !_remember),
+                    trailing: TermxSpringSwitch(
+                      value: _remember,
+                      onChanged: _busy
+                          ? null
+                          : (value) => setState(() => _remember = value),
+                    ),
+                  ),
+                ],
               ),
+            ],
           ],
           if (_busy) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: TermxSpacing.stackGap),
             const LinearProgressIndicator(),
           ],
           if (error != null)
             Container(
-              margin: const EdgeInsets.only(top: 12),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              margin: const EdgeInsets.only(top: TermxSpacing.stackGap),
+              padding: const EdgeInsets.symmetric(
+                horizontal: TermxSpacing.s3,
+                vertical: 10,
+              ),
               decoration: BoxDecoration(
-                color: palette.disconnected.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: palette.disconnected.withValues(alpha: 0.4),
-                ),
+                color: palette.dangerSoft,
+                borderRadius: TermxRadius.brSm,
               ),
               child: Row(
                 children: [
                   Icon(
                     Icons.error_outline_rounded,
-                    size: 18,
-                    color: palette.disconnected,
+                    size: TermxSizes.iconStd,
+                    color: palette.danger,
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: TermxSpacing.s2),
                   Expanded(
                     child: Text(
                       error,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: palette.disconnected,
-                      ),
+                      style: TermxTypography.sub(palette.danger),
                     ),
                   ),
                 ],
               ),
             ),
-          const SizedBox(height: 18),
+          const SizedBox(height: TermxSpacing.s4),
           Row(
             children: [
               Expanded(
-                child: OutlinedButton(
+                child: TermxSecondaryButton(
+                  label: '取消',
                   onPressed: () => Navigator.pop(context),
-                  child: const Text('取消'),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: TermxSpacing.itemGap),
               Expanded(
                 flex: 2,
-                child: FilledButton(
+                child: TermxPrimaryButton(
+                  label: '连接',
                   onPressed: _busy ? null : _submit,
-                  child: const Text('连接'),
                 ),
               ),
             ],
