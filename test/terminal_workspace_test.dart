@@ -27,6 +27,7 @@ import 'package:termx/terminal/virtual_keyboard.dart';
 import 'package:termx/theme/terminal_palettes.dart';
 import 'package:termx/theme/termx_theme.dart';
 import 'package:termx/tmux_session_dialog.dart';
+import 'package:termx/ui/common_widgets.dart';
 import 'package:xterm3/xterm.dart';
 
 class _HostStore implements HostStore {
@@ -453,9 +454,12 @@ void main() {
     final first = firstView.terminal;
     expect(find.text('termx'), findsOneWidget);
 
-    // Open a second tmux session via the Switcher sheet.
-    await _tap(tester, find.text('termx'));
+    // Open a second tmux session directly via the top-bar '+' button.
     await _tap(tester, find.byTooltip('新建会话'));
+    expect(find.text('logs'), findsNothing);
+    expect(find.text('build'), findsNothing);
+    expect(find.text('monitor'), findsNothing);
+    expect(find.text('shell'), findsNothing);
     await _tap(tester, find.text('创建并进入'));
     await _tap(tester, find.text('取消'));
     expect(find.text('termx-2'), findsOneWidget);
@@ -549,17 +553,14 @@ void main() {
     },
   );
 
-  testWidgets('dual-mode ExtraKeysBar supports Browse pill, Typing bar, and Paste', (
+  testWidgets('docked ExtraKeysBar supports main-style keys, modifiers, Paste, and SFTP folder shortcut', (
     tester,
   ) async {
     final controller = VirtualKeyboardController();
     final sentKeys = <TerminalKey>[];
     final sentText = <String>[];
-    var keyboardToggled = false;
-    var monitorOpened = false;
     var sftpOpened = false;
     var pasteCount = 0;
-    var minimized = false;
 
     await tester.pumpWidget(
       _app(
@@ -568,75 +569,33 @@ void main() {
             controller: controller,
             enabled: true,
             hapticsEnabled: false,
-            keyboardUp: false,
             onPaste: () => pasteCount++,
-            onOpenMonitor: () => monitorOpened = true,
             onOpenSftp: () => sftpOpened = true,
-            onMinimizeDock: () => minimized = true,
             onSendKey: sentKeys.add,
             onSendText: sentText.add,
-            onToggleKeyboard: () => keyboardToggled = true,
           ),
         ),
       ),
     );
 
-    expect(find.byTooltip('粘贴'), findsOneWidget);
-    expect(find.byTooltip('服务器状态'), findsOneWidget);
     expect(find.byTooltip('文件管理'), findsOneWidget);
-    expect(find.byTooltip('收起快捷键'), findsOneWidget);
-
-    await _tap(tester, find.byTooltip('收起快捷键'));
-    expect(minimized, isTrue);
+    expect(find.byTooltip('显示键盘'), findsNothing);
+    expect(find.byTooltip('收起快捷键'), findsNothing);
 
     await _tap(tester, find.text('ESC'));
     await _tap(tester, find.byTooltip('上'));
-    await _tap(tester, find.byTooltip('回车'));
-    await _tap(tester, find.byTooltip('粘贴'));
-    expect(sentKeys, [
-      TerminalKey.escape,
-      TerminalKey.arrowUp,
-      TerminalKey.enter,
-    ]);
-    expect(pasteCount, 1);
-
-    await _tap(tester, find.text('^C'));
-    expect(sentText, ['\x03']);
-    await _tap(tester, find.byTooltip('服务器状态'));
-    await _tap(tester, find.byTooltip('文件管理'));
-    await _tap(tester, find.byTooltip('显示键盘'));
-    expect(monitorOpened, isTrue);
-    expect(sftpOpened, isTrue);
-    expect(keyboardToggled, isTrue);
-
-    // Typing Mode: keeps Paste & modifiers, hides Monitor & SFTP
-    await tester.pumpWidget(
-      _app(
-        Scaffold(
-          body: ExtraKeysBar(
-            controller: controller,
-            enabled: true,
-            hapticsEnabled: false,
-            keyboardUp: true,
-            onPaste: () => pasteCount++,
-            onOpenMonitor: () {},
-            onOpenSftp: () {},
-            onSendKey: sentKeys.add,
-            onSendText: sentText.add,
-            onToggleKeyboard: () {},
-          ),
-        ),
-      ),
-    );
-    expect(find.byTooltip('服务器状态'), findsNothing);
-    expect(find.byTooltip('文件管理'), findsNothing);
-    await _tap(tester, find.byTooltip('粘贴'));
-    expect(pasteCount, 2);
-
     await _tap(tester, find.text('CTRL'));
     expect(controller.ctrl, ModifierState.armed);
     await _tap(tester, find.text('CTRL'));
     expect(controller.ctrl, ModifierState.locked);
+
+    await _tap(tester, find.text('^C'));
+    await _tap(tester, find.byTooltip('粘贴'));
+    await _tap(tester, find.byTooltip('文件管理'));
+    expect(sentKeys, [TerminalKey.escape, TerminalKey.arrowUp]);
+    expect(sentText, ['\x03']);
+    expect(pasteCount, 1);
+    expect(sftpOpened, isTrue);
   });
 
   testWidgets(
@@ -906,8 +865,15 @@ Darwin 24.1.0
       );
       await tester.pumpAndSettle();
 
-      // Zero search box; dotfiles hidden by default
+      // Zero search box; dotfiles hidden by default; opaque background
       expect(find.byType(TextField), findsNothing);
+      final canvasBoxes = tester.widgetList<ColoredBox>(
+        find.descendant(
+          of: find.byType(TermxCanvasBackground),
+          matching: find.byType(ColoredBox),
+        ),
+      );
+      expect(canvasBoxes.first.color.a, 1.0);
       expect(find.text('3 项'), findsOneWidget);
       expect(find.text('config'), findsOneWidget);
       expect(find.text('docker-compose.yml'), findsOneWidget);

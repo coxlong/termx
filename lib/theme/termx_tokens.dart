@@ -84,18 +84,19 @@ abstract final class TermxSizes {
   static const double ctrl = 32;
   static const double compactBtn = 34;
   static const double circleBtn = 38;
-  static const double dockBrowse = 40;
   static const double topBar = 42;
   static const double row = 44;
   static const double ruler = 46;
   static const double cta = 48;
+  static const double extraKeysBar = 48;
   static const double bar = 50;
   static const double fileRow = 54;
   static const double hostRow = 60;
 
   // Component geometry
   static const double dockKey = 28;
-  static const double dockKeyMinW = 26;
+  static const double extraKeyH = 34;
+  static const double extraKeyMinW = 36;
   static const double switchW = 46;
   static const double switchH = 28;
   static const double switchThumb = 22;
@@ -117,6 +118,7 @@ abstract final class TermxSizes {
   static const double iconXs = 14;
   static const double iconSm = 16;
   static const double iconMd = 18;
+  static const double iconBar = 20;
   static const double iconLg = 24;
   static const double iconXl = 36;
   static const double logoFooter = 18;

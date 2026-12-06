@@ -545,8 +545,10 @@ class SftpPaneState extends State<SftpPane> {
       sortMode: _sortMode,
     );
 
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     return TermxCanvasBackground(
       child: SafeArea(
+        bottom: false,
         child: Stack(
           children: [
             Column(
@@ -559,7 +561,9 @@ class SftpPaneState extends State<SftpPane> {
                     color: palette.accent,
                     child: ListView(
                       physics: const AlwaysScrollableScrollPhysics(),
-                      padding: TermxSpacing.paneScrollPadding,
+                      padding: TermxSpacing.paneScrollPadding.add(
+                        EdgeInsets.only(bottom: bottomInset),
+                      ),
                       children: [
                         _buildPathBar(palette),
                         const SizedBox(height: TermxSpacing.stackGap),
@@ -576,7 +580,7 @@ class SftpPaneState extends State<SftpPane> {
               Positioned(
                 left: TermxSpacing.pagePx,
                 right: TermxSpacing.pagePx,
-                bottom: TermxSpacing.s4,
+                bottom: bottomInset + TermxSpacing.s4,
                 child: _TransferPill(
                   label: _xferLabel!,
                   progress: _xferProgress,
@@ -592,7 +596,12 @@ class SftpPaneState extends State<SftpPane> {
     final l10n = context.l10n;
     return Container(
       height: TermxSizes.topBar,
-      padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s2),
+      padding: const EdgeInsets.fromLTRB(
+        TermxSpacing.s2,
+        0,
+        TermxSpacing.pagePx,
+        0,
+      ),
       child: Row(
         children: [
           Tooltip(
@@ -693,55 +702,54 @@ class SftpPaneState extends State<SftpPane> {
 
   Widget _buildPathBar(TermxPalette palette) {
     final crumbs = buildBreadcrumbs(_currentPath);
-    return Container(
+    return TermxCard(
+      radius: TermxRadius.brLg,
       padding: const EdgeInsets.symmetric(
         horizontal: TermxSpacing.s35,
-        vertical: TermxSpacing.s25,
+        vertical: TermxSpacing.s2,
       ),
-      decoration: BoxDecoration(
-        gradient: palette.heroGradient,
-        borderRadius: TermxRadius.brLg,
-        border: Border.all(color: palette.heroRing),
-        boxShadow: palette.heroShadow,
-      ),
-      child: SingleChildScrollView(
-        controller: _breadcrumbScroll,
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              '${widget.host.username}@${widget.host.name}',
-              style: TermxTypography.mono(
-                fontWeight: FontWeight.w500,
-                color: palette.heroUser,
+      child: Row(
+        children: [
+          Icon(
+            Icons.folder_open_rounded,
+            size: TermxSizes.iconSm,
+            color: palette.accent,
+          ),
+          const SizedBox(width: TermxSpacing.s2),
+          Expanded(
+            child: SingleChildScrollView(
+              controller: _breadcrumbScroll,
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var i = 0; i < crumbs.length; i++) ...[
+                    if (i > 1)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: TermxSpacing.s05,
+                        ),
+                        child: Text(
+                          '/',
+                          style: TermxTypography.mono(
+                            fontSize: TermxTypography.metaSize,
+                            color: palette.ink3.withValues(
+                              alpha: TermxOpacity.disabled,
+                            ),
+                          ),
+                        ),
+                      ),
+                    _PathCrumb(
+                      label: crumbs[i].label,
+                      isCurrent: i == crumbs.length - 1,
+                      onTap: () => _navigateTo(crumbs[i].path),
+                    ),
+                  ],
+                ],
               ),
             ),
-            Text(':', style: TermxTypography.mono(color: palette.heroMuted)),
-            for (var i = 0; i < crumbs.length; i++) ...[
-              if (i > 1)
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: TermxSpacing.s05,
-                  ),
-                  child: Text(
-                    '/',
-                    style: TermxTypography.mono(
-                      fontSize: TermxTypography.metaSize,
-                      color: palette.heroMuted.withValues(
-                        alpha: TermxOpacity.disabled,
-                      ),
-                    ),
-                  ),
-                ),
-              _PathCrumb(
-                label: crumbs[i].label,
-                isCurrent: i == crumbs.length - 1,
-                onTap: () => _navigateTo(crumbs[i].path),
-              ),
-            ],
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -960,24 +968,25 @@ class _PathCrumb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
-    return InkWell(
-      onTap: onTap,
+    return Material(
+      color: isCurrent ? palette.accentSoft : Colors.transparent,
       borderRadius: TermxRadius.brPill,
-      child: Container(
-        height: TermxSpacing.s6,
-        padding: EdgeInsets.symmetric(
-          horizontal: isCurrent ? TermxSpacing.s25 : TermxSpacing.s15,
-        ),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: isCurrent ? palette.heroGlassPill : Colors.transparent,
-          borderRadius: TermxRadius.brPill,
-        ),
-        child: Text(
-          label,
-          style: TermxTypography.mono(
-            fontWeight: isCurrent ? FontWeight.w600 : FontWeight.w400,
-            color: isCurrent ? palette.heroPath : palette.heroMuted,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          height: TermxSizes.chip - TermxSpacing.s1,
+          padding: EdgeInsets.symmetric(
+            horizontal: isCurrent ? TermxSpacing.s25 : TermxSpacing.s15,
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            label,
+            style: TermxTypography.mono(
+              fontSize: TermxTypography.subSize,
+              fontWeight: isCurrent ? FontWeight.w600 : FontWeight.w500,
+              color: isCurrent ? palette.accent : palette.ink2,
+            ),
           ),
         ),
       ),

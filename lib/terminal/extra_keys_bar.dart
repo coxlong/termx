@@ -7,9 +7,8 @@ import '../theme/terminal_palettes.dart';
 import '../theme/termx_theme.dart';
 import 'virtual_keyboard.dart';
 
-/// Compact dual-mode terminal dock:
-/// - Browse Mode: floating glass pill with quick keys, paste, monitor, SFTP & keyboard.
-/// - Keyboard-Up Mode: flush 19-key typing bar with CTRL/ALT modifiers, paste & dismiss.
+/// Full-width docked terminal extra-keys bar with comfortable keycaps,
+/// one-shot/locked CTRL & ALT modifiers, paste, and pinned SFTP folder shortcut.
 class ExtraKeysBar extends StatelessWidget {
   const ExtraKeysBar({
     super.key,
@@ -18,15 +17,11 @@ class ExtraKeysBar extends StatelessWidget {
     required this.hapticsEnabled,
     required this.onSendKey,
     required this.onSendText,
-    required this.onToggleKeyboard,
     this.terminalBrightness,
     this.chrome,
-    this.keyboardUp = false,
-    this.showExtraKeys = true,
+    this.bottomInset = 0,
     this.onPaste,
-    this.onOpenMonitor,
     this.onOpenSftp,
-    this.onMinimizeDock,
   });
 
   final VirtualKeyboardController controller;
@@ -34,15 +29,11 @@ class ExtraKeysBar extends StatelessWidget {
   final bool hapticsEnabled;
   final void Function(TerminalKey key) onSendKey;
   final void Function(String text) onSendText;
-  final VoidCallback onToggleKeyboard;
   final Brightness? terminalBrightness;
   final TermxTerminalChrome? chrome;
-  final bool keyboardUp;
-  final bool showExtraKeys;
+  final double bottomInset;
   final VoidCallback? onPaste;
-  final VoidCallback? onOpenMonitor;
   final VoidCallback? onOpenSftp;
-  final VoidCallback? onMinimizeDock;
 
   void _haptic({bool strong = false}) {
     if (!hapticsEnabled) return;
@@ -67,13 +58,11 @@ class ExtraKeysBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (keyboardUp && !showExtraKeys) return const SizedBox.shrink();
-
     final palette = TermxPalette.of(context);
     final l10n = context.l10n;
     final effectiveBrightness =
         terminalBrightness ?? Theme.of(context).brightness;
-    final resolvedChrome =
+    final c =
         chrome ??
         TerminalPaletteId.adaptive.resolveChrome(
           effectiveBrightness,
@@ -83,160 +72,56 @@ class ExtraKeysBar extends StatelessWidget {
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
-        if (keyboardUp) {
-          return _buildTypingBar(
-            palette,
-            resolvedChrome,
-            l10n,
-            controller.ctrl,
-            controller.alt,
-          );
-        }
-        return _buildBrowsePill(palette, resolvedChrome, l10n);
+        final ctrl = controller.ctrl;
+        final alt = controller.alt;
+
+        return Container(
+          padding: EdgeInsets.only(bottom: bottomInset),
+          decoration: BoxDecoration(
+            color: c.dock,
+            border: Border(top: BorderSide(color: c.line)),
+          ),
+          child: SizedBox(
+            height: TermxSizes.extraKeysBar,
+            child: Row(
+              children: [
+                Expanded(
+                  child: _fadeRightEdge(
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.only(
+                        left: TermxSpacing.s15,
+                        right: TermxSpacing.s3,
+                      ),
+                      child: Row(children: _buildKeys(c, l10n, ctrl, alt)),
+                    ),
+                  ),
+                ),
+                if (onOpenSftp != null) ...[
+                  Container(
+                    width: 1,
+                    height: TermxSpacing.s5,
+                    color: c.line,
+                  ),
+                  const SizedBox(width: TermxSpacing.s05),
+                  _UtilityIconButton(
+                    chrome: c,
+                    icon: Icons.folder_outlined,
+                    tooltip: l10n.keyFiles,
+                    onTap: () {
+                      _haptic();
+                      onOpenSftp!();
+                    },
+                  ),
+                  const SizedBox(width: TermxSpacing.s1),
+                ],
+              ],
+            ),
+          ),
+        );
       },
     );
   }
-
-  Widget _buildBrowsePill(
-    TermxPalette palette,
-    TermxTerminalChrome c,
-    TermxL10n l10n,
-  ) {
-    final pill = GestureDetector(
-      onVerticalDragEnd: onMinimizeDock == null
-          ? null
-          : (details) {
-              if ((details.primaryVelocity ?? 0) > 140) {
-                _haptic();
-                onMinimizeDock!();
-              }
-            },
-      child: Container(
-        height: TermxSizes.dockBrowse,
-        padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s15),
-        decoration: BoxDecoration(
-          color: c.pillBg,
-          borderRadius: TermxRadius.brPill,
-          border: Border.all(color: c.pillRing),
-          boxShadow: c.pillShadow,
-        ),
-        child: Row(
-          mainAxisSize: showExtraKeys ? MainAxisSize.max : MainAxisSize.min,
-          children: [
-            if (showExtraKeys) ...[
-              Expanded(
-                child: _fadeRightEdge(
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.only(right: TermxSpacing.s3),
-                    child: Row(children: _buildBrowseKeys(c, l10n)),
-                  ),
-                ),
-              ),
-              Container(
-                width: 1,
-                height: TermxSpacing.s4,
-                margin: const EdgeInsets.symmetric(horizontal: TermxSpacing.s05),
-                color: c.line,
-              ),
-            ],
-            if (onOpenMonitor != null)
-              _DockActionButton(
-                chrome: c,
-                palette: palette,
-                icon: Icons.monitor_heart_outlined,
-                tooltip: l10n.keyMonitor,
-                enabled: true,
-                onTap: () {
-                  _haptic();
-                  onOpenMonitor!();
-                },
-              ),
-            if (onOpenSftp != null)
-              _DockActionButton(
-                chrome: c,
-                palette: palette,
-                icon: Icons.folder_outlined,
-                tooltip: l10n.keyFiles,
-                enabled: true,
-                onTap: () {
-                  _haptic();
-                  onOpenSftp!();
-                },
-              ),
-            _DockActionButton(
-              chrome: c,
-              palette: palette,
-              icon: Icons.keyboard_alt_outlined,
-              tooltip: l10n.keyKeyboard,
-              primary: true,
-              enabled: enabled,
-              onTap: () {
-                _haptic();
-                onToggleKeyboard();
-              },
-            ),
-            if (onMinimizeDock != null)
-              _DockActionButton(
-                chrome: c,
-                palette: palette,
-                icon: Icons.chevron_right_rounded,
-                tooltip: l10n.collapseDock,
-                enabled: true,
-                compactWidth: true,
-                onTap: () {
-                  _haptic();
-                  onMinimizeDock!();
-                },
-              ),
-          ],
-        ),
-      ),
-    );
-
-    if (!showExtraKeys) return Align(alignment: Alignment.centerRight, child: pill);
-    return pill;
-  }
-
-  Widget _buildTypingBar(
-    TermxPalette palette,
-    TermxTerminalChrome c,
-    TermxL10n l10n,
-    ModifierState ctrl,
-    ModifierState alt,
-  ) => Container(
-    height: TermxSizes.circleBtn,
-    padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s15),
-    decoration: BoxDecoration(
-      color: c.dock,
-      border: Border(top: BorderSide(color: c.line)),
-    ),
-    child: Row(
-      children: [
-        Expanded(
-          child: _fadeRightEdge(
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.only(right: TermxSpacing.s3),
-              child: Row(children: _buildTypingKeys(c, l10n, ctrl, alt)),
-            ),
-          ),
-        ),
-        _DockActionButton(
-          chrome: c,
-          palette: palette,
-          icon: Icons.keyboard_arrow_down_rounded,
-          tooltip: l10n.keyHideKeyboard,
-          compactSquare: true,
-          enabled: enabled,
-          onTap: () {
-            _haptic();
-            onToggleKeyboard();
-          },
-        ),
-      ],
-    ),
-  );
 
   Widget _fadeRightEdge(Widget child) => ShaderMask(
     blendMode: BlendMode.dstIn,
@@ -244,41 +129,29 @@ class ExtraKeysBar extends StatelessWidget {
       begin: Alignment.centerLeft,
       end: Alignment.centerRight,
       colors: [Colors.black, Colors.black, Colors.transparent],
-      stops: [0.0, 0.90, 1.0],
+      stops: [0.0, 0.92, 1.0],
     ).createShader(rect),
     child: child,
   );
 
-  List<Widget> _buildBrowseKeys(TermxTerminalChrome c, TermxL10n l10n) => [
-    _CompactKeyCap(chrome: c, label: '^C', enabled: enabled, onTap: () => _sendRaw('\x03')),
-    _CompactKeyCap(chrome: c, label: 'ESC', enabled: enabled, onTap: () => _sendKey(TerminalKey.escape)),
-    _CompactKeyCap(chrome: c, label: '↑', tooltip: l10n.keyUp, enabled: enabled, onTap: () => _sendKey(TerminalKey.arrowUp)),
-    _CompactKeyCap(chrome: c, label: '↓', tooltip: l10n.keyDown, enabled: enabled, onTap: () => _sendKey(TerminalKey.arrowDown)),
-    _CompactKeyCap(chrome: c, icon: Icons.keyboard_return_rounded, tooltip: l10n.keyEnter, primary: true, enabled: enabled, onTap: () => _sendKey(TerminalKey.enter)),
-    _CompactKeyCap(chrome: c, label: 'TAB', enabled: enabled, onTap: () => _sendKey(TerminalKey.tab)),
-    if (onPaste != null)
-      _CompactKeyCap(
-        chrome: c,
-        icon: Icons.content_paste_rounded,
-        tooltip: l10n.keyPaste,
-        enabled: enabled,
-        onTap: () {
-          _haptic();
-          onPaste!();
-        },
-      ),
-    _CompactKeyCap(chrome: c, label: '←', tooltip: l10n.keyLeft, enabled: enabled, onTap: () => _sendKey(TerminalKey.arrowLeft)),
-    _CompactKeyCap(chrome: c, label: '→', tooltip: l10n.keyRight, enabled: enabled, onTap: () => _sendKey(TerminalKey.arrowRight)),
-  ];
-
-  List<Widget> _buildTypingKeys(
+  List<Widget> _buildKeys(
     TermxTerminalChrome c,
     TermxL10n l10n,
     ModifierState ctrl,
     ModifierState alt,
   ) => [
-    _CompactKeyCap(chrome: c, label: 'ESC', typingMode: true, enabled: enabled, onTap: () => _sendKey(TerminalKey.escape)),
-    _CompactKeyCap(chrome: c, label: 'TAB', typingMode: true, enabled: enabled, onTap: () => _sendKey(TerminalKey.tab)),
+    _KeyCap(
+      chrome: c,
+      label: 'ESC',
+      enabled: enabled,
+      onTap: () => _sendKey(TerminalKey.escape),
+    ),
+    _KeyCap(
+      chrome: c,
+      label: 'TAB',
+      enabled: enabled,
+      onTap: () => _sendKey(TerminalKey.tab),
+    ),
     _ModifierKeyCap(
       chrome: c,
       label: 'CTRL',
@@ -292,6 +165,41 @@ class ExtraKeysBar extends StatelessWidget {
         _haptic(strong: true);
         controller.lockCtrl();
       },
+    ),
+    _KeyCap(
+      chrome: c,
+      icon: Icons.keyboard_arrow_up_rounded,
+      tooltip: l10n.keyUp,
+      enabled: enabled,
+      onTap: () => _sendKey(TerminalKey.arrowUp),
+    ),
+    _KeyCap(
+      chrome: c,
+      icon: Icons.keyboard_arrow_down_rounded,
+      tooltip: l10n.keyDown,
+      enabled: enabled,
+      onTap: () => _sendKey(TerminalKey.arrowDown),
+    ),
+    _KeyCap(
+      chrome: c,
+      icon: Icons.keyboard_arrow_left_rounded,
+      tooltip: l10n.keyLeft,
+      enabled: enabled,
+      onTap: () => _sendKey(TerminalKey.arrowLeft),
+    ),
+    _KeyCap(
+      chrome: c,
+      icon: Icons.keyboard_arrow_right_rounded,
+      tooltip: l10n.keyRight,
+      enabled: enabled,
+      onTap: () => _sendKey(TerminalKey.arrowRight),
+    ),
+    _KeyCap(
+      chrome: c,
+      label: '^C',
+      accentColor: c.err,
+      enabled: enabled,
+      onTap: () => _sendRaw('\x03'),
     ),
     _ModifierKeyCap(
       chrome: c,
@@ -308,42 +216,62 @@ class ExtraKeysBar extends StatelessWidget {
       },
     ),
     if (onPaste != null)
-      _CompactKeyCap(
+      _KeyCap(
         chrome: c,
         icon: Icons.content_paste_rounded,
+        iconSize: TermxSizes.iconSm,
         tooltip: l10n.keyPaste,
-        typingMode: true,
         enabled: enabled,
         onTap: () {
           _haptic();
           onPaste!();
         },
       ),
-    _CompactKeyCap(chrome: c, label: '↑', tooltip: l10n.keyUp, typingMode: true, enabled: enabled, onTap: () => _sendKey(TerminalKey.arrowUp)),
-    _CompactKeyCap(chrome: c, label: '↓', tooltip: l10n.keyDown, typingMode: true, enabled: enabled, onTap: () => _sendKey(TerminalKey.arrowDown)),
-    _CompactKeyCap(chrome: c, label: '←', tooltip: l10n.keyLeft, typingMode: true, enabled: enabled, onTap: () => _sendKey(TerminalKey.arrowLeft)),
-    _CompactKeyCap(chrome: c, label: '→', tooltip: l10n.keyRight, typingMode: true, enabled: enabled, onTap: () => _sendKey(TerminalKey.arrowRight)),
-    _CompactKeyCap(chrome: c, label: '|', typingMode: true, enabled: enabled, onTap: () => _sendRaw('|')),
-    _CompactKeyCap(chrome: c, label: '/', typingMode: true, enabled: enabled, onTap: () => _sendRaw('/')),
-    _CompactKeyCap(chrome: c, label: '-', typingMode: true, enabled: enabled, onTap: () => _sendRaw('-')),
-    _CompactKeyCap(chrome: c, label: '~', typingMode: true, enabled: enabled, onTap: () => _sendRaw('~')),
-    _CompactKeyCap(chrome: c, label: '^C', typingMode: true, enabled: enabled, onTap: () => _sendRaw('\x03')),
-    _CompactKeyCap(chrome: c, label: 'HOME', typingMode: true, enabled: enabled, onTap: () => _sendKey(TerminalKey.home)),
-    _CompactKeyCap(chrome: c, label: 'END', typingMode: true, enabled: enabled, onTap: () => _sendKey(TerminalKey.end)),
-    _CompactKeyCap(chrome: c, label: 'PGUP', typingMode: true, enabled: enabled, onTap: () => _sendKey(TerminalKey.pageUp)),
-    _CompactKeyCap(chrome: c, label: 'PGDN', typingMode: true, enabled: enabled, onTap: () => _sendKey(TerminalKey.pageDown)),
-    _CompactKeyCap(chrome: c, label: '^D', typingMode: true, enabled: enabled, onTap: () => _sendRaw('\x04')),
+    _KeyCap(chrome: c, label: '|', enabled: enabled, onTap: () => _sendRaw('|')),
+    _KeyCap(chrome: c, label: '/', enabled: enabled, onTap: () => _sendRaw('/')),
+    _KeyCap(chrome: c, label: '-', enabled: enabled, onTap: () => _sendRaw('-')),
+    _KeyCap(chrome: c, label: '~', enabled: enabled, onTap: () => _sendRaw('~')),
+    _KeyCap(
+      chrome: c,
+      label: 'HOME',
+      enabled: enabled,
+      onTap: () => _sendKey(TerminalKey.home),
+    ),
+    _KeyCap(
+      chrome: c,
+      label: 'END',
+      enabled: enabled,
+      onTap: () => _sendKey(TerminalKey.end),
+    ),
+    _KeyCap(
+      chrome: c,
+      label: 'PGUP',
+      enabled: enabled,
+      onTap: () => _sendKey(TerminalKey.pageUp),
+    ),
+    _KeyCap(
+      chrome: c,
+      label: 'PGDN',
+      enabled: enabled,
+      onTap: () => _sendKey(TerminalKey.pageDown),
+    ),
+    _KeyCap(
+      chrome: c,
+      label: '^D',
+      enabled: enabled,
+      onTap: () => _sendRaw('\x04'),
+    ),
   ];
 }
 
-class _CompactKeyCap extends StatelessWidget {
-  const _CompactKeyCap({
+class _KeyCap extends StatelessWidget {
+  const _KeyCap({
     required this.chrome,
     this.label,
     this.icon,
+    this.iconSize,
     this.tooltip,
-    this.primary = false,
-    this.typingMode = false,
+    this.accentColor,
     required this.enabled,
     required this.onTap,
   });
@@ -351,57 +279,44 @@ class _CompactKeyCap extends StatelessWidget {
   final TermxTerminalChrome chrome;
   final String? label;
   final IconData? icon;
+  final double? iconSize;
   final String? tooltip;
-  final bool primary;
-  final bool typingMode;
+  final Color? accentColor;
   final bool enabled;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final bg = primary
-        ? chrome.dockActive
-        : (typingMode ? chrome.key : chrome.pillKey);
     final fg = !enabled
         ? chrome.chromeMuted.withValues(alpha: TermxOpacity.disabled)
-        : chrome.chrome;
+        : (accentColor ?? chrome.chrome);
 
     Widget cap = Padding(
-      padding: EdgeInsets.only(
-        right: typingMode ? TermxSpacing.s1 : TermxSpacing.s05,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s05 + 0.5),
       child: Material(
-        color: bg,
+        color: chrome.key,
         borderRadius: TermxRadius.brXs,
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: enabled ? onTap : null,
           child: Container(
-            height: TermxSizes.dockKey,
-            constraints: BoxConstraints(
-              minWidth: typingMode
-                  ? TermxSizes.dockKey
-                  : TermxSizes.dockKeyMinW,
-            ),
+            height: TermxSizes.extraKeyH,
+            constraints: const BoxConstraints(minWidth: TermxSizes.extraKeyMinW),
             padding: EdgeInsets.symmetric(
-              horizontal: typingMode ? TermxSpacing.s2 : TermxSpacing.s15,
+              horizontal: icon != null ? TermxSpacing.s15 : TermxSpacing.s25,
             ),
-            decoration: primary
-                ? BoxDecoration(
-                    borderRadius: TermxRadius.brXs,
-                    border: Border.all(color: chrome.accent, width: 1),
-                  )
-                : null,
+            decoration: BoxDecoration(
+              borderRadius: TermxRadius.brXs,
+              border: Border.all(color: chrome.line),
+            ),
             alignment: Alignment.center,
             child: icon != null
-                ? Icon(icon, size: TermxSizes.iconXs, color: fg)
+                ? Icon(icon, size: iconSize ?? TermxSizes.iconBar, color: fg)
                 : Text(
                     label!,
                     style: TermxTypography.mono(
-                      fontSize: TermxTypography.metaSize,
-                      fontWeight: primary
-                          ? FontWeight.w700
-                          : (typingMode ? FontWeight.w500 : FontWeight.w600),
+                      fontSize: TermxTypography.codeSize,
+                      fontWeight: FontWeight.w700,
                       color: fg,
                     ),
                   ),
@@ -448,7 +363,7 @@ class _ModifierKeyCap extends StatelessWidget {
         : chrome.chrome;
 
     return Padding(
-      padding: const EdgeInsets.only(right: TermxSpacing.s1),
+      padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s05 + 0.5),
       child: Material(
         color: bg,
         borderRadius: TermxRadius.brXs,
@@ -457,14 +372,16 @@ class _ModifierKeyCap extends StatelessWidget {
           onTap: enabled ? onTap : null,
           onLongPress: enabled ? onLongPress : null,
           child: Container(
-            height: TermxSizes.dockKey,
-            padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s2),
-            decoration: isArmed
-                ? BoxDecoration(
-                    borderRadius: TermxRadius.brXs,
-                    border: Border.all(color: chrome.accent, width: 1.5),
-                  )
-                : null,
+            height: TermxSizes.extraKeyH,
+            constraints: const BoxConstraints(minWidth: TermxSizes.extraKeyMinW),
+            padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s25),
+            decoration: BoxDecoration(
+              borderRadius: TermxRadius.brXs,
+              border: Border.all(
+                color: isArmed ? chrome.accent : chrome.line,
+                width: isArmed ? 1.5 : 1,
+              ),
+            ),
             alignment: Alignment.center,
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -472,10 +389,8 @@ class _ModifierKeyCap extends StatelessWidget {
                 Text(
                   label,
                   style: TermxTypography.mono(
-                    fontSize: TermxTypography.metaSize,
-                    fontWeight: (isLocked || isArmed)
-                        ? FontWeight.w700
-                        : FontWeight.w500,
+                    fontSize: TermxTypography.codeSize,
+                    fontWeight: FontWeight.w700,
                     color: fg,
                   ),
                 ),
@@ -502,65 +417,38 @@ class _ModifierKeyCap extends StatelessWidget {
   }
 }
 
-class _DockActionButton extends StatelessWidget {
-  const _DockActionButton({
+class _UtilityIconButton extends StatelessWidget {
+  const _UtilityIconButton({
     required this.chrome,
-    required this.palette,
     required this.icon,
     required this.tooltip,
-    required this.enabled,
     required this.onTap,
-    this.primary = false,
-    this.compactSquare = false,
-    this.compactWidth = false,
   });
 
   final TermxTerminalChrome chrome;
-  final TermxPalette palette;
   final IconData icon;
   final String tooltip;
-  final bool enabled;
   final VoidCallback onTap;
-  final bool primary;
-  final bool compactSquare;
-  final bool compactWidth;
 
   @override
-  Widget build(BuildContext context) {
-    final radius = compactSquare ? TermxRadius.brXs : TermxRadius.brPill;
-    final fg = primary
-        ? palette.btnPrimaryInk
-        : (enabled
-              ? chrome.chromeMuted
-              : chrome.chromeMuted.withValues(alpha: TermxOpacity.disabled));
-    return Padding(
-      padding: const EdgeInsets.only(left: TermxSpacing.s05),
-      child: Tooltip(
-        message: tooltip,
-        child: Container(
-          width: compactWidth ? TermxSizes.dockKeyMinW : TermxSizes.chip,
-          height: compactSquare ? TermxSizes.dockKey : TermxSizes.chip,
-          decoration: BoxDecoration(
-            color: primary
-                ? null
-                : (compactSquare ? chrome.key : Colors.transparent),
-            gradient: primary ? palette.accentGradient : null,
-            borderRadius: radius,
-            boxShadow: primary ? palette.accentGlowSm : null,
-          ),
-          child: Material(
-            color: Colors.transparent,
-            borderRadius: radius,
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: enabled ? onTap : null,
-              child: Center(
-                child: Icon(icon, size: TermxSizes.iconSm, color: fg),
-              ),
-            ),
+  Widget build(BuildContext context) => Tooltip(
+    message: tooltip,
+    child: Material(
+      color: Colors.transparent,
+      borderRadius: TermxRadius.brXs,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: SizedBox(
+          width: TermxSizes.circleBtn,
+          height: TermxSizes.circleBtn,
+          child: Icon(
+            icon,
+            size: TermxSizes.iconBar,
+            color: chrome.chromeMuted,
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
 }

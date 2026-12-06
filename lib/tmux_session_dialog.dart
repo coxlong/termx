@@ -9,8 +9,6 @@ import 'ui/common_widgets.dart';
 const defaultTmuxSession = 'termx';
 typedef TmuxSessionSelection = ({String? name});
 
-const _quickSessionPresets = <String>['logs', 'build', 'monitor', 'shell'];
-
 Future<TmuxSessionSelection?> showTmuxSessionSheet(
   BuildContext context, {
   required bool useTmux,
@@ -115,10 +113,6 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
         };
         final allNames = {...widget.localNames, ...remoteByName.keys};
         final suggested = _suggestName(allNames);
-        final presets = [
-          for (final p in _quickSessionPresets)
-            if (!allNames.contains(p)) p,
-        ];
 
         void submit() {
           if (!_useTmux) {
@@ -171,46 +165,6 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
                   },
                   onSubmitted: (_) => submit(),
                 ),
-                if (presets.isNotEmpty) ...[
-                  const SizedBox(height: TermxSpacing.stackGap),
-                  Wrap(
-                    spacing: TermxSpacing.itemGap,
-                    runSpacing: TermxSpacing.itemGap,
-                    children: [
-                      for (final preset in presets)
-                        Material(
-                          color: palette.chipBg,
-                          borderRadius: TermxRadius.brPill,
-                          clipBehavior: Clip.antiAlias,
-                          child: InkWell(
-                            onTap: () {
-                              _name.text = preset;
-                              setState(() => _error = null);
-                            },
-                            child: SizedBox(
-                              height: TermxSizes.compactBtn,
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: TermxSpacing.s35,
-                                ),
-                                child: Center(
-                                  widthFactor: 1,
-                                  child: Text(
-                                    preset,
-                                    style: TermxTypography.mono(
-                                      fontSize: TermxTypography.subSize,
-                                      fontWeight: FontWeight.w500,
-                                      color: palette.ink2,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
                 if (snapshot.connectionState == ConnectionState.waiting) ...[
                   const SizedBox(height: TermxSpacing.stackGap),
                   ClipRRect(

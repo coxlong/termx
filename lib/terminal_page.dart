@@ -151,7 +151,6 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
   final _tabs = <_TerminalTab>[];
   final _hostCredentials =
       <String, ({HostProfile host, ConnectionCredentials credentials})>{};
-  final _dockMinimized = ValueNotifier<bool>(false);
   final _sftpOpenedHostIds = <String>{};
   final _termDrag = _SafeDragTracker();
   final _sftpDrag = _SafeDragTracker();
@@ -261,7 +260,6 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
   @override
   void dispose() {
     _sftpSlide.dispose();
-    _dockMinimized.dispose();
     _hostCredentials.clear();
     super.dispose();
   }
@@ -649,13 +647,11 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
     await showTermxSheet<void>(
       context,
       builder: (sheetCtx) => ListenableBuilder(
-        listenable: Listenable.merge([
-          widget.settingsController,
-          _dockMinimized,
-        ]),
+        listenable: widget.settingsController,
         builder: (sheetCtx, _) {
           final l10n = sheetCtx.l10n;
           final palette = TermxPalette.of(sheetCtx);
+          final showExtraKeys = widget.settingsController.settings.showExtraKeys;
           return TermxSheetFrame(
             title: l10n.workspaceOptions,
             subtitle: '${active.host.name} / ${active.sessionLabel}',
@@ -755,10 +751,11 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                         size: TermxSizes.iconMd,
                         color: palette.ink2,
                       ),
-                      onTap: () => _dockMinimized.value = !_dockMinimized.value,
+                      onTap: () => widget.settingsController
+                          .setShowExtraKeys(!showExtraKeys),
                       trailing: TermxSpringSwitch(
-                        value: !_dockMinimized.value,
-                        onChanged: (show) => _dockMinimized.value = !show,
+                        value: showExtraKeys,
+                        onChanged: widget.settingsController.setShowExtraKeys,
                       ),
                     ),
                     TermxSettingsRow(
@@ -877,7 +874,7 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([widget.settingsController, _dockMinimized]),
+      listenable: widget.settingsController,
       builder: (context, _) {
         final settings = widget.settingsController.settings;
         final palette = TermxPalette.of(context);
@@ -887,6 +884,7 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
           settings.colorway,
         );
         final active = _active;
+        final activeConnected = active?.status == TerminalPaneStatus.connected;
         final screenW = MediaQuery.sizeOf(context).width;
         final showSftpMounted =
             active != null && _sftpOpenedHostIds.contains(active.host.id);
@@ -909,7 +907,10 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                     statusBarBrightness: chrome.isDark
                         ? Brightness.dark
                         : Brightness.light,
-                    systemNavigationBarColor: chrome.bg,
+                    systemNavigationBarColor:
+                        activeConnected && settings.showExtraKeys
+                        ? chrome.dock
+                        : chrome.bg,
                     systemNavigationBarIconBrightness: chrome.isDark
                         ? Brightness.light
                         : Brightness.dark,
@@ -1136,6 +1137,27 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
             ),
           ),
           Tooltip(
+            message: l10n.newSession,
+            child: InkWell(
+              onTap: active == null
+                  ? null
+                  : () {
+                      active.pane.currentState?.closeSoftKeyboard();
+                      unawaited(openNewSessionForHost(active.host));
+                    },
+              borderRadius: TermxRadius.brPill,
+              child: SizedBox(
+                width: TermxSizes.circleBtn,
+                height: TermxSizes.circleBtn,
+                child: Icon(
+                  Icons.add_rounded,
+                  size: TermxSizes.iconBar,
+                  color: chrome.chromeMuted,
+                ),
+              ),
+            ),
+          ),
+          Tooltip(
             message: l10n.terminalMenu,
             child: InkWell(
               onTap: active == null ? null : _openWorkspaceMoreSheet,
@@ -1206,9 +1228,6 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                         _pane == _WorkspacePane.term &&
                         tab == active,
                     keepConnectionActive: widget.isVisible && tab == active,
-                    dockMinimized: _dockMinimized.value,
-                    onSetDockMinimized: (v) => _dockMinimized.value = v,
-                    onOpenMonitor: _openMonitorSheet,
                     onOpenSftp: () => _setPane(_WorkspacePane.sftp),
                     onStatusChanged: (status) =>
                         _onPaneStatusChanged(tab, status),

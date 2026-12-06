@@ -31,9 +31,6 @@ class TerminalPane extends StatefulWidget {
     required this.tmuxSession,
     required this.isVisible,
     required this.keepConnectionActive,
-    required this.dockMinimized,
-    required this.onSetDockMinimized,
-    required this.onOpenMonitor,
     required this.onOpenSftp,
     required this.onStatusChanged,
     required this.onCloseTab,
@@ -50,9 +47,6 @@ class TerminalPane extends StatefulWidget {
   final String? tmuxSession;
   final bool isVisible;
   final bool keepConnectionActive;
-  final bool dockMinimized;
-  final ValueChanged<bool> onSetDockMinimized;
-  final VoidCallback onOpenMonitor;
   final VoidCallback onOpenSftp;
   final ValueChanged<TerminalPaneStatus> onStatusChanged;
   final VoidCallback onCloseTab;
@@ -322,21 +316,6 @@ class TerminalPaneState extends State<TerminalPane>
   void _scrollToBottom() {
     if (!_scrollController.hasClients) return;
     _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
-  }
-
-  void _toggleSoftKeyboard() {
-    final viewState = _terminalViewKey.currentState;
-    if (viewState == null) return;
-    final isOpen =
-        MediaQuery.viewInsetsOf(context).bottom > 40 ||
-        viewState.hasInputConnection;
-    if (isOpen) {
-      viewState.closeKeyboard();
-      _focusNode.unfocus();
-    } else {
-      widget.onSetDockMinimized(false);
-      viewState.requestKeyboard();
-    }
   }
 
   Future<ConnectionCredentials?> _tryAutoCredentials(
@@ -778,26 +757,22 @@ class TerminalPaneState extends State<TerminalPane>
     _scrollToBottom();
   }
 
-  Widget _buildDock({
+  Widget _buildExtraKeysBar({
     required AppSettings settings,
     required TermxTerminalChrome chrome,
     required bool connected,
-    required bool keyboardUp,
+    required double bottomInset,
   }) => ExtraKeysBar(
     controller: _virtualKeyboard,
     enabled: connected,
     hapticsEnabled: settings.hapticFeedback,
     terminalBrightness: chrome.brightness,
     chrome: chrome,
-    keyboardUp: keyboardUp,
-    showExtraKeys: settings.showExtraKeys,
+    bottomInset: bottomInset,
     onPaste: pasteClipboard,
-    onOpenMonitor: keyboardUp ? null : widget.onOpenMonitor,
-    onOpenSftp: keyboardUp ? null : widget.onOpenSftp,
-    onMinimizeDock: keyboardUp ? null : () => widget.onSetDockMinimized(true),
+    onOpenSftp: widget.onOpenSftp,
     onSendKey: _sendTerminalKey,
     onSendText: _sendTerminalText,
-    onToggleKeyboard: _toggleSoftKeyboard,
   );
 
   @override
@@ -836,26 +811,13 @@ class TerminalPaneState extends State<TerminalPane>
         final connected = _state == TerminalPaneStatus.connected;
         final kbUp = MediaQuery.viewInsetsOf(context).bottom > 40;
         final bottomInset = MediaQuery.paddingOf(context).bottom;
-        final browseBottom = bottomInset > 0
-            ? bottomInset + TermxSpacing.s1
-            : TermxSpacing.s25;
+        final showExtraKeysBar = connected && settings.showExtraKeys;
         final disconnectedBottom = bottomInset > 0
             ? bottomInset + TermxSpacing.s2
             : TermxSpacing.s3;
-        final showFloatingBrowseDock =
-            connected && !kbUp && !widget.dockMinimized;
-        final showRestoreCapsule = connected && !kbUp && widget.dockMinimized;
-        final floatClearance =
-            TermxSizes.dockBrowse + browseBottom + TermxSpacing.s2;
-        final collapsedClearance =
-            TermxSizes.peekPillH + browseBottom + TermxSpacing.s2;
-        final overlayBottom = kbUp
+        final overlayBottom = showExtraKeysBar || kbUp
             ? TermxSpacing.s3
-            : (showFloatingBrowseDock
-                  ? floatClearance
-                  : (showRestoreCapsule
-                        ? collapsedClearance
-                        : bottomInset + TermxSpacing.s4));
+            : bottomInset + TermxSpacing.s4;
 
         return Column(
           children: [
@@ -887,13 +849,9 @@ class TerminalPaneState extends State<TerminalPane>
                         TermxSpacing.s3,
                         TermxSpacing.s2,
                         TermxSpacing.s3,
-                        kbUp
+                        showExtraKeysBar || kbUp
                             ? TermxSpacing.s2
-                            : (showFloatingBrowseDock
-                                  ? floatClearance
-                                  : (showRestoreCapsule
-                                        ? collapsedClearance
-                                        : bottomInset + TermxSpacing.s3)),
+                            : bottomInset + TermxSpacing.s3,
                       ),
                       readOnly: !connected,
                       deleteDetection: true,
@@ -1058,104 +1016,15 @@ class TerminalPaneState extends State<TerminalPane>
                         ),
                       ),
                     ),
-                  if (connected && !kbUp)
-                    Positioned(
-                      left: TermxSpacing.s3,
-                      right: TermxSpacing.s3,
-                      bottom: browseBottom,
-                      child: AnimatedSwitcher(
-                        duration: TermxMotion.med,
-                        switchInCurve: TermxMotion.ease,
-                        switchOutCurve: TermxMotion.ease,
-                        transitionBuilder: (child, anim) => FadeTransition(
-                          opacity: anim,
-                          child: ScaleTransition(
-                            scale: Tween<double>(
-                              begin: 0.92,
-                              end: 1.0,
-                            ).animate(anim),
-                            alignment: Alignment.centerRight,
-                            child: child,
-                          ),
-                        ),
-                        child: widget.dockMinimized
-                            ? Align(
-                                key: const ValueKey('dock-collapsed'),
-                                alignment: Alignment.centerRight,
-                                child: GestureDetector(
-                                  onHorizontalDragEnd: (d) {
-                                    if ((d.primaryVelocity ?? 0) < -120) {
-                                      if (settings.hapticFeedback) {
-                                        HapticFeedback.selectionClick();
-                                      }
-                                      widget.onSetDockMinimized(false);
-                                    }
-                                  },
-                                  onVerticalDragEnd: (d) {
-                                    if ((d.primaryVelocity ?? 0) < -120) {
-                                      if (settings.hapticFeedback) {
-                                        HapticFeedback.selectionClick();
-                                      }
-                                      widget.onSetDockMinimized(false);
-                                    }
-                                  },
-                                  child: Tooltip(
-                                    message: l10n.expandDock,
-                                    child: Container(
-                                      width: TermxSizes.peekPillH,
-                                      height: TermxSizes.peekPillH,
-                                      decoration: BoxDecoration(
-                                        color: chrome.pillBg.withValues(
-                                          alpha: TermxOpacity.dim,
-                                        ),
-                                        shape: BoxShape.circle,
-                                        border: Border.all(
-                                          color: chrome.pillRing,
-                                        ),
-                                        boxShadow: chrome.pillShadow,
-                                      ),
-                                      child: Material(
-                                        color: Colors.transparent,
-                                        shape: const CircleBorder(),
-                                        clipBehavior: Clip.antiAlias,
-                                        child: InkWell(
-                                          onTap: () {
-                                            if (settings.hapticFeedback) {
-                                              HapticFeedback.selectionClick();
-                                            }
-                                            widget.onSetDockMinimized(false);
-                                          },
-                                          child: Icon(
-                                            Icons.chevron_left_rounded,
-                                            size: TermxSizes.iconMd,
-                                            color: chrome.chromeMuted,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              )
-                            : KeyedSubtree(
-                                key: const ValueKey('dock-expanded'),
-                                child: _buildDock(
-                                  settings: settings,
-                                  chrome: chrome,
-                                  connected: connected,
-                                  keyboardUp: false,
-                                ),
-                              ),
-                      ),
-                    ),
                 ],
               ),
             ),
-            if (kbUp && settings.showExtraKeys)
-              _buildDock(
+            if (showExtraKeysBar)
+              _buildExtraKeysBar(
                 settings: settings,
                 chrome: chrome,
                 connected: connected,
-                keyboardUp: true,
+                bottomInset: kbUp ? 0 : bottomInset,
               ),
           ],
         );

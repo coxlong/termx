@@ -119,17 +119,19 @@ class TermxCanvasBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: palette.bg,
-        gradient: RadialGradient(
-          center: const Alignment(0, -1.15),
-          radius: 1.05,
-          colors: [palette.bgGlow, palette.bg.withValues(alpha: 0)],
-          stops: const [0.0, 0.72],
+    return ColoredBox(
+      color: palette.bg,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: const Alignment(0, -1.15),
+            radius: 1.05,
+            colors: [palette.bgGlow, palette.bg.withValues(alpha: 0)],
+            stops: const [0.0, 0.72],
+          ),
         ),
+        child: child,
       ),
-      child: child,
     );
   }
 }

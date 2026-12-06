@@ -185,8 +185,6 @@ class TermxL10n {
   String get serverMonitor => _t('资源监控', 'Monitor');
   String get fileManager => _t('文件管理', 'Files');
   String get dockBarToggle => _t('底部快捷键栏', 'Shortcut Bar');
-  String get collapseDock => _t('收起快捷键', 'Collapse Shortcuts');
-  String get expandDock => _t('展开快捷键', 'Expand Shortcuts');
   String get sessionActions => _t('会话操作', 'Session');
   String get renameSession => _t('重命名会话', 'Rename Session');
   String get saveSessionName => _t('保存名称', 'Save Name');
@@ -201,7 +199,6 @@ class TermxL10n {
   String get disconnected => _t('已断开', 'Disconnected');
   String get changeCredentials => _t('更换凭据', 'Credentials');
   String get scrollToBottom => _t('回到底部', 'Bottom');
-  String get controls => _t('控制栏', 'Controls');
   String get copied => _t('已复制', 'Copied');
   String get sshStageConnecting => _t('连接中…', 'Connecting…');
   String get sshStageVerifying => _t('核验指纹…', 'Verifying…');
@@ -233,15 +230,11 @@ class TermxL10n {
 
   // Extra Keys Tooltips
   String get keyPaste => _t('粘贴', 'Paste');
-  String get keyMonitor => _t('服务器状态', 'Monitor');
   String get keyFiles => _t('文件管理', 'Files');
-  String get keyKeyboard => _t('显示键盘', 'Show Keyboard');
-  String get keyHideKeyboard => _t('收起键盘', 'Hide Keyboard');
   String get keyUp => _t('上', 'Up');
   String get keyDown => _t('下', 'Down');
   String get keyLeft => _t('左', 'Left');
   String get keyRight => _t('右', 'Right');
-  String get keyEnter => _t('回车', 'Enter');
 
   // Server Monitor
   String get monitorNotConnected => _t('主机未连接', 'Host not connected');
