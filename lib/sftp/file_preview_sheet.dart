@@ -169,7 +169,7 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
             spacing: TermxSpacing.s15,
             runSpacing: TermxSpacing.s15,
             children: [
-              _MetaChip(label: _kindLabel(entry.kind, l10n)),
+              _MetaChip(label: _kindLabel(entry.kind, l10n), mono: false),
               if (_currentSizeBytes > 0)
                 _MetaChip(label: formatFileSize(_currentSizeBytes)),
               if (entry.permissions.isNotEmpty)
@@ -180,6 +180,7 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
                   label: l10n.previewTruncated(
                     formatFileSize(_bytes?.length ?? _textPreviewLimit),
                   ),
+                  mono: false,
                 ),
             ],
           ),
@@ -408,9 +409,10 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
 }
 
 class _MetaChip extends StatelessWidget {
-  const _MetaChip({required this.label});
+  const _MetaChip({required this.label, this.mono = true});
 
   final String label;
+  final bool mono;
 
   @override
   Widget build(BuildContext context) {
@@ -423,10 +425,12 @@ class _MetaChip extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: TermxTypography.mono(
-          fontSize: TermxTypography.metaSize,
-          color: palette.ink2,
-        ),
+        style: mono
+            ? TermxTypography.mono(
+                fontSize: TermxTypography.metaSize,
+                color: palette.ink2,
+              )
+            : TermxTypography.meta(palette.ink2),
       ),
     );
   }

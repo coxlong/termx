@@ -125,10 +125,12 @@ class ExtraKeysBar extends StatelessWidget {
           children: [
             if (showExtraKeys) ...[
               Expanded(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.only(right: TermxSpacing.s1),
-                  child: Row(children: _buildBrowseKeys(c, l10n)),
+                child: _fadeRightEdge(
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.only(right: TermxSpacing.s3),
+                    child: Row(children: _buildBrowseKeys(c, l10n)),
+                  ),
                 ),
               ),
               Container(
@@ -199,10 +201,12 @@ class ExtraKeysBar extends StatelessWidget {
     child: Row(
       children: [
         Expanded(
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.only(right: TermxSpacing.s15),
-            child: Row(children: _buildTypingKeys(c, l10n, ctrl, alt)),
+          child: _fadeRightEdge(
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.only(right: TermxSpacing.s3),
+              child: Row(children: _buildTypingKeys(c, l10n, ctrl, alt)),
+            ),
           ),
         ),
         _DockActionButton(
@@ -219,6 +223,17 @@ class ExtraKeysBar extends StatelessWidget {
         ),
       ],
     ),
+  );
+
+  Widget _fadeRightEdge(Widget child) => ShaderMask(
+    blendMode: BlendMode.dstIn,
+    shaderCallback: (rect) => const LinearGradient(
+      begin: Alignment.centerLeft,
+      end: Alignment.centerRight,
+      colors: [Colors.black, Colors.black, Colors.transparent],
+      stops: [0.0, 0.90, 1.0],
+    ).createShader(rect),
+    child: child,
   );
 
   List<Widget> _buildBrowseKeys(TermxTerminalChrome c, TermxL10n l10n) => [

@@ -420,6 +420,7 @@ Future<bool> showHostKeyVerifySheet(
               decoration: BoxDecoration(
                 color: palette.sheetInput,
                 borderRadius: TermxRadius.brLg,
+                border: palette.hairlineBorder,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -518,6 +519,7 @@ Future<bool> showHostKeyMismatchSheet(
               decoration: BoxDecoration(
                 color: palette.sheetInput,
                 borderRadius: TermxRadius.brLg,
+                border: palette.hairlineBorder,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

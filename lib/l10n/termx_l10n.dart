@@ -164,6 +164,8 @@ class TermxL10n {
 
   // Tmux Dialog
   String get useTmux => _t('使用 tmux', 'Use tmux');
+  String get useTmuxSubtitle =>
+      _t('断网重连可无损恢复运行中的任务', 'Keep running tasks alive across reconnects');
   String get sessionNameHint => _t('会话名（留空自动命名）', 'Session name (auto if empty)');
   String get createAndEnter => _t('创建并进入', 'Create & Open');
   String get sessionsLoadFailed => _t('无法获取会话列表', 'Could not list sessions');

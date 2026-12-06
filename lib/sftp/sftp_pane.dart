@@ -49,6 +49,7 @@ class SftpPane extends StatefulWidget {
 class SftpPaneState extends State<SftpPane> {
   SftpBackend? _backend;
   int _listGeneration = 0;
+  final _breadcrumbScroll = ScrollController();
 
   String _currentPath = '/';
   List<SftpEntry> _entries = const [];
@@ -82,8 +83,19 @@ class SftpPaneState extends State<SftpPane> {
 
   @override
   void dispose() {
+    _breadcrumbScroll.dispose();
     if (widget.backendOverride == null) unawaited(_backend?.close());
     super.dispose();
+  }
+
+  void _scrollBreadcrumbsToEnd() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_breadcrumbScroll.hasClients) return;
+      final max = _breadcrumbScroll.position.maxScrollExtent;
+      if (max > 0) {
+        _breadcrumbScroll.jumpTo(max);
+      }
+    });
   }
 
   SftpBackend? get _connectedBackend =>
@@ -132,6 +144,7 @@ class SftpPaneState extends State<SftpPane> {
         _entries = entries;
         _loading = false;
       });
+      _scrollBreadcrumbsToEnd();
     } catch (_) {
       if (!mounted || generation != _listGeneration) return;
       setState(() {
@@ -692,8 +705,8 @@ class SftpPaneState extends State<SftpPane> {
         boxShadow: palette.heroShadow,
       ),
       child: SingleChildScrollView(
+        controller: _breadcrumbScroll,
         scrollDirection: Axis.horizontal,
-        reverse: true,
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [

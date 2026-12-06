@@ -145,6 +145,7 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
                 children: [
                   TermxSettingsRow(
                     label: l10n.useTmux,
+                    subtitle: l10n.useTmuxSubtitle,
                     onTap: () => setState(() {
                       _useTmux = !_useTmux;
                       if (_useTmux) _sessions ??= widget.loadSessions?.call();
@@ -186,18 +187,22 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
                               _name.text = preset;
                               setState(() => _error = null);
                             },
-                            child: Container(
+                            child: SizedBox(
                               height: TermxSizes.compactBtn,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: TermxSpacing.s35,
-                              ),
-                              alignment: Alignment.center,
-                              child: Text(
-                                preset,
-                                style: TermxTypography.mono(
-                                  fontSize: TermxTypography.subSize,
-                                  fontWeight: FontWeight.w500,
-                                  color: palette.ink2,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: TermxSpacing.s35,
+                                ),
+                                child: Center(
+                                  widthFactor: 1,
+                                  child: Text(
+                                    preset,
+                                    style: TermxTypography.mono(
+                                      fontSize: TermxTypography.subSize,
+                                      fontWeight: FontWeight.w500,
+                                      color: palette.ink2,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),

@@ -102,7 +102,7 @@ abstract final class TermxSizes {
   static const double handleW = 38;
   static const double handleH = 4;
   static const double rulerTickW = 14;
-  static const double segW = 196;
+  static const double segW = 216;
   static const double segCompactW = 142;
   static const double segH = 38;
   static const double swatchH = 40;
@@ -178,6 +178,10 @@ abstract final class TermxTypography {
     'Liberation Mono',
     'Noto Sans Mono CJK SC',
     'monospace',
+    'Noto Sans SC',
+    'PingFang SC',
+    'Roboto',
+    'sans-serif',
   ];
 
   static TextStyle title(Color color, {FontWeight weight = FontWeight.w700}) =>

@@ -423,7 +423,7 @@ class DisconnectedPill extends StatelessWidget {
             ),
             const SizedBox(width: TermxSpacing.s2),
             Material(
-              color: chrome.dock,
+              color: chrome.pillKey,
               borderRadius: TermxRadius.brPill,
               clipBehavior: Clip.antiAlias,
               child: InkWell(

@@ -432,7 +432,12 @@ class _MonitorCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: TermxSpacing.s25),
-          visual,
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: visual,
+            ),
+          ),
           const SizedBox(height: TermxSpacing.s25),
           Text(
             subLabel,
