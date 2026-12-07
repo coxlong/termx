@@ -60,7 +60,6 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
     required this.heroBgEnd,
     required this.heroInk,
     required this.heroMuted,
-    required this.heroUser,
     required this.heroPath,
     required this.heroOk,
     required this.heroCur,
@@ -136,7 +135,6 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
   final Color heroBgEnd;
   final Color heroInk;
   final Color heroMuted;
-  final Color heroUser;
   final Color heroPath;
   final Color heroOk;
   final Color heroCur;
@@ -162,7 +160,7 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
   Color get heroGlassPill => const Color(0x18FFFFFF);
   Color get palSplitDivider => const Color(0x1A191826);
   Color get placeholder =>
-      isDark ? const Color(0x5CB2ADC8) : const Color(0x5C525068);
+      isDark ? const Color(0xFF85809E) : const Color(0xFF6A6782);
 
   LinearGradient get accentGradient => LinearGradient(
     begin: Alignment.topLeft,
@@ -237,11 +235,14 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
   ];
 
   List<BoxShadow> get heroCursorShadow => [
-    BoxShadow(color: heroCur.withValues(alpha: 0.45), blurRadius: 6),
+    BoxShadow(color: heroCur.withValues(alpha: TermxOpacity.glow), blurRadius: 6),
   ];
 
   List<BoxShadow> get liveGlowShadow => [
-    BoxShadow(color: heroOk.withValues(alpha: 0.55), blurRadius: 8),
+    BoxShadow(
+      color: heroOk.withValues(alpha: TermxOpacity.glowStrong),
+      blurRadius: 8,
+    ),
   ];
 
   List<BoxShadow> get segShadow => [
@@ -296,7 +297,6 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
     required Color segBg,
     required Color heroBgStart,
     required Color heroBgEnd,
-    required Color heroUser,
     required Color heroPath,
     required Color heroCur,
     required Color lgBg1,
@@ -339,7 +339,7 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
     segBg: segBg,
     segThumb: const Color(0xFFFFFFFF),
     segShadowColor: const Color(0x17221C48),
-    toggleOff: const Color(0xFFDCDCE8),
+    toggleOff: const Color(0xFF8F8CA6),
     live: const Color(0xFF16A672),
     liveGradStart: const Color(0xFF16A672),
     liveGradEnd: const Color(0xFF38D39F),
@@ -354,7 +354,6 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
     heroBgEnd: heroBgEnd,
     heroInk: const Color(0xFFF4F3FA),
     heroMuted: const Color(0xFF9894B2),
-    heroUser: heroUser,
     heroPath: heroPath,
     heroOk: const Color(0xFF7DE0B8),
     heroCur: heroCur,
@@ -402,7 +401,6 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
     required Color toggleOff,
     required Color heroBgStart,
     required Color heroBgEnd,
-    required Color heroUser,
     required Color heroPath,
     required Color heroCur,
     required Color heroRing,
@@ -462,7 +460,6 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
     heroBgEnd: heroBgEnd,
     heroInk: const Color(0xFFF4F3FA),
     heroMuted: const Color(0xFF9894B2),
-    heroUser: heroUser,
     heroPath: heroPath,
     heroOk: const Color(0xFF7DE0B8),
     heroCur: heroCur,
@@ -491,8 +488,8 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
     chipBg: const Color(0xFFEFEFF8),
     accent: const Color(0xFF5C49D6),
     accentSoft: const Color(0xFFEFEBFD),
-    accentGradStart: const Color(0xFF7A67F2),
-    accentGradEnd: const Color(0xFF5B48D6),
+    accentGradStart: const Color(0xFF624FD9),
+    accentGradEnd: const Color(0xFF4C39C2),
     accentShadowColor: const Color(0x6B5C49D6),
     accentGlowSmColor: const Color(0x7A5C49D6),
     toastAct: const Color(0xFFBEB0FF),
@@ -506,7 +503,6 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
     segBg: const Color(0xFFECEBF6),
     heroBgStart: const Color(0xFF211F30),
     heroBgEnd: const Color(0xFF171622),
-    heroUser: const Color(0xFF7DE0B8),
     heroPath: const Color(0xFFBEB0FF),
     heroCur: const Color(0xFFBEB0FF),
     lgBg1: const Color(0xFFF3F0FE),
@@ -527,8 +523,8 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
     chipBg: const Color(0xFF2A273B),
     accent: const Color(0xFFB8A8FF),
     accentSoft: const Color(0x26B8A8FF),
-    accentGradStart: const Color(0xFF8F7BF8),
-    accentGradEnd: const Color(0xFF6A56E2),
+    accentGradStart: const Color(0xFF6A57E0),
+    accentGradEnd: const Color(0xFF5341C7),
     accentShadowColor: const Color(0x7A7A66F5),
     accentGlowSmColor: const Color(0x857A66F5),
     toastAct: const Color(0xFF5C49D6),
@@ -541,10 +537,9 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
     btnPrimaryBg: const Color(0xFF6552DC),
     segBg: const Color(0xFF1A1826),
     segThumb: const Color(0xFF2E2B41),
-    toggleOff: const Color(0xFF302D42),
+    toggleOff: const Color(0xFF6F6B88),
     heroBgStart: const Color(0xFF100F17),
     heroBgEnd: const Color(0xFF0B0A10),
-    heroUser: const Color(0xFF7DE0B8),
     heroPath: const Color(0xFFBEB0FF),
     heroCur: const Color(0xFFBEB0FF),
     heroRing: const Color(0x38B8A8FF),
@@ -565,8 +560,8 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
     chipBg: const Color(0xFFECF2F9),
     accent: const Color(0xFF1B6EC6),
     accentSoft: const Color(0xFFE6F2FE),
-    accentGradStart: const Color(0xFF3A9BFF),
-    accentGradEnd: const Color(0xFF1B6EC6),
+    accentGradStart: const Color(0xFF186FC7),
+    accentGradEnd: const Color(0xFF1255A3),
     accentShadowColor: const Color(0x661B6EC6),
     accentGlowSmColor: const Color(0x751B6EC6),
     toastAct: const Color(0xFF7EC4FF),
@@ -580,7 +575,6 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
     segBg: const Color(0xFFE9F0F8),
     heroBgStart: const Color(0xFF172334),
     heroBgEnd: const Color(0xFF101926),
-    heroUser: const Color(0xFF7DE0B8),
     heroPath: const Color(0xFF7EC4FF),
     heroCur: const Color(0xFF7EC4FF),
     lgBg1: const Color(0xFFEBF4FE),
@@ -601,8 +595,8 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
     chipBg: const Color(0xFF222E42),
     accent: const Color(0xFF7CC2FF),
     accentSoft: const Color(0x267CC2FF),
-    accentGradStart: const Color(0xFF4BA4FF),
-    accentGradEnd: const Color(0xFF2478D6),
+    accentGradStart: const Color(0xFF1C74CE),
+    accentGradEnd: const Color(0xFF1458A6),
     accentShadowColor: const Color(0x733492F5),
     accentGlowSmColor: const Color(0x7A3492F5),
     toastAct: const Color(0xFF1B6EC6),
@@ -615,10 +609,9 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
     btnPrimaryBg: const Color(0xFF1F6EC4),
     segBg: const Color(0xFF151D2B),
     segThumb: const Color(0xFF243248),
-    toggleOff: const Color(0xFF27354A),
+    toggleOff: const Color(0xFF62728C),
     heroBgStart: const Color(0xFF0C121B),
     heroBgEnd: const Color(0xFF080C13),
-    heroUser: const Color(0xFF7DE0B8),
     heroPath: const Color(0xFF7EC4FF),
     heroCur: const Color(0xFF7EC4FF),
     heroRing: const Color(0x387CC2FF),
@@ -639,8 +632,8 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
     chipBg: const Color(0xFFEAF3EE),
     accent: const Color(0xFF0D7D55),
     accentSoft: const Color(0xFFE3F6EC),
-    accentGradStart: const Color(0xFF1EB87F),
-    accentGradEnd: const Color(0xFF0D8057),
+    accentGradStart: const Color(0xFF0C7C54),
+    accentGradEnd: const Color(0xFF086141),
     accentShadowColor: const Color(0x610D7D55),
     accentGlowSmColor: const Color(0x700D7D55),
     toastAct: const Color(0xFF8CE8B8),
@@ -654,7 +647,6 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
     segBg: const Color(0xFFE8F1EC),
     heroBgStart: const Color(0xFF16241F),
     heroBgEnd: const Color(0xFF0F1A16),
-    heroUser: const Color(0xFF8CE8B8),
     heroPath: const Color(0xFFD6F07A),
     heroCur: const Color(0xFFD6F07A),
     lgBg1: const Color(0xFFE6F7EE),
@@ -675,8 +667,8 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
     chipBg: const Color(0xFF22312A),
     accent: const Color(0xFF7CE4B6),
     accentSoft: const Color(0x267CE4B6),
-    accentGradStart: const Color(0xFF25B07C),
-    accentGradEnd: const Color(0xFF128258),
+    accentGradStart: const Color(0xFF0D8057),
+    accentGradEnd: const Color(0xFF096343),
     accentShadowColor: const Color(0x6B1EB078),
     accentGlowSmColor: const Color(0x751EB078),
     toastAct: const Color(0xFF0D7D55),
@@ -689,10 +681,9 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
     btnPrimaryBg: const Color(0xFF0F7F56),
     segBg: const Color(0xFF151F1A),
     segThumb: const Color(0xFF24352D),
-    toggleOff: const Color(0xFF273830),
+    toggleOff: const Color(0xFF60776D),
     heroBgStart: const Color(0xFF0D1512),
     heroBgEnd: const Color(0xFF080E0B),
-    heroUser: const Color(0xFF8CE8B8),
     heroPath: const Color(0xFFD6F07A),
     heroCur: const Color(0xFFD6F07A),
     heroRing: const Color(0x387CE4B6),
@@ -725,7 +716,75 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
   @override
   TermxPalette lerp(covariant ThemeExtension<TermxPalette>? other, double t) {
     if (other is! TermxPalette) return this;
-    return t < 0.5 ? this : other;
+    Color c(Color a, Color b) => Color.lerp(a, b, t) ?? (t < 0.5 ? a : b);
+    return TermxPalette(
+      brightness: t < 0.5 ? brightness : other.brightness,
+      colorway: t < 0.5 ? colorway : other.colorway,
+      bg: c(bg, other.bg),
+      bgGlow: c(bgGlow, other.bgGlow),
+      card: c(card, other.card),
+      cardIdle: c(cardIdle, other.cardIdle),
+      sheetBg: c(sheetBg, other.sheetBg),
+      sheetGroup: c(sheetGroup, other.sheetGroup),
+      sheetInput: c(sheetInput, other.sheetInput),
+      chipBg: c(chipBg, other.chipBg),
+      hairline: c(hairline, other.hairline),
+      outline: c(outline, other.outline),
+      scrim: c(scrim, other.scrim),
+      ink: c(ink, other.ink),
+      ink2: c(ink2, other.ink2),
+      ink3: c(ink3, other.ink3),
+      accent: c(accent, other.accent),
+      accentSoft: c(accentSoft, other.accentSoft),
+      accentGradStart: c(accentGradStart, other.accentGradStart),
+      accentGradEnd: c(accentGradEnd, other.accentGradEnd),
+      accentShadowColor: c(accentShadowColor, other.accentShadowColor),
+      accentGlowSmColor: c(accentGlowSmColor, other.accentGlowSmColor),
+      toastAct: c(toastAct, other.toastAct),
+      palLtBg: c(palLtBg, other.palLtBg),
+      palLtUser: c(palLtUser, other.palLtUser),
+      palLtAccent: c(palLtAccent, other.palLtAccent),
+      palDkBg: c(palDkBg, other.palDkBg),
+      palDkUser: c(palDkUser, other.palDkUser),
+      palDkAccent: c(palDkAccent, other.palDkAccent),
+      btnPrimaryBg: c(btnPrimaryBg, other.btnPrimaryBg),
+      btnPrimaryInk: c(btnPrimaryInk, other.btnPrimaryInk),
+      btnBg: c(btnBg, other.btnBg),
+      segBg: c(segBg, other.segBg),
+      segThumb: c(segThumb, other.segThumb),
+      segShadowColor: c(segShadowColor, other.segShadowColor),
+      toggleOff: c(toggleOff, other.toggleOff),
+      live: c(live, other.live),
+      liveGradStart: c(liveGradStart, other.liveGradStart),
+      liveGradEnd: c(liveGradEnd, other.liveGradEnd),
+      liveSoft: c(liveSoft, other.liveSoft),
+      okInk: c(okInk, other.okInk),
+      warn: c(warn, other.warn),
+      warnSoft: c(warnSoft, other.warnSoft),
+      danger: c(danger, other.danger),
+      onDanger: c(onDanger, other.onDanger),
+      dangerSoft: c(dangerSoft, other.dangerSoft),
+      heroBgStart: c(heroBgStart, other.heroBgStart),
+      heroBgEnd: c(heroBgEnd, other.heroBgEnd),
+      heroInk: c(heroInk, other.heroInk),
+      heroMuted: c(heroMuted, other.heroMuted),
+      heroPath: c(heroPath, other.heroPath),
+      heroOk: c(heroOk, other.heroOk),
+      heroCur: c(heroCur, other.heroCur),
+      heroLine: c(heroLine, other.heroLine),
+      heroRing: c(heroRing, other.heroRing),
+      heroShadowColor: c(heroShadowColor, other.heroShadowColor),
+      lgBg1: c(lgBg1, other.lgBg1),
+      lgBg2: c(lgBg2, other.lgBg2),
+      lgPlate1: c(lgPlate1, other.lgPlate1),
+      lgRim: c(lgRim, other.lgRim),
+      lgW1: c(lgW1, other.lgW1),
+      lgW2: c(lgW2, other.lgW2),
+      lgW3: c(lgW3, other.lgW3),
+      cardShadowColor: c(cardShadowColor, other.cardShadowColor),
+      cardRingColor: c(cardRingColor, other.cardRingColor),
+      floatShadowColor: c(floatShadowColor, other.floatShadowColor),
+    );
   }
 }
 
@@ -764,7 +823,7 @@ class TermxTheme {
           onPrimary: palette.btnPrimaryInk,
           primaryContainer: palette.accentSoft,
           onPrimaryContainer: palette.accent,
-          secondary: palette.live,
+          secondary: palette.isDark ? palette.live : palette.okInk,
           onSecondary: palette.onDanger,
           secondaryContainer: palette.liveSoft,
           onSecondaryContainer: palette.okInk,
@@ -797,16 +856,6 @@ class TermxTheme {
       colorScheme: colorScheme,
       scaffoldBackgroundColor: palette.bg,
       extensions: [palette],
-      appBarTheme: AppBarTheme(
-        backgroundColor: palette.bg,
-        foregroundColor: palette.ink,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        surfaceTintColor: Colors.transparent,
-        centerTitle: false,
-        systemOverlayStyle: overlayStyleFor(brightness, palette.colorway),
-        titleTextStyle: TermxTypography.title(palette.ink),
-      ),
       dividerTheme: DividerThemeData(
         color: palette.hairline,
         thickness: 1,
@@ -829,20 +878,6 @@ class TermxTheme {
         ),
         errorBorder: errorBorder,
         focusedErrorBorder: errorBorder,
-      ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          backgroundColor: palette.btnPrimaryBg,
-          foregroundColor: palette.btnPrimaryInk,
-          elevation: 0,
-          minimumSize: const Size(0, TermxSizes.cta),
-          padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s5),
-          shape: const RoundedRectangleBorder(borderRadius: TermxRadius.brPill),
-          textStyle: TermxTypography.body(
-            palette.btnPrimaryInk,
-            weight: FontWeight.w600,
-          ),
-        ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(

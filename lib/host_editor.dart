@@ -13,6 +13,7 @@ class HostEditorResult {
     this.passwordToSave,
     this.privateKeyToSave,
     this.forgetSavedPrivateKey = false,
+    this.forgetSavedPassword = false,
   });
 
   final HostProfile profile;
@@ -21,6 +22,7 @@ class HostEditorResult {
   final String? passwordToSave;
   final String? privateKeyToSave;
   final bool forgetSavedPrivateKey;
+  final bool forgetSavedPassword;
 }
 
 /// Unified sculpted bottom sheet for Add Host, Edit Host, and Quick Connect.
@@ -75,9 +77,12 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
   late bool _useTmux = widget.host?.useTmuxByDefault ?? widget.defaultUseTmux;
   late bool _pinned = widget.host?.pinned ?? false;
   late bool _hasSavedKey = widget.hasSavedPrivateKey;
+  late bool _hasSavedPassword = widget.hasSavedPassword;
   late bool _showKeyInput = !widget.hasSavedPrivateKey;
 
   bool _forgetSavedKey = false;
+  bool _forgetSavedPassword = false;
+  bool _obscurePassword = true;
   bool _keyValid = false;
   bool _keyEncrypted = false;
   bool _keyTooLong = false;
@@ -88,6 +93,17 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
 
   bool get _isEdit => widget.host != null;
   bool get _isQuick => !_isEdit && widget.quickConnect;
+
+  bool get _targetChanged {
+    final prev = widget.host;
+    if (prev == null) return false;
+    final parsed = parseSshTarget(_address.text);
+    if (parsed == null) return true;
+    return parsed.username != prev.username ||
+        parsed.host != prev.host ||
+        (parsed.port ?? 22) != prev.port ||
+        _auth != prev.authMethod;
+  }
 
   void _onKeyChanged(String raw) {
     final res = TermxPemKeyField.inspect(raw);
@@ -109,7 +125,7 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
     final pem = _privateKey.text.trim().replaceAll('\r\n', '\n');
     final badKey =
         _auth == AuthMethod.privateKey &&
-        _showKeyInput &&
+        (_showKeyInput || _targetChanged) &&
         pem.isNotEmpty &&
         !_keyValid;
 
@@ -117,7 +133,9 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
       setState(() {
         _addressError = parsed == null ? l10n.quickConnectInvalid : null;
         _tmuxError = tmuxErr;
-        _keyError = badKey ? l10n.keyIncompleteToast : null;
+        _keyError = badKey
+            ? (_keyTooLong ? l10n.keyTooLong : l10n.keyIncompleteToast)
+            : null;
       });
       return;
     }
@@ -151,10 +169,13 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
         passwordToSave:
             _auth == AuthMethod.password && pwd.isNotEmpty ? pwd : null,
         privateKeyToSave:
-            _auth == AuthMethod.privateKey && _showKeyInput && pem.isNotEmpty
+            _auth == AuthMethod.privateKey &&
+                (_showKeyInput || _targetChanged) &&
+                pem.isNotEmpty
             ? pem
             : null,
         forgetSavedPrivateKey: _forgetSavedKey,
+        forgetSavedPassword: _forgetSavedPassword,
       ),
     );
   }
@@ -186,6 +207,38 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
         ? (_keyEncrypted ? l10n.keyValidEncrypted : l10n.keyValidPlain)
         : l10n.keyInvalid;
 
+    final targetChanged = _targetChanged;
+    final effectiveHasSavedKey =
+        _hasSavedKey && !_forgetSavedKey && !targetChanged;
+    final effectiveHasSavedPassword =
+        _hasSavedPassword && !_forgetSavedPassword && !targetChanged;
+    final showKeyBanner = effectiveHasSavedKey && !_showKeyInput;
+    final hasNextAfterName =
+        _auth == AuthMethod.password || !showKeyBanner || _useTmux;
+
+    final passwordToggle = Tooltip(
+      message: _obscurePassword ? l10n.showPassword : l10n.hidePassword,
+      child: Material(
+        color: Colors.transparent,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => setState(() => _obscurePassword = !_obscurePassword),
+          child: SizedBox(
+            width: TermxSizes.touchMin,
+            height: TermxSizes.touchMin,
+            child: Icon(
+              _obscurePassword
+                  ? Icons.visibility_rounded
+                  : Icons.visibility_off_rounded,
+              size: TermxSizes.iconSm,
+              color: palette.ink3,
+            ),
+          ),
+        ),
+      ),
+    );
+
     return TermxSheetFrame(
       title: title,
       child: Column(
@@ -196,25 +249,42 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
             children: [
               TermxInlineInputRow(
                 label: l10n.quickConnectAddress,
+                labelMinWidth: 56,
                 controller: _address,
                 hintText: 'user@host:22',
                 errorText: _addressError,
                 mono: true,
                 autofocus: !_isEdit,
                 keyboardType: TextInputType.url,
-                textInputAction: TextInputAction.next,
-                onChanged: (_) {
-                  if (_addressError != null) {
-                    setState(() => _addressError = null);
-                  }
-                },
+                textInputAction: (!_isQuick || hasNextAfterName)
+                    ? TextInputAction.next
+                    : TextInputAction.done,
+                onChanged: (_) => setState(() {
+                  _addressError = null;
+                }),
+                onSubmitted: (!_isQuick || hasNextAfterName)
+                    ? null
+                    : (_) => _submit(),
               ),
               if (!_isQuick)
                 TermxInlineInputRow(
                   label: l10n.fieldName,
+                  labelMinWidth: 56,
                   controller: _name,
                   hintText: l10n.fieldOptional,
-                  textInputAction: TextInputAction.next,
+                  textInputAction: hasNextAfterName
+                      ? TextInputAction.next
+                      : TextInputAction.done,
+                  onSubmitted: hasNextAfterName ? null : (_) => _submit(),
+                ),
+              if (_isEdit)
+                TermxSettingsRow(
+                  label: l10n.pinHost,
+                  onTap: () => setState(() => _pinned = !_pinned),
+                  trailing: TermxSpringSwitch(
+                    value: _pinned,
+                    onChanged: (v) => setState(() => _pinned = v),
+                  ),
                 ),
             ],
           ),
@@ -227,8 +297,8 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
                   width: TermxSizes.segCompactW,
                   value: _auth,
                   options: [
-                    (AuthMethod.password, l10n.authPassword, null),
-                    (AuthMethod.privateKey, l10n.authPrivateKey, null),
+                    (AuthMethod.password, l10n.authPassword),
+                    (AuthMethod.privateKey, l10n.authPrivateKey),
                   ],
                   onChanged: (v) => setState(() {
                     _auth = v;
@@ -236,20 +306,24 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
                   }),
                 ),
               ),
-              if (_auth == AuthMethod.password)
-                TermxInlineInputRow(
-                  label: l10n.authPassword,
-                  controller: _password,
-                  hintText: widget.hasSavedPassword
-                      ? l10n.passwordSavedHint
-                      : l10n.passwordOptionalHint,
-                  obscureText: true,
-                  textInputAction: TextInputAction.done,
-                  onSubmitted: (_) => _submit(),
-                )
-              else if (_hasSavedKey && !_forgetSavedKey && !_showKeyInput)
+              if (_isEdit &&
+                  targetChanged &&
+                  (_hasSavedKey || _hasSavedPassword))
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    TermxSpacing.cardP,
+                    TermxSpacing.s2,
+                    TermxSpacing.cardP,
+                    TermxSpacing.s1,
+                  ),
+                  child: Text(
+                    l10n.targetChangedCredNotice,
+                    style: TermxTypography.caption(palette.warn),
+                  ),
+                ),
+              if (_auth == AuthMethod.password && effectiveHasSavedPassword)
                 TermxSettingsRow(
-                  label: l10n.savedKeyBanner,
+                  label: l10n.savedPasswordBanner,
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -258,9 +332,11 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
                         borderRadius: TermxRadius.brPill,
                         clipBehavior: Clip.antiAlias,
                         child: InkWell(
-                          onTap: () => setState(() => _showKeyInput = true),
+                          onTap: () => setState(() {
+                            _hasSavedPassword = false;
+                          }),
                           child: Container(
-                            height: TermxSizes.chip,
+                            height: TermxSizes.compactBtn,
                             padding: const EdgeInsets.symmetric(
                               horizontal: TermxSpacing.s3,
                             ),
@@ -275,7 +351,77 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: TermxSpacing.s15),
+                      const SizedBox(width: TermxSpacing.s2),
+                      Material(
+                        color: palette.dangerSoft,
+                        borderRadius: TermxRadius.brPill,
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () => setState(() {
+                            _forgetSavedPassword = true;
+                            _hasSavedPassword = false;
+                          }),
+                          child: Container(
+                            height: TermxSizes.compactBtn,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: TermxSpacing.s3,
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              l10n.remove,
+                              style: TermxTypography.sub(
+                                palette.danger,
+                                weight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else if (_auth == AuthMethod.password)
+                TermxInlineInputRow(
+                  label: l10n.authPassword,
+                  labelMinWidth: 56,
+                  controller: _password,
+                  hintText: l10n.passwordOptionalHint,
+                  obscureText: _obscurePassword,
+                  trailing: passwordToggle,
+                  textInputAction: _useTmux
+                      ? TextInputAction.next
+                      : TextInputAction.done,
+                  onSubmitted: _useTmux ? null : (_) => _submit(),
+                )
+              else if (showKeyBanner)
+                TermxSettingsRow(
+                  label: l10n.savedKeyBanner,
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Material(
+                        color: palette.accentSoft,
+                        borderRadius: TermxRadius.brPill,
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () => setState(() => _showKeyInput = true),
+                          child: Container(
+                            height: TermxSizes.compactBtn,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: TermxSpacing.s3,
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              l10n.replace,
+                              style: TermxTypography.sub(
+                                palette.accent,
+                                weight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: TermxSpacing.s2),
                       Material(
                         color: palette.dangerSoft,
                         borderRadius: TermxRadius.brPill,
@@ -287,7 +433,7 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
                             _showKeyInput = true;
                           }),
                           child: Container(
-                            height: TermxSizes.chip,
+                            height: TermxSizes.compactBtn,
                             padding: const EdgeInsets.symmetric(
                               horizontal: TermxSpacing.s3,
                             ),
@@ -328,7 +474,9 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
               ),
               if (_useTmux)
                 TermxInlineInputRow(
-                  label: l10n.defaultTmuxSession,
+                  label: _isQuick
+                      ? l10n.quickSessionName
+                      : l10n.defaultTmuxSession,
                   controller: _tmuxSession,
                   hintText: 'termx',
                   errorText: _tmuxError,
@@ -338,15 +486,6 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
                     if (_tmuxError != null) setState(() => _tmuxError = null);
                   },
                   onSubmitted: (_) => _submit(),
-                ),
-              if (_isEdit)
-                TermxSettingsRow(
-                  label: l10n.pinHost,
-                  onTap: () => setState(() => _pinned = !_pinned),
-                  trailing: TermxSpringSwitch(
-                    value: _pinned,
-                    onChanged: (v) => setState(() => _pinned = v),
-                  ),
                 ),
             ],
           ),

@@ -39,6 +39,8 @@ class TerminalPane extends StatefulWidget {
     required this.readSessionCredentials,
     required this.saveSessionCredentials,
     required this.clearSessionCredentials,
+    this.consumePendingPrivateKey,
+    this.onOpenPlainShell,
   });
 
   final HostProfile host;
@@ -57,6 +59,8 @@ class TerminalPane extends StatefulWidget {
   final void Function(HostProfile host, ConnectionCredentials credentials)
   saveSessionCredentials;
   final VoidCallback clearSessionCredentials;
+  final String? Function(HostProfile host)? consumePendingPrivateKey;
+  final VoidCallback? onOpenPlainShell;
 
   @override
   State<TerminalPane> createState() => TerminalPaneState();
@@ -85,6 +89,7 @@ class TerminalPaneState extends State<TerminalPane>
   bool _autoReconnectEligible = false;
   bool _verifyingAfterResume = false;
   bool _hasEverConnected = false;
+  bool _tmuxMissing = false;
   DateTime? _connectedAt;
   int _connectGeneration = 0;
 
@@ -92,6 +97,7 @@ class TerminalPaneState extends State<TerminalPane>
   double? _zoomBadgeSize;
   Timer? _zoomBadgeTimer;
 
+  bool get hasSelection => _hasSelection;
   SshConnection? get connectedConnection =>
       _state == TerminalPaneStatus.connected ? _connection : null;
 
@@ -110,17 +116,28 @@ class TerminalPaneState extends State<TerminalPane>
     _focusNode.unfocus();
   }
 
+  static const int _maxClipboardChars = 256 * 1024;
+
   Future<void> pasteClipboard() async {
     if (_state != TerminalPaneStatus.connected) return;
-    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    ClipboardData? data;
+    try {
+      data = await Clipboard.getData(Clipboard.kTextPlain);
+    } catch (_) {
+      return;
+    }
     final text = data?.text;
     if (!mounted) return;
     if (text == null || text.isEmpty) {
       showTermxToast(context, context.l10n.clipboardEmpty);
       return;
     }
+    if (text.length > _maxClipboardChars) {
+      showTermxToast(context, context.l10n.pasteTooLarge);
+      return;
+    }
     _terminalViewKey.currentState?.commitComposing();
-    _terminal.paste(text);
+    _virtualKeyboard.runWithoutModifiers(() => _terminal.paste(text));
     _scrollToBottom();
   }
 
@@ -230,16 +247,21 @@ class TerminalPaneState extends State<TerminalPane>
   }
 
   void _storeRemoteClipboard(String _, String text) {
-    if (mounted &&
-        widget.settingsController.settings.allowRemoteClipboard &&
-        widget.isVisible &&
-        _focusNode.hasPrimaryFocus &&
-        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
-        (ModalRoute.isCurrentOf(context) ?? true) &&
-        text.isNotEmpty &&
-        text.length <= 1024 * 1024) {
-      unawaited(Clipboard.setData(ClipboardData(text: text)));
+    if (!mounted ||
+        !widget.settingsController.settings.allowRemoteClipboard ||
+        !widget.isVisible ||
+        !_focusNode.hasPrimaryFocus ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+        !(ModalRoute.isCurrentOf(context) ?? true) ||
+        text.isEmpty ||
+        text.length > _maxClipboardChars) {
+      return;
     }
+    final sanitized = text.replaceAll('\x00', '');
+    if (sanitized.isEmpty) return;
+    unawaited(
+      Clipboard.setData(ClipboardData(text: sanitized)).catchError((Object _) {}),
+    );
   }
 
   Terminal _createTerminal() => Terminal(
@@ -295,21 +317,31 @@ class TerminalPaneState extends State<TerminalPane>
 
   void invalidateConnection() {
     _autoReconnectEligible = false;
+    _hasEverConnected = false;
+    _tmuxMissing = false;
     _connectGeneration++;
     _closeConnection();
     _stopConnectingTimer();
+    _terminalController.clearSelection();
+    final columns = _terminal.viewWidth;
+    final rows = _terminal.viewHeight;
+    final nextTerminal = _createTerminal()..resize(columns, rows);
     setState(() {
+      _terminal = nextTerminal;
+      _scrolledUp = false;
       _state = TerminalPaneStatus.disconnected;
       _message = mounted ? context.l10n.disconnected : null;
     });
+    widget.onStatusChanged(TerminalPaneStatus.disconnected);
   }
 
   Future<void> _copySelection() async {
     final selection = _terminalController.selection;
     if (selection == null) return;
     final text = _terminal.buffer.getText(selection);
-    if (text.isNotEmpty) await Clipboard.setData(ClipboardData(text: text));
     _terminalController.clearSelection();
+    if (text.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: text));
     if (mounted) showTermxToast(context, context.l10n.copied);
   }
 
@@ -364,6 +396,7 @@ class TerminalPaneState extends State<TerminalPane>
     final generation = ++_connectGeneration;
     _closeConnection();
     _virtualKeyboard.resetAll();
+    _tmuxMissing = false;
     _setStateAndNotify(TerminalPaneStatus.preparing);
 
     final host = widget.host;
@@ -381,7 +414,8 @@ class TerminalPaneState extends State<TerminalPane>
     String? savedPassword;
     try {
       if (host.authMethod == AuthMethod.privateKey) {
-        savedKey = await store.readPrivateKey(host);
+        savedKey = await store.readPrivateKey(host) ??
+            widget.consumePendingPrivateKey?.call(host);
       } else {
         savedPassword = await store.readPassword(host);
       }
@@ -481,6 +515,7 @@ class TerminalPaneState extends State<TerminalPane>
                           endpoint: host.endpoint,
                           savedFingerprint: recheck,
                           receivedFingerprint: fingerprint,
+                          algorithm: type,
                         )
                       : await showHostKeyVerifySheet(
                           context,
@@ -519,6 +554,8 @@ class TerminalPaneState extends State<TerminalPane>
           credentials.rememberPassword &&
           credentials.password != null) {
         unawaited(_rememberPassword(host, credentials.password!));
+      } else if (!host.isTemporary && credentials.forgetSavedPassword) {
+        unawaited(store.forgetPassword(host).catchError((Object _) {}));
       }
       await _attachConnectedLoop(connection, generation);
     } catch (error) {
@@ -655,6 +692,11 @@ class TerminalPaneState extends State<TerminalPane>
       _autoReconnectEligible = false;
       if (exitSignal != null) {
         _finish(l10n.sessionSignaled('SIG${exitSignal.signalName}'));
+        return;
+      }
+      if (widget.tmuxSession != null && exitCode == 127) {
+        _tmuxMissing = true;
+        _finish(l10n.tmuxNotFound);
         return;
       }
       _finish(switch ((widget.tmuxSession, exitCode)) {
@@ -815,47 +857,59 @@ class TerminalPaneState extends State<TerminalPane>
         final disconnectedBottom = bottomInset > 0
             ? bottomInset + TermxSpacing.s2
             : TermxSpacing.s3;
-        final overlayBottom = showExtraKeysBar || kbUp
-            ? TermxSpacing.s3
-            : bottomInset + TermxSpacing.s4;
+        final showDisconnectedPill =
+            _state == TerminalPaneStatus.disconnected && _hasEverConnected;
+        final overlayBottom = showDisconnectedPill
+            ? disconnectedBottom + TermxSizes.row + TermxSpacing.s2
+            : (showExtraKeysBar || kbUp
+                  ? TermxSpacing.s3
+                  : bottomInset + TermxSpacing.s4);
+        final accentFg = chrome.accent.computeLuminance() > 0.35
+            ? chrome.bg
+            : palette.btnPrimaryInk;
 
         return Column(
           children: [
             Expanded(
               child: Stack(
                 children: [
-                  GestureDetector(
-                    behavior: HitTestBehavior.translucent,
-                    onScaleStart: _handleScaleStart,
-                    onScaleUpdate: _handleScaleUpdate,
-                    onScaleEnd: (_) => _scaleBaseFontSize = null,
-                    child: TerminalView(
-                      _terminal,
-                      key: _terminalViewKey,
-                      controller: _terminalController,
-                      scrollController: _scrollController,
-                      focusNode: _focusNode,
-                      theme: termTheme,
-                      textStyle: TerminalStyle(
-                        fontSize: settings.fontSize,
-                        height: TermxTypography.lhTight,
-                        fontFamily: 'monospace',
-                        fontFamilyFallback: TermxTypography.monoFallback,
+                  Padding(
+                    padding: const EdgeInsets.only(top: TermxSpacing.s1),
+                    child: ClipRect(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.translucent,
+                        onScaleStart: _handleScaleStart,
+                        onScaleUpdate: _handleScaleUpdate,
+                        onScaleEnd: (_) => _scaleBaseFontSize = null,
+                        child: TerminalView(
+                          _terminal,
+                          key: _terminalViewKey,
+                          controller: _terminalController,
+                          scrollController: _scrollController,
+                          focusNode: _focusNode,
+                          theme: termTheme,
+                          textStyle: TerminalStyle(
+                            fontSize: settings.fontSize,
+                            height: TermxTypography.lhTight,
+                            fontFamily: TermxTypography.monoPrimary,
+                            fontFamilyFallback: TermxTypography.monoFallback,
+                          ),
+                          cursorType: TerminalCursorType.block,
+                          keyboardType: TextInputType.text,
+                          keyboardAppearance: chrome.brightness,
+                          padding: EdgeInsets.fromLTRB(
+                            TermxSpacing.s3,
+                            0,
+                            TermxSpacing.s3,
+                            showExtraKeysBar || kbUp
+                                ? TermxSpacing.s2
+                                : bottomInset + TermxSpacing.s3,
+                          ),
+                          readOnly: !connected,
+                          deleteDetection: true,
+                          simulateScroll: true,
+                        ),
                       ),
-                      cursorType: TerminalCursorType.block,
-                      keyboardType: TextInputType.visiblePassword,
-                      keyboardAppearance: chrome.brightness,
-                      padding: EdgeInsets.fromLTRB(
-                        TermxSpacing.s3,
-                        TermxSpacing.s2,
-                        TermxSpacing.s3,
-                        showExtraKeysBar || kbUp
-                            ? TermxSpacing.s2
-                            : bottomInset + TermxSpacing.s3,
-                      ),
-                      readOnly: !connected,
-                      deleteDetection: true,
-                      simulateScroll: true,
                     ),
                   ),
                   if (_state == TerminalPaneStatus.connecting)
@@ -884,8 +938,7 @@ class TerminalPaneState extends State<TerminalPane>
                         onClose: widget.onCloseTab,
                       ),
                     ),
-                  if (_state == TerminalPaneStatus.disconnected &&
-                      _hasEverConnected)
+                  if (showDisconnectedPill)
                     Positioned(
                       left: TermxSpacing.s3,
                       right: TermxSpacing.s3,
@@ -896,51 +949,84 @@ class TerminalPaneState extends State<TerminalPane>
                         onReconnect: reconnect,
                         onReconnectWithPrompt: reconnectWithPrompt,
                         onClose: widget.onCloseTab,
+                        onOpenPlainShell: _tmuxMissing
+                            ? widget.onOpenPlainShell
+                            : null,
                       ),
                     ),
                   if (_hasSelection)
                     Positioned(
                       right: TermxSpacing.s3,
                       bottom: overlayBottom,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: TermxSpacing.s15,
-                          vertical: TermxSpacing.s1,
-                        ),
-                        decoration: BoxDecoration(
-                          color: chrome.pillBg,
-                          borderRadius: TermxRadius.brPill,
-                          border: Border.all(color: chrome.pillRing),
-                          boxShadow: chrome.pillShadow,
-                        ),
-                        child: Material(
-                          color: Colors.transparent,
+                      child: Theme(
+                        data: Theme.of(
+                          context,
+                        ).copyWith(brightness: chrome.brightness),
+                        child: Container(
+                          height: TermxSizes.row,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: TermxSpacing.s15,
+                          ),
+                          decoration: BoxDecoration(
+                            color: chrome.pillBg,
+                            borderRadius: TermxRadius.brPill,
+                            border: Border.all(color: chrome.pillRing),
+                            boxShadow: chrome.pillShadow,
+                          ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              TextButton.icon(
-                                onPressed: _copySelection,
-                                icon: Icon(
-                                  Icons.copy_rounded,
-                                  size: TermxSizes.iconSm,
-                                  color: chrome.accent,
-                                ),
-                                label: Text(
-                                  l10n.copy,
-                                  style: TermxTypography.sub(
-                                    chrome.chrome,
-                                    weight: FontWeight.w600,
+                              Material(
+                                color: chrome.pillKey,
+                                borderRadius: TermxRadius.brPill,
+                                clipBehavior: Clip.antiAlias,
+                                child: InkWell(
+                                  onTap: _copySelection,
+                                  child: Container(
+                                    height: TermxSizes.ctrl,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: TermxSpacing.s3,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.content_copy_rounded,
+                                          size: TermxSizes.iconSm,
+                                          color: chrome.accent,
+                                        ),
+                                        const SizedBox(width: TermxSpacing.s15),
+                                        Text(
+                                          l10n.copy,
+                                          style: TermxTypography.sub(
+                                            chrome.chrome,
+                                            weight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
-                              IconButton(
-                                tooltip: l10n.close,
-                                visualDensity: VisualDensity.compact,
-                                onPressed: _terminalController.clearSelection,
-                                icon: Icon(
-                                  Icons.close_rounded,
-                                  size: TermxSizes.iconMd,
-                                  color: chrome.chromeMuted,
+                              const SizedBox(width: TermxSpacing.s05),
+                              Tooltip(
+                                message: l10n.close,
+                                child: Material(
+                                  color: Colors.transparent,
+                                  shape: const CircleBorder(),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: InkWell(
+                                    onTap: _terminalController.clearSelection,
+                                    child: SizedBox(
+                                      width: TermxSizes.touchMin,
+                                      height: TermxSizes.touchMin,
+                                      child: Icon(
+                                        Icons.close_rounded,
+                                        size: TermxSizes.iconMd,
+                                        color: chrome.chromeMuted,
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ],
@@ -952,40 +1038,45 @@ class TerminalPaneState extends State<TerminalPane>
                     Positioned(
                       right: TermxSpacing.s3,
                       bottom: overlayBottom,
-                      child: Material(
-                        color: Colors.transparent,
-                        borderRadius: TermxRadius.brPill,
-                        clipBehavior: Clip.antiAlias,
-                        child: Ink(
-                          decoration: BoxDecoration(
-                            gradient: palette.accentGradient,
-                            borderRadius: TermxRadius.brPill,
-                            boxShadow: palette.accentShadow,
-                          ),
-                          child: InkWell(
-                            onTap: _scrollToBottom,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: TermxSpacing.s3,
-                                vertical: TermxSpacing.s15,
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.arrow_downward_rounded,
-                                    size: TermxSizes.iconSm,
-                                    color: palette.btnPrimaryInk,
-                                  ),
-                                  const SizedBox(width: TermxSpacing.s1),
-                                  Text(
-                                    l10n.scrollToBottom,
-                                    style: TermxTypography.caption(
-                                      palette.btnPrimaryInk,
-                                      weight: FontWeight.w600,
+                      child: Theme(
+                        data: Theme.of(
+                          context,
+                        ).copyWith(brightness: chrome.brightness),
+                        child: Material(
+                          color: Colors.transparent,
+                          borderRadius: TermxRadius.brPill,
+                          clipBehavior: Clip.antiAlias,
+                          child: Ink(
+                            decoration: BoxDecoration(
+                              color: chrome.accent,
+                              borderRadius: TermxRadius.brPill,
+                              boxShadow: chrome.pillShadow,
+                            ),
+                            child: InkWell(
+                              onTap: _scrollToBottom,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: TermxSpacing.s3,
+                                  vertical: TermxSpacing.s2,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.arrow_downward_rounded,
+                                      size: TermxSizes.iconSm,
+                                      color: accentFg,
                                     ),
-                                  ),
-                                ],
+                                    const SizedBox(width: TermxSpacing.s1),
+                                    Text(
+                                      l10n.scrollToBottom,
+                                      style: TermxTypography.caption(
+                                        accentFg,
+                                        weight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -1001,15 +1092,15 @@ class TerminalPaneState extends State<TerminalPane>
                         child: Container(
                           padding: TermxSpacing.pillPadding,
                           decoration: BoxDecoration(
-                            gradient: palette.accentGradient,
+                            color: chrome.accent,
                             borderRadius: TermxRadius.brPill,
-                            boxShadow: palette.accentShadow,
+                            boxShadow: chrome.pillShadow,
                           ),
                           child: Text(
                             '${_zoomBadgeSize!.toStringAsFixed(1)} pt',
                             style: TermxTypography.mono(
                               fontWeight: FontWeight.w700,
-                              color: palette.btnPrimaryInk,
+                              color: accentFg,
                               tabular: true,
                             ),
                           ),

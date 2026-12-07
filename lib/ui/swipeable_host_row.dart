@@ -1,3 +1,4 @@
+import 'package:flutter/semantics.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/termx_l10n.dart';
@@ -16,6 +17,8 @@ class SwipeableHostRow extends StatefulWidget {
     required this.rightContent,
     this.onTapRow,
     this.onLongPressRow,
+    this.hasAnySwipedRow = false,
+    this.onDismissAnySwipe,
     this.enabled = true,
   });
 
@@ -28,6 +31,8 @@ class SwipeableHostRow extends StatefulWidget {
   final Widget rightContent;
   final VoidCallback? onTapRow;
   final VoidCallback? onLongPressRow;
+  final bool hasAnySwipedRow;
+  final VoidCallback? onDismissAnySwipe;
   final bool enabled;
 
   @override
@@ -35,14 +40,20 @@ class SwipeableHostRow extends StatefulWidget {
 }
 
 class _SwipeableHostRowState extends State<SwipeableHostRow>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _anim = AnimationController(
     vsync: this,
     value: widget.isSwiped ? 1.0 : 0.0,
     duration: TermxMotion.med,
   );
+  late final AnimationController _overDragAnim = AnimationController(
+    vsync: this,
+    lowerBound: 0,
+    upperBound: 22.0,
+    value: 0,
+    duration: TermxMotion.fast,
+  );
 
-  double _overDrag = 0;
   bool _dragging = false;
   bool _edgeBlocked = false;
   double _startValue = 0;
@@ -57,7 +68,13 @@ class _SwipeableHostRowState extends State<SwipeableHostRow>
   }
 
   void _animateTo(double target) {
-    _overDrag = 0;
+    if (_overDragAnim.value > 0) {
+      _overDragAnim.animateTo(
+        0,
+        duration: TermxMotion.fast,
+        curve: TermxMotion.spring,
+      );
+    }
     _anim.animateTo(
       target,
       duration: TermxMotion.med,
@@ -73,12 +90,15 @@ class _SwipeableHostRowState extends State<SwipeableHostRow>
       _edgeBlocked = true;
       return;
     }
+    if (!widget.isSwiped && widget.hasAnySwipedRow) {
+      widget.onDismissAnySwipe?.call();
+    }
     _edgeBlocked = false;
     _dragging = true;
     _startValue = _anim.value;
     _dragDx = 0;
-    _overDrag = 0;
     _anim.stop();
+    _overDragAnim.stop();
   }
 
   void _onDragUpdate(DragUpdateDetails details) {
@@ -86,18 +106,15 @@ class _SwipeableHostRowState extends State<SwipeableHostRow>
     _dragDx += details.delta.dx;
     final rawPx = -_startValue * TermxSpacing.rowSwipeWidth + _dragDx;
     if (rawPx >= 0) {
-      _overDrag = 0;
+      _overDragAnim.value = 0;
       _anim.value = 0;
     } else if (-rawPx <= TermxSpacing.rowSwipeWidth) {
-      _overDrag = 0;
+      _overDragAnim.value = 0;
       _anim.value = (-rawPx / TermxSpacing.rowSwipeWidth).clamp(0.0, 1.0);
     } else {
       _anim.value = 1.0;
-      _overDrag = ((-rawPx - TermxSpacing.rowSwipeWidth) * 0.24).clamp(
-        0.0,
-        22.0,
-      );
-      setState(() {});
+      _overDragAnim.value = ((-rawPx - TermxSpacing.rowSwipeWidth) * 0.24)
+          .clamp(0.0, 22.0);
     }
   }
 
@@ -123,6 +140,7 @@ class _SwipeableHostRowState extends State<SwipeableHostRow>
   @override
   void dispose() {
     _anim.dispose();
+    _overDragAnim.dispose();
     super.dispose();
   }
 
@@ -131,171 +149,196 @@ class _SwipeableHostRowState extends State<SwipeableHostRow>
     final palette = TermxPalette.of(context);
     final l10n = context.l10n;
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onHorizontalDragStart: _onDragStart,
-      onHorizontalDragUpdate: _onDragUpdate,
-      onHorizontalDragEnd: _onDragEnd,
-      onHorizontalDragCancel: _onDragCancel,
-      onTap: !widget.enabled
-          ? null
-          : () {
-              if (widget.isSwiped || _anim.value > 0.1) {
-                widget.onSwipeChanged(false);
-                _animateTo(0);
-              } else {
-                widget.onTapRow?.call();
-              }
-            },
-      onLongPress: !widget.enabled || widget.isSwiped
-          ? null
-          : widget.onLongPressRow,
-      child: ClipRect(
-        child: AnimatedBuilder(
-          animation: _anim,
-          builder: (context, _) {
-            final p = _anim.value.clamp(0.0, 1.0);
-            final leftShift = -p * TermxSpacing.s1 - _overDrag * 0.14;
-            final rightShift = -p * TermxSpacing.s6;
-            final rightScale = 1.0 - p * 0.08;
-            final rightOpacity = (1.0 - p * 1.6).clamp(0.0, 1.0);
-            final trayShift =
-                (1.0 - p) * TermxSpacing.rowSwipeWidth - _overDrag * 0.2;
-            final trayOpacity = (p * 1.35).clamp(0.0, 1.0);
-            final tileScale = 0.86 + p * 0.14;
+    return Semantics(
+      customSemanticsActions: <CustomSemanticsAction, VoidCallback>{
+        CustomSemanticsAction(label: l10n.serverMonitor): widget.onOpenMonitor,
+        CustomSemanticsAction(label: l10n.fileManager): widget.onOpenSftp,
+        if (widget.onOpenMore != null)
+          CustomSemanticsAction(label: l10n.swipeMore): widget.onOpenMore!,
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragStart: _onDragStart,
+        onHorizontalDragUpdate: _onDragUpdate,
+        onHorizontalDragEnd: _onDragEnd,
+        onHorizontalDragCancel: _onDragCancel,
+        child: ClipRect(
+          child: AnimatedBuilder(
+            animation: Listenable.merge([_anim, _overDragAnim]),
+            builder: (context, _) {
+              final p = _anim.value.clamp(0.0, 1.0);
+              final overDrag = _overDragAnim.value;
+              final leftShift = -p * TermxSpacing.s1 - overDrag * 0.14;
+              final rightShift = -p * TermxSpacing.s6;
+              final rightScale = 1.0 - p * 0.08;
+              final rightOpacity = (1.0 - p * 1.6).clamp(0.0, 1.0);
+              final trayShift =
+                  (1.0 - p) * TermxSpacing.rowSwipeWidth - overDrag * 0.2;
+              final trayOpacity = (p * 1.35).clamp(0.0, 1.0);
+              final tileScale = 0.86 + p * 0.14;
+              final trayOpen = p >= 0.35;
 
-            return Stack(
-              alignment: Alignment.centerLeft,
-              children: [
-                ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    minHeight: TermxSizes.hostRow,
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: TermxSpacing.cardP,
-                      vertical: TermxSpacing.s25,
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Transform.translate(
-                            offset: Offset(leftShift, 0),
-                            child: widget.leftContent,
-                          ),
+              return Stack(
+                alignment: Alignment.centerLeft,
+                children: [
+                  InkWell(
+                    onTap: !widget.enabled
+                        ? null
+                        : () {
+                            if (widget.isSwiped || _anim.value > 0.1) {
+                              widget.onSwipeChanged(false);
+                              _animateTo(0);
+                            } else if (widget.hasAnySwipedRow) {
+                              widget.onDismissAnySwipe?.call();
+                            } else {
+                              widget.onTapRow?.call();
+                            }
+                          },
+                    onLongPress: !widget.enabled || widget.isSwiped
+                        ? null
+                        : widget.onLongPressRow,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minHeight: TermxSizes.hostRow,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: TermxSpacing.cardP,
+                          vertical: TermxSpacing.s25,
                         ),
-                        const SizedBox(width: TermxSpacing.s2),
-                        IgnorePointer(
-                          ignoring: p > 0.35,
-                          child: Opacity(
-                            opacity: rightOpacity,
-                            child: Transform.translate(
-                              offset: Offset(rightShift, 0),
-                              child: Transform.scale(
-                                scale: rightScale,
-                                child: widget.rightContent,
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Transform.translate(
+                                offset: Offset(leftShift, 0),
+                                child: widget.leftContent,
                               ),
                             ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                Positioned(
-                  right: 0,
-                  top: 0,
-                  bottom: 0,
-                  width: TermxSpacing.rowActionsWidth,
-                  child: IgnorePointer(
-                    ignoring: p < 0.35,
-                    child: Opacity(
-                      opacity: trayOpacity,
-                      child: Transform.translate(
-                        offset: Offset(trayShift, 0),
-                        child: Container(
-                          padding: const EdgeInsets.fromLTRB(
-                            TermxSpacing.s5,
-                            0,
-                            TermxSpacing.s3,
-                            0,
-                          ),
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.centerLeft,
-                              end: Alignment.centerRight,
-                              colors: [
-                                palette.card.withValues(alpha: 0),
-                                palette.card,
-                                palette.card,
-                              ],
-                              stops: const [0.0, 0.14, 1.0],
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Transform.scale(
-                                  scale: tileScale,
-                                  child: _SwipeActionTile(
-                                    icon: Icons.monitor_heart_outlined,
-                                    label: l10n.swipeMonitor,
-                                    background: palette.liveSoft,
-                                    foreground: palette.okInk,
-                                    onTap: () {
-                                      widget.onSwipeChanged(false);
-                                      _animateTo(0);
-                                      widget.onOpenMonitor();
-                                    },
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: TermxSpacing.s15),
-                              Expanded(
-                                child: Transform.scale(
-                                  scale: tileScale,
-                                  child: _SwipeActionTile(
-                                    icon: Icons.folder_outlined,
-                                    label: l10n.swipeFiles,
-                                    background: palette.accentSoft,
-                                    foreground: palette.accent,
-                                    onTap: () {
-                                      widget.onSwipeChanged(false);
-                                      _animateTo(0);
-                                      widget.onOpenSftp();
-                                    },
-                                  ),
-                                ),
-                              ),
-                              if (widget.onOpenMore != null) ...[
-                                const SizedBox(width: TermxSpacing.s15),
-                                Expanded(
-                                  child: Transform.scale(
-                                    scale: tileScale,
-                                    child: _SwipeActionTile(
-                                      icon: Icons.more_horiz_rounded,
-                                      label: l10n.swipeMore,
-                                      background: palette.chipBg,
-                                      foreground: palette.ink2,
-                                      onTap: () {
-                                        widget.onSwipeChanged(false);
-                                        _animateTo(0);
-                                        widget.onOpenMore!();
-                                      },
+                            const SizedBox(width: TermxSpacing.s2),
+                            ExcludeSemantics(
+                              excluding: trayOpen,
+                              child: IgnorePointer(
+                                ignoring: trayOpen,
+                                child: Opacity(
+                                  opacity: rightOpacity,
+                                  child: Transform.translate(
+                                    offset: Offset(rightShift, 0),
+                                    child: Transform.scale(
+                                      scale: rightScale,
+                                      child: ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 196,
+                                        ),
+                                        child: widget.rightContent,
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ],
-                            ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    right: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: TermxSpacing.rowActionsWidth,
+                    child: ExcludeSemantics(
+                      excluding: !trayOpen,
+                      child: IgnorePointer(
+                        ignoring: !trayOpen,
+                        child: Opacity(
+                          opacity: trayOpacity,
+                          child: Transform.translate(
+                            offset: Offset(trayShift, 0),
+                            child: Container(
+                              padding: const EdgeInsets.fromLTRB(
+                                TermxSpacing.s5,
+                                0,
+                                TermxSpacing.s3,
+                                0,
+                              ),
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.centerLeft,
+                                  end: Alignment.centerRight,
+                                  colors: [
+                                    palette.card.withValues(alpha: 0),
+                                    palette.card,
+                                    palette.card,
+                                  ],
+                                  stops: const [0.0, 0.14, 1.0],
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Transform.scale(
+                                      scale: tileScale,
+                                      child: _SwipeActionTile(
+                                        icon: Icons.monitor_heart_rounded,
+                                        label: l10n.swipeMonitor,
+                                        background: palette.liveSoft,
+                                        foreground: palette.okInk,
+                                        onTap: () {
+                                          widget.onSwipeChanged(false);
+                                          _animateTo(0);
+                                          widget.onOpenMonitor();
+                                        },
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: TermxSpacing.s15),
+                                  Expanded(
+                                    child: Transform.scale(
+                                      scale: tileScale,
+                                      child: _SwipeActionTile(
+                                        icon: Icons.folder_rounded,
+                                        label: l10n.swipeFiles,
+                                        background: palette.accentSoft,
+                                        foreground: palette.accent,
+                                        onTap: () {
+                                          widget.onSwipeChanged(false);
+                                          _animateTo(0);
+                                          widget.onOpenSftp();
+                                        },
+                                      ),
+                                    ),
+                                  ),
+                                  if (widget.onOpenMore != null) ...[
+                                    const SizedBox(width: TermxSpacing.s15),
+                                    Expanded(
+                                      child: Transform.scale(
+                                        scale: tileScale,
+                                        child: _SwipeActionTile(
+                                          icon: Icons.more_horiz_rounded,
+                                          label: l10n.swipeMore,
+                                          background: palette.chipBg,
+                                          foreground: palette.ink2,
+                                          onTap: () {
+                                            widget.onSwipeChanged(false);
+                                            _animateTo(0);
+                                            widget.onOpenMore!();
+                                          },
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ],
-            );
-          },
+                ],
+              );
+            },
+          ),
         ),
       ),
     );

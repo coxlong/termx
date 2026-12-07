@@ -1,19 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
 /// Curated brand colorways matching TermX Soft Sculpted & Lively v0.4.0.
-enum TermxColorway {
-  iris(Color(0xFF7A67F2)),
-  sky(Color(0xFF3A9BFF)),
-  mint(Color(0xFF1EB87F));
-
-  const TermxColorway(this.swatch);
-
-  final Color swatch;
-}
+enum TermxColorway { iris, sky, mint }
 
 /// 4px spatial rhythm & global alignment spine.
 abstract final class TermxSpacing {
   static const double s05 = 2;
+  static const double s075 = 3;
   static const double s1 = 4;
   static const double s15 = 6;
   static const double s2 = 8;
@@ -21,6 +14,7 @@ abstract final class TermxSpacing {
   static const double s3 = 12;
   static const double s35 = 14;
   static const double s4 = 16;
+  static const double s45 = 18;
   static const double s5 = 20;
   static const double s6 = 24;
   static const double s8 = 32;
@@ -70,7 +64,6 @@ abstract final class TermxRadius {
   static const BorderRadius brMd = BorderRadius.all(Radius.circular(md));
   static const BorderRadius brLg = BorderRadius.all(Radius.circular(lg));
   static const BorderRadius brXl = BorderRadius.all(Radius.circular(xl));
-  static const BorderRadius brSheet = BorderRadius.all(Radius.circular(sheet));
   static const BorderRadius brSheetTop = BorderRadius.vertical(
     top: Radius.circular(sheet),
   );
@@ -94,9 +87,10 @@ abstract final class TermxSizes {
   static const double hostRow = 60;
 
   // Component geometry
-  static const double dockKey = 28;
-  static const double extraKeyH = 34;
-  static const double extraKeyMinW = 36;
+  static const double touchMin = 36;
+  static const double dockKey = 34;
+  static const double extraKeyH = 38;
+  static const double extraKeyMinW = 38;
   static const double switchW = 46;
   static const double switchH = 28;
   static const double switchThumb = 22;
@@ -104,7 +98,7 @@ abstract final class TermxSizes {
   static const double handleH = 4;
   static const double rulerTickW = 14;
   static const double segW = 216;
-  static const double segCompactW = 142;
+  static const double segCompactW = 152;
   static const double segH = 38;
   static const double swatchH = 40;
   static const double peekPillH = 36;
@@ -139,9 +133,14 @@ abstract final class TermxSizes {
 /// Centralized opacity scale.
 abstract final class TermxOpacity {
   static const double glass = 0.10;
+  static const double selectLight = 0.28;
   static const double subtle = 0.32;
+  static const double selectDark = 0.34;
+  static const double glow = 0.45;
   static const double disabled = 0.48;
+  static const double glowStrong = 0.55;
   static const double muted = 0.60;
+  static const double soft = 0.72;
   static const double dim = 0.80;
   static const double overlay = 0.92;
 }
@@ -171,8 +170,9 @@ abstract final class TermxTypography {
   static const double lhBody = 1.42;
   static const double lhProse = 1.56;
 
+  static const String monoPrimary = 'SF Mono';
+
   static const List<String> monoFallback = <String>[
-    'SF Mono',
     'JetBrains Mono',
     'Menlo',
     'Monaco',
@@ -248,7 +248,7 @@ abstract final class TermxTypography {
     double? letterSpacing,
     bool tabular = false,
   }) => TextStyle(
-    fontFamily: 'monospace',
+    fontFamily: monoPrimary,
     fontFamilyFallback: monoFallback,
     fontSize: fontSize,
     fontWeight: fontWeight,

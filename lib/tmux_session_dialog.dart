@@ -87,6 +87,15 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
   Future<void> _killSession(TmuxSessionInfo session) async {
     final onKill = widget.onKillSession;
     if (onKill == null || _killingSession) return;
+    final l10n = context.l10n;
+    final confirmed = await showTermxConfirmSheet(
+      context,
+      title: l10n.confirmKillRemoteTmuxTitle(session.name),
+      message: l10n.confirmKillRemoteTmuxBody,
+      confirmLabel: l10n.killRemoteTmux,
+      destructive: true,
+    );
+    if (!confirmed || !mounted) return;
     setState(() => _killingSession = true);
     try {
       await onKill(session.id);
@@ -282,14 +291,24 @@ class _TmuxSessionRow extends StatelessWidget {
                 ),
               ),
               if (onKill != null)
-                IconButton(
-                  tooltip: l10n.killRemoteTmux,
-                  visualDensity: VisualDensity.compact,
-                  onPressed: onKill,
-                  icon: Icon(
-                    Icons.delete_outline_rounded,
-                    size: TermxSizes.iconMd,
-                    color: palette.danger,
+                Tooltip(
+                  message: l10n.killRemoteTmux,
+                  child: Material(
+                    color: palette.dangerSoft,
+                    shape: const CircleBorder(),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: onKill,
+                      child: SizedBox(
+                        width: TermxSizes.touchMin,
+                        height: TermxSizes.touchMin,
+                        child: Icon(
+                          Icons.delete_outline_rounded,
+                          size: TermxSizes.iconMd,
+                          color: palette.danger,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
             ],

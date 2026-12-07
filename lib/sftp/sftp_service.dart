@@ -21,6 +21,8 @@ class SftpEntry {
     required this.sizeBytes,
     required this.permissions,
     this.modifiedAt,
+    this.isSymlink = false,
+    this.isSpecialFile = false,
   });
 
   final String name;
@@ -29,12 +31,31 @@ class SftpEntry {
   final int sizeBytes;
   final String permissions;
   final DateTime? modifiedAt;
+  final bool isSymlink;
+  final bool isSpecialFile;
 
   bool get isDirectory => kind == SftpEntryKind.dir;
   bool get isHidden => name.startsWith('.');
-  String get sizeLabel => isDirectory ? '' : formatFileSize(sizeBytes);
+  String get sizeLabel =>
+      isDirectory || isSpecialFile ? '' : formatFileSize(sizeBytes);
   String modifiedLabel(TermxL10n l10n) =>
       formatLocalizedMtime(modifiedAt, l10n);
+}
+
+class SftpFileVersion {
+  const SftpFileVersion({
+    required this.modeValue,
+    required this.modifyTime,
+    required this.size,
+    required this.userID,
+    required this.groupID,
+  });
+
+  final int? modeValue;
+  final int? modifyTime;
+  final int? size;
+  final int? userID;
+  final int? groupID;
 }
 
 class SftpReadResult {
@@ -42,11 +63,37 @@ class SftpReadResult {
     required this.bytes,
     required this.totalBytes,
     required this.truncated,
+    this.version,
   });
 
   final Uint8List bytes;
   final int totalBytes;
   final bool truncated;
+  final SftpFileVersion? version;
+}
+
+class SftpCancelToken {
+  bool _cancelled = false;
+  final _listeners = <void Function()>[];
+
+  bool get isCancelled => _cancelled;
+
+  void addListener(void Function() listener) {
+    if (_cancelled) {
+      listener();
+    } else {
+      _listeners.add(listener);
+    }
+  }
+
+  void cancel() {
+    if (_cancelled) return;
+    _cancelled = true;
+    for (final listener in List<void Function()>.of(_listeners)) {
+      listener();
+    }
+    _listeners.clear();
+  }
 }
 
 class PickedLocalFile {
@@ -115,6 +162,14 @@ class SftpSafeReplaceUnavailable implements Exception {
   const SftpSafeReplaceUnavailable();
 }
 
+class SftpTransferCancelled implements Exception {
+  const SftpTransferCancelled();
+}
+
+class SftpDirectoryNotEmpty implements Exception {
+  const SftpDirectoryNotEmpty();
+}
+
 abstract class SftpBackend {
   Future<String> resolveInitialPath();
   Future<List<SftpEntry>> listDirectory(String path);
@@ -127,6 +182,7 @@ abstract class SftpBackend {
     String remotePath,
     File destination, {
     void Function(double progress)? onProgress,
+    SftpCancelToken? cancelToken,
   });
   Future<void> createFileBytes(
     String path,
@@ -137,15 +193,22 @@ abstract class SftpBackend {
     String path,
     Uint8List bytes, {
     void Function(double progress)? onProgress,
+    SftpFileVersion? expectedVersion,
   });
   Future<void> uploadFromFile(
     File source,
     String remotePath, {
     void Function(double progress)? onProgress,
+    bool allowOverwrite = false,
+    SftpCancelToken? cancelToken,
   });
   Future<void> makeDirectory(String path);
   Future<void> rename(String oldPath, String newPath);
-  Future<void> remove(String path, {required bool isDirectory});
+  Future<void> remove(
+    String path, {
+    required bool isDirectory,
+    bool isSymlink = false,
+  });
   Future<void> close();
 }
 
@@ -242,10 +305,34 @@ class SshSftpBackend implements SftpBackend {
       final name = item.filename;
       if (!isRemoteFileName(name)) continue;
       final full = joinRemotePath(norm, name);
-      final isDir = item.attr.isDirectory;
-      final size = item.attr.size ?? 0;
-      final perms = formatPermissions(item.attr.mode, isDirectory: isDir);
-      final mtimeSec = item.attr.modifyTime;
+      final isSymlink = item.attr.isSymbolicLink;
+      var effectiveAttr = item.attr;
+      if (isSymlink) {
+        try {
+          effectiveAttr = await _request(
+            sftp,
+            sftp.stat(full, followLink: true),
+            const Duration(seconds: 3),
+          );
+        } catch (_) {
+          // Keep lstat attributes for dangling or unreadable symlinks.
+        }
+      }
+      final isDir = effectiveAttr.isDirectory;
+      final type = effectiveAttr.mode?.type;
+      final isSpecial =
+          type == SftpFileType.pipe ||
+          type == SftpFileType.socket ||
+          type == SftpFileType.blockDevice ||
+          type == SftpFileType.characterDevice ||
+          type == SftpFileType.whiteout;
+      final size = effectiveAttr.size ?? 0;
+      final perms = formatPermissions(
+        item.attr.mode,
+        isDirectory: isDir,
+        isSymlink: isSymlink,
+      );
+      final mtimeSec = effectiveAttr.modifyTime;
       final mtime = mtimeSec != null
           ? DateTime.fromMillisecondsSinceEpoch(mtimeSec * 1000)
           : null;
@@ -253,10 +340,16 @@ class SshSftpBackend implements SftpBackend {
         SftpEntry(
           name: name,
           fullPath: full,
-          kind: isDir ? SftpEntryKind.dir : classifyFileKind(name),
+          kind: isDir
+              ? SftpEntryKind.dir
+              : isSpecial
+              ? SftpEntryKind.file
+              : classifyFileKind(name),
           sizeBytes: size,
           permissions: perms,
           modifiedAt: mtime,
+          isSymlink: isSymlink,
+          isSpecialFile: isSpecial,
         ),
       );
     }
@@ -270,6 +363,7 @@ class SshSftpBackend implements SftpBackend {
     void Function(double progress)? onProgress,
   }) async {
     final sftp = await _ensureClient();
+    final lstat = await _request(sftp, sftp.stat(path, followLink: false));
     final file = await _request(sftp, sftp.open(path));
     try {
       final stat = await _request(sftp, file.stat());
@@ -302,8 +396,18 @@ class SshSftpBackend implements SftpBackend {
         bytes: bytes,
         totalBytes: total > 0 ? total : bytes.length,
         truncated: truncated,
+        version: SftpFileVersion(
+          modeValue: lstat.mode?.value,
+          modifyTime: lstat.modifyTime,
+          size: lstat.size,
+          userID: lstat.userID,
+          groupID: lstat.groupID,
+        ),
       );
     } on TimeoutException {
+      _resetClient(sftp);
+      rethrow;
+    } on SftpAbortError {
       _resetClient(sftp);
       rethrow;
     } finally {
@@ -316,17 +420,29 @@ class SshSftpBackend implements SftpBackend {
     String remotePath,
     File destination, {
     void Function(double progress)? onProgress,
+    SftpCancelToken? cancelToken,
   }) async {
+    if (cancelToken?.isCancelled == true) throw const SftpTransferCancelled();
     final sftp = await _ensureClient();
     final file = await _request(sftp, sftp.open(remotePath));
     final sink = destination.openWrite();
     try {
       final stat = await _request(sftp, file.stat());
+      final type = stat.mode?.type;
+      if (type == SftpFileType.pipe ||
+          type == SftpFileType.socket ||
+          type == SftpFileType.blockDevice ||
+          type == SftpFileType.characterDevice) {
+        throw StateError('Cannot download special file');
+      }
       final total = stat.size ?? 0;
       var received = 0;
       await for (final chunk in file.read().timeout(
         const Duration(seconds: 30),
       )) {
+        if (cancelToken?.isCancelled == true) {
+          throw const SftpTransferCancelled();
+        }
         sink.add(chunk);
         received += chunk.length;
         if (total > 0) {
@@ -336,6 +452,9 @@ class SshSftpBackend implements SftpBackend {
       await sink.flush();
       onProgress?.call(1.0);
     } on TimeoutException {
+      _resetClient(sftp);
+      rethrow;
+    } on SftpAbortError {
       _resetClient(sftp);
       rethrow;
     } finally {
@@ -354,6 +473,7 @@ class SshSftpBackend implements SftpBackend {
     void Function(double progress)? onProgress,
   }) async {
     final sftp = await _ensureClient();
+    onProgress?.call(0.25);
     await _createExclusive(sftp, path, (file) async {
       await _request(sftp, file.writeBytes(bytes), const Duration(seconds: 30));
     });
@@ -365,6 +485,7 @@ class SshSftpBackend implements SftpBackend {
     String path,
     Uint8List bytes, {
     void Function(double progress)? onProgress,
+    SftpFileVersion? expectedVersion,
   }) async {
     final sftp = await _ensureClient();
     final handshake = await sftp.handshake;
@@ -376,7 +497,16 @@ class SshSftpBackend implements SftpBackend {
         (mode.value & 0xc00) != 0) {
       throw const SftpSafeReplaceUnavailable();
     }
+    if (expectedVersion != null &&
+        (original.mode?.value != expectedVersion.modeValue ||
+            original.modifyTime != expectedVersion.modifyTime ||
+            original.size != expectedVersion.size ||
+            original.userID != expectedVersion.userID ||
+            original.groupID != expectedVersion.groupID)) {
+      throw const SftpSafeReplaceUnavailable();
+    }
 
+    onProgress?.call(0.3);
     final suffix = List.generate(
       16,
       (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
@@ -394,15 +524,24 @@ class SshSftpBackend implements SftpBackend {
       final temporary = await _request(sftp, file.stat());
       if (temporary.userID != original.userID ||
           temporary.groupID != original.groupID) {
-        await _request(
-          sftp,
-          file.setStat(
-            SftpFileAttrs(userID: original.userID, groupID: original.groupID),
-          ),
-        );
+        try {
+          await _request(
+            sftp,
+            file.setStat(
+              SftpFileAttrs(userID: original.userID, groupID: original.groupID),
+            ),
+          );
+        } on SftpStatusError {
+          // Non-root users editing group-writable files cannot fchown to another UID.
+        }
       }
-      await _request(sftp, file.setStat(SftpFileAttrs(mode: mode)));
+      try {
+        await _request(sftp, file.setStat(SftpFileAttrs(mode: mode)));
+      } on SftpStatusError {
+        // Best-effort mode preservation on restricted filesystems.
+      }
     });
+    onProgress?.call(0.85);
     try {
       final current = await _request(sftp, sftp.stat(path, followLink: false));
       if (current.mode?.value != mode.value ||
@@ -425,24 +564,40 @@ class SshSftpBackend implements SftpBackend {
       SftpFileOpenMode.create |
       SftpFileOpenMode.write |
       SftpFileOpenMode.exclusive;
+  static final _overwriteWrite =
+      SftpFileOpenMode.create |
+      SftpFileOpenMode.write |
+      SftpFileOpenMode.truncate;
 
   @override
   Future<void> uploadFromFile(
     File source,
     String remotePath, {
     void Function(double progress)? onProgress,
+    bool allowOverwrite = false,
+    SftpCancelToken? cancelToken,
   }) async {
+    if (cancelToken?.isCancelled == true) throw const SftpTransferCancelled();
     final sftp = await _ensureClient();
     final total = await source.length();
-    await _createExclusive(sftp, remotePath, (file) async {
-      final stalled = Completer<void>();
+
+    Future<void> streamInto(SftpFile file) async {
+      final aborted = Completer<void>();
       Timer? timer;
       void resetTimeout() {
         timer?.cancel();
         timer = Timer(const Duration(seconds: 30), () {
-          stalled.completeError(TimeoutException('SFTP upload stalled'));
+          if (!aborted.isCompleted) {
+            aborted.completeError(TimeoutException('SFTP upload stalled'));
+          }
         });
       }
+
+      cancelToken?.addListener(() {
+        if (!aborted.isCompleted) {
+          aborted.completeError(const SftpTransferCancelled());
+        }
+      });
 
       final writer = file.write(
         source.openRead().map(Uint8List.fromList),
@@ -453,15 +608,38 @@ class SshSftpBackend implements SftpBackend {
       );
       try {
         resetTimeout();
-        await Future.any([writer.done, stalled.future]);
+        await Future.any([writer.done, aborted.future]);
       } on TimeoutException {
         _resetClient(sftp);
+        writer.abort().ignore();
+        rethrow;
+      } on SftpTransferCancelled {
         writer.abort().ignore();
         rethrow;
       } finally {
         timer?.cancel();
       }
-    });
+    }
+
+    if (allowOverwrite) {
+      final file = await _request(
+        sftp,
+        sftp.open(remotePath, mode: _overwriteWrite),
+      );
+      var channelBroken = false;
+      try {
+        await streamInto(file);
+      } catch (error) {
+        channelBroken = error is TimeoutException || error is SftpAbortError;
+        rethrow;
+      } finally {
+        if (!channelBroken) {
+          await _closeFile(sftp, file);
+        }
+      }
+    } else {
+      await _createExclusive(sftp, remotePath, streamInto);
+    }
     onProgress?.call(1.0);
   }
 
@@ -482,14 +660,22 @@ class SshSftpBackend implements SftpBackend {
       }
       throw const SftpDestinationExists();
     }
+    var channelBroken = false;
     try {
       try {
         await write(file);
+      } catch (error) {
+        channelBroken = error is TimeoutException || error is SftpAbortError;
+        rethrow;
       } finally {
-        await _closeFile(sftp, file, reportFailure: true);
+        if (!channelBroken) {
+          await _closeFile(sftp, file, reportFailure: true);
+        }
       }
     } catch (_) {
-      await _removeIncompleteFile(path);
+      if (!channelBroken) {
+        await _removeIncompleteFile(path);
+      }
       rethrow;
     }
   }
@@ -536,10 +722,25 @@ class SshSftpBackend implements SftpBackend {
   }
 
   @override
-  Future<void> remove(String path, {required bool isDirectory}) async {
+  Future<void> remove(
+    String path, {
+    required bool isDirectory,
+    bool isSymlink = false,
+  }) async {
     final sftp = await _ensureClient();
-    if (isDirectory) {
-      await _request(sftp, sftp.rmdir(path));
+    if (isDirectory && !isSymlink) {
+      try {
+        await _request(sftp, sftp.rmdir(path));
+      } on SftpStatusError catch (error, stack) {
+        try {
+          final children = await _request(sftp, sftp.listdir(path));
+          final hasContent = children.any((c) => isRemoteFileName(c.filename));
+          if (hasContent) throw const SftpDirectoryNotEmpty();
+        } on SftpDirectoryNotEmpty {
+          rethrow;
+        } catch (_) {}
+        Error.throwWithStackTrace(error, stack);
+      }
     } else {
       await _request(sftp, sftp.remove(path));
     }
@@ -579,14 +780,16 @@ List<SftpEntry> sortAndFilterSftpEntries(
 
 bool isRemoteFileName(String name) =>
     name.isNotEmpty &&
+    name.trim().isNotEmpty &&
     name != '.' &&
     name != '..' &&
     !name.contains('/') &&
-    !name.contains(String.fromCharCode(0));
+    !RegExp(r'[\x00-\x1f\x7f]').hasMatch(name);
 
 String normalizeRemotePath(String path) {
   if (path.isEmpty) return '/';
   var result = path.startsWith('/') ? path : '/$path';
+  result = result.replaceAll(RegExp(r'/+'), '/');
   while (result.length > 1 && result.endsWith('/')) {
     result = result.substring(0, result.length - 1);
   }
@@ -623,6 +826,19 @@ List<({String label, String path})> buildBreadcrumbs(String path) {
 
 SftpEntryKind classifyFileKind(String name) {
   final lower = name.toLowerCase();
+  if (_endsWithAny(lower, const [
+    '.tar',
+    '.gz',
+    '.tgz',
+    '.zip',
+    '.xz',
+    '.bz2',
+    '.7z',
+    '.rar',
+    '.zst',
+  ])) {
+    return SftpEntryKind.archive;
+  }
   if (lower.endsWith('.log') || lower.contains('.log.')) {
     return SftpEntryKind.log;
   }
@@ -636,19 +852,6 @@ SftpEntryKind classifyFileKind(String name) {
     '.ico',
   ])) {
     return SftpEntryKind.image;
-  }
-  if (_endsWithAny(lower, const [
-    '.tar',
-    '.gz',
-    '.tgz',
-    '.zip',
-    '.xz',
-    '.bz2',
-    '.7z',
-    '.rar',
-    '.zst',
-  ])) {
-    return SftpEntryKind.archive;
   }
   if (_endsWithAny(lower, const [
         '.yml',
@@ -702,24 +905,44 @@ bool _endsWithAny(String s, List<String> suffixes) {
   return false;
 }
 
-String formatPermissions(SftpFileMode? mode, {required bool isDirectory}) {
-  if (mode == null) return isDirectory ? 'drwxr-xr-x' : '-rw-r--r--';
-  final bits = mode.value & 0x1FF;
-  final buf = StringBuffer(isDirectory ? 'd' : '-');
-  const flags = [
-    (0x100, 'r'),
-    (0x080, 'w'),
-    (0x040, 'x'),
-    (0x020, 'r'),
-    (0x010, 'w'),
-    (0x008, 'x'),
-    (0x004, 'r'),
-    (0x002, 'w'),
-    (0x001, 'x'),
-  ];
-  for (final (mask, ch) in flags) {
-    buf.write((bits & mask) != 0 ? ch : '-');
-  }
+String formatPermissions(
+  SftpFileMode? mode, {
+  required bool isDirectory,
+  bool isSymlink = false,
+}) {
+  if (mode == null) return '';
+  final bits = mode.value & 0xFFF;
+  final prefix = switch (mode.type) {
+    SftpFileType.symbolicLink => 'l',
+    SftpFileType.directory => 'd',
+    SftpFileType.pipe => 'p',
+    SftpFileType.socket => 's',
+    SftpFileType.characterDevice => 'c',
+    SftpFileType.blockDevice => 'b',
+    _ => isSymlink ? 'l' : (isDirectory ? 'd' : '-'),
+  };
+  final buf = StringBuffer(prefix);
+  buf.write((bits & 0x100) != 0 ? 'r' : '-');
+  buf.write((bits & 0x080) != 0 ? 'w' : '-');
+  buf.write(
+    (bits & 0x800) != 0
+        ? ((bits & 0x040) != 0 ? 's' : 'S')
+        : ((bits & 0x040) != 0 ? 'x' : '-'),
+  );
+  buf.write((bits & 0x020) != 0 ? 'r' : '-');
+  buf.write((bits & 0x010) != 0 ? 'w' : '-');
+  buf.write(
+    (bits & 0x400) != 0
+        ? ((bits & 0x008) != 0 ? 's' : 'S')
+        : ((bits & 0x008) != 0 ? 'x' : '-'),
+  );
+  buf.write((bits & 0x004) != 0 ? 'r' : '-');
+  buf.write((bits & 0x002) != 0 ? 'w' : '-');
+  buf.write(
+    (bits & 0x200) != 0
+        ? ((bits & 0x001) != 0 ? 't' : 'T')
+        : ((bits & 0x001) != 0 ? 'x' : '-'),
+  );
   return buf.toString();
 }
 
@@ -735,9 +958,9 @@ String formatFileSize(int bytes) {
 String formatLocalizedMtime(DateTime? dt, TermxL10n l10n) {
   if (dt == null) return '';
   final now = DateTime.now();
-  final today = DateTime(now.year, now.month, now.day);
-  final day = DateTime(dt.year, dt.month, dt.day);
-  final diff = today.difference(day).inDays;
+  final todayUtc = DateTime.utc(now.year, now.month, now.day);
+  final dayUtc = DateTime.utc(dt.year, dt.month, dt.day);
+  final diff = todayUtc.difference(dayUtc).inDays;
   final hh = dt.hour.toString().padLeft(2, '0');
   final mm = dt.minute.toString().padLeft(2, '0');
   if (diff == 0) return '$hh:$mm';

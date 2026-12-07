@@ -42,16 +42,20 @@ class AppSettings {
     bool? hapticFeedback,
     bool? showExtraKeys,
     bool? allowRemoteClipboard,
-  }) => AppSettings(
-    themeMode: themeMode ?? this.themeMode,
-    colorway: colorway ?? this.colorway,
-    language: language ?? this.language,
-    terminalPalette: terminalPalette ?? this.terminalPalette,
-    fontSize: (fontSize ?? this.fontSize).clamp(minFontSize, maxFontSize),
-    hapticFeedback: hapticFeedback ?? this.hapticFeedback,
-    showExtraKeys: showExtraKeys ?? this.showExtraKeys,
-    allowRemoteClipboard: allowRemoteClipboard ?? this.allowRemoteClipboard,
-  );
+  }) {
+    final rawFont = fontSize ?? this.fontSize;
+    final safeFont = rawFont.isFinite ? rawFont : this.fontSize;
+    return AppSettings(
+      themeMode: themeMode ?? this.themeMode,
+      colorway: colorway ?? this.colorway,
+      language: language ?? this.language,
+      terminalPalette: terminalPalette ?? this.terminalPalette,
+      fontSize: safeFont.clamp(minFontSize, maxFontSize),
+      hapticFeedback: hapticFeedback ?? this.hapticFeedback,
+      showExtraKeys: showExtraKeys ?? this.showExtraKeys,
+      allowRemoteClipboard: allowRemoteClipboard ?? this.allowRemoteClipboard,
+    );
+  }
 }
 
 class SettingsController extends ChangeNotifier {
@@ -88,7 +92,9 @@ class SettingsController extends ChangeNotifier {
 
   AppSettings get settings => _settings;
 
-  Future<void> load() => _loadFuture ??= _load();
+  Future<void> load() => _loadFuture ??= _load().catchError((Object _) {
+    _loadFuture = null;
+  });
 
   Future<void> _load() async {
     if (!persist && loader == null) return;
@@ -109,30 +115,42 @@ class SettingsController extends ChangeNotifier {
     }
   }
 
+  Future<T?> _readSafe<T>(Future<T?> Function() read) async {
+    try {
+      return await read();
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<AppSettings> _loadFromPreferences() async {
-    final themeModeName = await _preferences.getString(_themeModeKey);
-    final colorwayName = await _preferences.getString(_colorwayKey);
-    final languageName = await _preferences.getString(_languageKey);
-    final paletteName = await _preferences.getString(_paletteKey);
-    final fontSize = await _preferences.getDouble(_fontSizeKey);
-    final haptic = await _preferences.getBool(_hapticKey);
-    final showExtraKeys = await _preferences.getBool(_extraKeysKey);
-    final allowRemoteClipboard = await _preferences.getBool(
-      _remoteClipboardKey,
-    );
+    final results = await Future.wait<Object?>([
+      _readSafe(() => _preferences.getString(_themeModeKey)),
+      _readSafe(() => _preferences.getString(_colorwayKey)),
+      _readSafe(() => _preferences.getString(_languageKey)),
+      _readSafe(() => _preferences.getString(_paletteKey)),
+      _readSafe(() => _preferences.getDouble(_fontSizeKey)),
+      _readSafe(() => _preferences.getBool(_hapticKey)),
+      _readSafe(() => _preferences.getBool(_extraKeysKey)),
+      _readSafe(() => _preferences.getBool(_remoteClipboardKey)),
+    ]);
     return _settings.copyWith(
-      themeMode: _parseEnum(ThemeMode.values, themeModeName),
-      colorway: _parseEnum(TermxColorway.values, colorwayName),
-      language: _parseEnum(TermxLanguage.values, languageName),
-      terminalPalette: _parseEnum(TerminalPaletteId.values, paletteName),
-      fontSize: fontSize,
-      hapticFeedback: haptic,
-      showExtraKeys: showExtraKeys,
-      allowRemoteClipboard: allowRemoteClipboard,
+      themeMode: _parseEnum(ThemeMode.values, results[0] as String?),
+      colorway: _parseEnum(TermxColorway.values, results[1] as String?),
+      language: _parseEnum(TermxLanguage.values, results[2] as String?),
+      terminalPalette: _parseEnum(
+        TerminalPaletteId.values,
+        results[3] as String?,
+      ),
+      fontSize: results[4] as double?,
+      hapticFeedback: results[5] as bool?,
+      showExtraKeys: results[6] as bool?,
+      allowRemoteClipboard: results[7] as bool?,
     );
   }
 
   void update(AppSettings Function(AppSettings current) transform) {
+    if (_disposed) return;
     final next = transform(_settings);
     if (next.themeMode == _settings.themeMode &&
         next.colorway == _settings.colorway &&
@@ -203,7 +221,10 @@ class SettingsController extends ChangeNotifier {
 
   Future<void> flush() => _flushCompleter?.future ?? Future.value();
 
-  void retrySave() => _scheduleSave();
+  void retrySave() {
+    if (!persist && saver == null) return;
+    _scheduleSave();
+  }
 
   void _scheduleSave() {
     _saveDirty = true;

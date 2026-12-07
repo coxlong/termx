@@ -18,6 +18,7 @@ import 'package:termx/monitor/server_monitor_service.dart';
 import 'package:termx/monitor/server_monitor_sheet.dart';
 import 'package:termx/settings_store.dart';
 import 'package:termx/sftp/file_preview_sheet.dart';
+import 'package:termx/sftp/log_tail_sheet.dart';
 import 'package:termx/sftp/sftp_pane.dart';
 import 'package:termx/sftp/sftp_service.dart';
 import 'package:termx/ssh_connection.dart';
@@ -174,7 +175,9 @@ class _FakeSftpBackend implements SftpBackend {
     String remotePath,
     File destination, {
     void Function(double progress)? onProgress,
+    SftpCancelToken? cancelToken,
   }) async {
+    if (cancelToken?.isCancelled == true) throw const SftpTransferCancelled();
     onProgress?.call(1.0);
     destination.writeAsBytesSync(utf8.encode(contents[remotePath] ?? 'data'));
   }
@@ -194,6 +197,7 @@ class _FakeSftpBackend implements SftpBackend {
     String path,
     Uint8List bytes, {
     void Function(double progress)? onProgress,
+    SftpFileVersion? expectedVersion,
   }) async {
     onProgress?.call(1.0);
     contents[path] = utf8.decode(bytes);
@@ -205,7 +209,10 @@ class _FakeSftpBackend implements SftpBackend {
     File source,
     String remotePath, {
     void Function(double progress)? onProgress,
+    bool allowOverwrite = false,
+    SftpCancelToken? cancelToken,
   }) async {
+    if (cancelToken?.isCancelled == true) throw const SftpTransferCancelled();
     onProgress?.call(1.0);
     uploaded.add(remotePath);
     final dir = parentRemotePath(remotePath);
@@ -247,7 +254,11 @@ class _FakeSftpBackend implements SftpBackend {
   }
 
   @override
-  Future<void> remove(String path, {required bool isDirectory}) async {
+  Future<void> remove(
+    String path, {
+    required bool isDirectory,
+    bool isSymlink = false,
+  }) async {
     removed.add(path);
     final dir = parentRemotePath(path);
     tree[dir] = [
@@ -390,10 +401,10 @@ void main() {
       buildTmuxCommand('termx', enableMouse: false),
       "exec tmux new-session -A -s 'termx'",
     );
-    expect(
-      buildTmuxCommand("a'b;", enableMouse: true),
-      "exec tmux new-session -A -s 'a'\"'\"'b\\;' ';' set-option -q mouse on",
-    );
+    final special = buildTmuxCommand("a'b;", enableMouse: true);
+    expect(special, startsWith('exec sh -c '));
+    expect(special, contains(base64Encode(utf8.encode("a'b\\;"))));
+    expect(special, isNot(contains("a'b;")));
   });
 
   test('adaptive terminal palette follows brightness and colorway tokens', () {
@@ -450,7 +461,7 @@ void main() {
     await _tap(tester, find.text('连接').first);
     await _tap(tester, find.text('取消'));
     final firstView = tester.widget<TerminalView>(find.byType(TerminalView));
-    expect(firstView.keyboardType, TextInputType.visiblePassword);
+    expect(firstView.keyboardType, TextInputType.text);
     final first = firstView.terminal;
     expect(find.text('termx'), findsOneWidget);
 
@@ -941,7 +952,7 @@ Darwin 24.1.0
           entry: entry,
           backend: backend,
           onDownload: (_) async {},
-          onSaveEdited: (_, bytes) {
+          onSaveEdited: (_, bytes, {expectedVersion}) {
             sent = utf8.decode(bytes);
             return pending.future;
           },
@@ -953,7 +964,9 @@ Darwin 24.1.0
     await _tap(tester, find.text('编辑'));
     final editor = find.byType(TextField);
     await tester.enterText(editor, 'draft');
-    await _tap(tester, find.text('保存上传'));
+    await tester.ensureVisible(find.text('保存上传'));
+    await tester.tap(find.text('保存上传'));
+    await tester.pump();
     expect(sent, 'draft');
     expect(tester.widget<TextField>(editor).readOnly, isTrue);
     pending.completeError(StateError('SSH connection closed'));
@@ -1376,10 +1389,12 @@ Darwin 24.1.0
     );
     await tester.pumpAndSettle();
     await _tap(tester, find.byTooltip('结束远端 tmux'));
+    await _tap(tester, find.text('结束远端 tmux').last);
     expect(find.text('work'), findsOneWidget);
     expect(find.text('结束远端会话失败'), findsOneWidget);
     expect(loads, 1);
     await _tap(tester, find.byTooltip('结束远端 tmux'));
+    await _tap(tester, find.text('结束远端 tmux').last);
     expect(find.text('work'), findsNothing);
     expect(loads, 2);
     expect(killed, [r'$3', r'$3']);
@@ -1457,11 +1472,11 @@ Darwin 24.1.0
       expect(find.text('Files'), findsOneWidget);
       expect(find.text('Rename Session'), findsOneWidget);
       expect(find.text('Reconnect'), findsOneWidget);
-      expect(find.text('Shortcut Bar'), findsOneWidget);
-      expect(find.text('Close Tab'), findsOneWidget);
+      expect(find.text('Extra Keys'), findsOneWidget);
+      expect(find.text('Close Session'), findsOneWidget);
       expect(find.text('Paste'), findsNothing);
       expect(find.textContaining('28px'), findsNothing);
-      await _tap(tester, find.text('Shortcut Bar'));
+      await _tap(tester, find.text('Extra Keys'));
     },
   );
 
@@ -1571,5 +1586,137 @@ Darwin 24.1.0
     expect(find.text('NEW_FP_456'), findsOneWidget);
     await _tap(tester, find.text('断开连接'));
     expect(decision, isFalse);
+  });
+
+  test('shell-safe commands resist fish/csh injection and SFTP helpers handle edge paths', () {
+    final fishTmux = buildTmuxCommand(r'$(touch /tmp/pwn)', enableMouse: true);
+    expect(fishTmux, startsWith('exec sh -c '));
+    expect(fishTmux, isNot(contains('touch')));
+    expect(fishTmux, isNot(contains(r'$(touch')));
+
+    final fishTail = buildLogTailCommand(r'/var/log/$(id);rm -rf /.log');
+    expect(fishTail, startsWith('exec sh -c '));
+    expect(fishTail, isNot(contains(r'$(id)')));
+    expect(fishTail, isNot(contains('rm -rf')));
+
+    expect(classifyFileKind('access.log.gz'), SftpEntryKind.archive);
+    expect(classifyFileKind('app.log.1'), SftpEntryKind.log);
+    expect(normalizeRemotePath('//var///log//app/'), '/var/log/app');
+    expect(
+      stripAnsiEscapes('\x1b[32mINFO\x1b[0m \x1b]0;title\x07hello'),
+      'INFO hello',
+    );
+  });
+
+  test('VirtualKeyboardController runWithoutModifiers and extra Ctrl codes', () {
+    final controller = VirtualKeyboardController();
+    controller.lockCtrl();
+    late String pasted;
+    controller.runWithoutModifiers(() {
+      pasted = controller.transformOutput('c');
+    });
+    expect(pasted, 'c');
+    expect(controller.ctrl, ModifierState.locked);
+    expect(controller.transformOutput('/'), '\x1f');
+    expect(controller.transformOutput('6'), '\x1e');
+    expect(controller.transformOutput('2'), '\x00');
+  });
+
+  test('ServerMonitorParser handles blank-device df, iowait clamp, and filters virtual NICs', () {
+    final parser = ServerMonitorParser();
+    final t0 = DateTime(2026, 12, 7, 12, 0, 0);
+    parser.parse('''
+===OS===
+'Debian GNU/Linux 13'
+===CPU===
+cpu  1000 0 500 8500 200 0 0 0
+===DISK===
+                   1909664     954832   954832       50% /
+===NET===
+eth0 1048576 524288
+veth9a8b 1048576 524288
+docker0 1048576 524288
+''', now: t0);
+    final second = parser.parse('''
+===OS===
+'Debian GNU/Linux 13'
+===CPU===
+cpu  1050 0 550 8490 150 0 0 0
+===DISK===
+                   1909664     954832   954832       50% /
+===NET===
+eth0 3145728 1572864
+veth9a8b 99999999 99999999
+docker0 99999999 99999999
+''', now: t0.add(const Duration(seconds: 2)));
+    expect(second.osName, 'Debian 13');
+    expect(second.hasCpu, isTrue);
+    expect(second.cpuPercent, inInclusiveRange(0, 100));
+    expect(second.hasDisk, isTrue);
+    expect(second.diskPercent, 50);
+    expect(second.hasNet, isTrue);
+    expect(second.netDownMbps, closeTo(1.0, 0.05));
+    expect(second.netSubLabel, contains('eth0'));
+    expect(second.netSubLabel, isNot(contains('veth')));
+  });
+
+  testWidgets('CredentialsDialog shows saved unencrypted key banner and initialError', (
+    tester,
+  ) async {
+    final keyHost = _host('keybox').copyWith(authMethod: AuthMethod.privateKey);
+    final syntheticPem =
+        '-----BEGIN RSA PRIVATE KEY-----\n'
+        '${base64Encode(List<int>.filled(16, 0))}\n'
+        '-----END RSA PRIVATE KEY-----';
+    await tester.pumpWidget(
+      _app(
+        Scaffold(
+          body: CredentialsDialog(
+            host: keyHost,
+            savedPrivateKey: syntheticPem,
+            initialError: '认证失败',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('已保存私钥'), findsNWidgets(2));
+    expect(find.text('认证失败'), findsOneWidget);
+    expect(find.text('连接'), findsOneWidget);
+
+    await tester.pumpWidget(
+      _app(
+        Scaffold(
+          body: CredentialsDialog(
+            key: UniqueKey(),
+            host: keyHost,
+            savedPrivateKey: syntheticPem,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('将使用此主机已保存的私钥连接'), findsOneWidget);
+  });
+
+  testWidgets('LogTailSheet renders stripped ANSI lines and toggles pause/resume', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        Scaffold(
+          body: LogTailSheet(
+            path: '/var/log/app.log',
+            lease: null,
+            initialLines: const ['\x1b[32mINFO\x1b[0m server ready', 'GET /health 200'],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('/var/log/app.log'), findsOneWidget);
+    expect(find.textContaining('INFO server ready'), findsOneWidget);
+    await _tap(tester, find.byTooltip('暂停'));
+    expect(find.byTooltip('继续'), findsOneWidget);
   });
 }

@@ -9,8 +9,12 @@ import 'l10n/termx_l10n.dart';
 import 'settings_store.dart';
 import 'theme/termx_theme.dart';
 
-void main() {
-  runApp(const MainApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  final settings = SettingsController();
+  await settings.load();
+  runApp(MainApp(settingsController: settings));
 }
 
 class MainApp extends StatefulWidget {
@@ -62,6 +66,15 @@ class _MainAppState extends State<MainApp> {
           locale: settings.language.locale,
           supportedLocales: TermxL10n.supportedLocales,
           localizationsDelegates: TermxL10n.localizationsDelegates,
+          localeListResolutionCallback: (locales, supported) {
+            if (locales != null) {
+              for (final loc in locales) {
+                if (loc.languageCode == 'zh') return const Locale('zh');
+                if (loc.languageCode == 'en') return const Locale('en');
+              }
+            }
+            return const Locale('en');
+          },
           theme: TermxTheme.light(colorway),
           darkTheme: TermxTheme.dark(colorway),
           themeMode: settings.themeMode,

@@ -45,13 +45,15 @@ class ServerMonitorSheet extends StatefulWidget {
   State<ServerMonitorSheet> createState() => _ServerMonitorSheetState();
 }
 
-class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
+class _ServerMonitorSheetState extends State<ServerMonitorSheet>
+    with WidgetsBindingObserver {
   ServerMonitorService? _service;
   SshClientLease? _boundLease;
   ServerTelemetry? _telemetry;
   bool _notConnected = false;
   bool _pollFailed = false;
   bool _loading = true;
+  bool _refreshing = false;
   bool _polling = false;
   bool _scheduledDeltaPoll = false;
   Timer? _timer;
@@ -60,26 +62,55 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _telemetry = widget.initialTelemetry;
     _loading = _telemetry == null;
     if (_telemetry == null) {
-      unawaited(_poll());
-      _timer = Timer.periodic(
-        const Duration(seconds: 3),
-        (_) => unawaited(_poll()),
-      );
+      _startPolling();
     }
   }
 
-  Future<void> _poll() async {
+  void _startPolling() {
+    _timer?.cancel();
+    unawaited(_poll());
+    _timer = Timer.periodic(
+      const Duration(seconds: 3),
+      (_) => unawaited(_poll()),
+    );
+  }
+
+  void _stopPolling() {
+    _timer?.cancel();
+    _timer = null;
+    _deltaTimer?.cancel();
+    _deltaTimer = null;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (widget.initialTelemetry != null) return;
+    if (state == AppLifecycleState.resumed) {
+      if (_timer == null) _startPolling();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _stopPolling();
+    }
+  }
+
+  Future<void> _poll({bool manual = false}) async {
     if (_polling) return;
     final lease = widget.getLease();
     if (lease == null || !lease.isAlive) {
       if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _notConnected = true;
-      });
+      if (!_notConnected || _loading || _refreshing || _pollFailed) {
+        setState(() {
+          _loading = false;
+          _refreshing = false;
+          _notConnected = true;
+          _pollFailed = false;
+        });
+      }
       return;
     }
     if (!identical(_boundLease, lease)) {
@@ -90,6 +121,12 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
       _service = ServerMonitorService(lease);
     }
     _polling = true;
+    if (manual && mounted) {
+      setState(() {
+        _refreshing = true;
+        if (_telemetry == null) _loading = true;
+      });
+    }
     try {
       final sample = await _service!.fetchSample();
       if (!mounted || !identical(widget.getLease(), lease)) return;
@@ -98,6 +135,7 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
         _notConnected = false;
         _pollFailed = false;
         _loading = false;
+        _refreshing = false;
       });
       if (!_scheduledDeltaPoll && (!sample.hasCpu || !sample.hasNet)) {
         _scheduledDeltaPoll = true;
@@ -108,9 +146,12 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
       }
     } catch (_) {
       if (!mounted) return;
+      final disconnected = widget.getLease()?.isAlive != true;
       setState(() {
         _loading = false;
-        _pollFailed = true;
+        _refreshing = false;
+        _notConnected = disconnected;
+        _pollFailed = !disconnected;
       });
     } finally {
       _polling = false;
@@ -119,8 +160,8 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
 
   @override
   void dispose() {
-    _timer?.cancel();
-    _deltaTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    _stopPolling();
     _service?.close();
     super.dispose();
   }
@@ -133,7 +174,9 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
 
     return TermxSheetFrame(
       titleLeading: TermxLiveDot(
-        tone: _notConnected ? TermxDotTone.warn : TermxDotTone.live,
+        tone: _notConnected
+            ? TermxDotTone.warn
+            : (_pollFailed ? TermxDotTone.danger : TermxDotTone.live),
       ),
       title: widget.host.name,
       subtitle: widget.host.address,
@@ -145,14 +188,27 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
                 shape: const CircleBorder(),
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
-                  onTap: () => unawaited(_poll()),
+                  onTap: _refreshing
+                      ? null
+                      : () => unawaited(_poll(manual: true)),
                   child: SizedBox(
                     width: TermxSizes.compactBtn,
                     height: TermxSizes.compactBtn,
-                    child: Icon(
-                      Icons.refresh_rounded,
-                      size: TermxSizes.iconMd,
-                      color: palette.ink2,
+                    child: Center(
+                      child: _refreshing
+                          ? SizedBox(
+                              width: TermxSizes.iconSm,
+                              height: TermxSizes.iconSm,
+                              child: CircularProgressIndicator(
+                                strokeWidth: TermxSizes.spinnerStroke,
+                                color: palette.accent,
+                              ),
+                            )
+                          : Icon(
+                              Icons.refresh_rounded,
+                              size: TermxSizes.iconMd,
+                              color: palette.ink2,
+                            ),
                     ),
                   ),
                 ),
@@ -197,7 +253,7 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
               style: TermxTypography.sub(palette.ink2),
             ),
           ),
-          if (widget.onReconnect != null) ...[
+          if (_notConnected && widget.onReconnect != null) ...[
             const SizedBox(height: TermxSpacing.stackGap),
             TermxPrimaryButton(
               label: l10n.reconnect,
@@ -207,6 +263,13 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
                 widget.onReconnect?.call();
               },
             ),
+          ] else if (!_notConnected) ...[
+            const SizedBox(height: TermxSpacing.stackGap),
+            TermxPrimaryButton(
+              label: l10n.retry,
+              icon: Icons.refresh_rounded,
+              onPressed: () => unawaited(_poll(manual: true)),
+            ),
           ],
         ],
       );
@@ -214,7 +277,7 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
 
     final cpuMax = math.max(
       40.0,
-      data.cpuHistory.fold<double>(0, math.max) * 1.45,
+      math.min(100.0, data.cpuHistory.fold<double>(0, math.max) * 1.45),
     );
     final netMax = math.max(
       8.0,
@@ -231,7 +294,7 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
               vertical: TermxSpacing.s2,
             ),
             decoration: BoxDecoration(
-              color: palette.warnSoft,
+              color: _notConnected ? palette.warnSoft : palette.dangerSoft,
               borderRadius: TermxRadius.brMd,
             ),
             child: Row(
@@ -239,7 +302,7 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
                 Icon(
                   Icons.warning_amber_rounded,
                   size: TermxSizes.iconSm,
-                  color: palette.warn,
+                  color: _notConnected ? palette.warn : palette.danger,
                 ),
                 const SizedBox(width: TermxSpacing.s2),
                 Expanded(
@@ -248,11 +311,38 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
                         ? l10n.monitorNotConnected
                         : l10n.monitorRefreshFailed,
                     style: TermxTypography.caption(
-                      palette.warn,
+                      _notConnected ? palette.warn : palette.danger,
                       weight: FontWeight.w600,
                     ),
                   ),
                 ),
+                if (_notConnected && widget.onReconnect != null) ...[
+                  const SizedBox(width: TermxSpacing.s2),
+                  Material(
+                    color: palette.sheetGroup,
+                    borderRadius: TermxRadius.brPill,
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        widget.onReconnect?.call();
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: TermxSpacing.s25,
+                          vertical: TermxSpacing.s1,
+                        ),
+                        child: Text(
+                          l10n.reconnect,
+                          style: TermxTypography.meta(
+                            palette.warn,
+                            weight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -265,43 +355,52 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet> {
             horizontal: TermxSpacing.s35,
             vertical: TermxSpacing.s25,
           ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '${data.osName} · ${l10n.monitorUptime} ${data.uptimeLabel}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TermxTypography.mono(
-                    fontSize: TermxTypography.metaSize,
-                    color: palette.ink2,
+          child: LayoutBuilder(
+            builder: (context, constraints) => Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${data.osName} · ${l10n.monitorUptime} ${data.uptimeLabel}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TermxTypography.mono(
+                      fontSize: TermxTypography.metaSize,
+                      color: palette.ink2,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: TermxSpacing.s2),
-              Text.rich(
-                TextSpan(
-                  style: TermxTypography.mono(
-                    fontSize: TermxTypography.metaSize,
-                    color: palette.ink2,
-                    tabular: true,
+                const SizedBox(width: TermxSpacing.s2),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: constraints.maxWidth * 0.52,
                   ),
-                  children: [
-                    TextSpan(text: '${l10n.monitorLoad} '),
+                  child: Text.rich(
                     TextSpan(
-                      text: data.loadAverage,
                       style: TermxTypography.mono(
                         fontSize: TermxTypography.metaSize,
-                        fontWeight: FontWeight.w600,
-                        color: palette.ink,
+                        color: palette.ink2,
                         tabular: true,
                       ),
+                      children: [
+                        TextSpan(text: '${l10n.monitorLoad} '),
+                        TextSpan(
+                          text: data.loadAverage,
+                          style: TermxTypography.mono(
+                            fontSize: TermxTypography.metaSize,
+                            fontWeight: FontWeight.w600,
+                            color: palette.ink,
+                            tabular: true,
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                  ),
                 ),
-                maxLines: 1,
-              ),
-            ],
+              ],
+            ),
           ),
         ),
         const SizedBox(height: TermxSpacing.stackGap),
@@ -399,25 +498,25 @@ class _MonitorCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(
-            height: TermxSpacing.s6,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Text(
-                  label,
-                  style: TermxTypography.sub(
-                    palette.ink2,
-                    weight: FontWeight.w600,
-                  ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Text(
+                label,
+                style: TermxTypography.sub(
+                  palette.ink2,
+                  weight: FontWeight.w600,
                 ),
-                const SizedBox(width: TermxSpacing.s1),
-                Flexible(
+              ),
+              const SizedBox(width: TermxSpacing.s15),
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
                   child: Text(
                     value,
                     maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: TermxTypography.mono(
                       fontSize: compactValue
                           ? TermxTypography.bodySize
@@ -428,8 +527,8 @@ class _MonitorCard extends StatelessWidget {
                     ),
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
           const SizedBox(height: TermxSpacing.s25),
           Expanded(
@@ -528,16 +627,38 @@ class _SparklinePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (values.isEmpty || size.width <= 0 || size.height <= 0) return;
-    const pad = 3.0;
+    if (size.width <= 0 || size.height <= 0) return;
+    const pad = 3.5;
+    final usableW = math.max(1.0, size.width - pad * 2);
+    final usableH = math.max(1.0, size.height - pad * 2);
+    if (values.isEmpty) {
+      final y = size.height - pad;
+      canvas.drawLine(
+        Offset(pad, y),
+        Offset(size.width - pad, y),
+        Paint()
+          ..color = color.withValues(alpha: TermxOpacity.subtle)
+          ..strokeWidth = 2
+          ..strokeCap = StrokeCap.round,
+      );
+      return;
+    }
+
     final safeMax = maxValue <= 0 ? 1.0 : maxValue;
     final pts = <Offset>[];
-    final denom = math.max(1, values.length - 1);
-    for (var i = 0; i < values.length; i++) {
-      final x = (i / denom) * size.width;
-      final norm = (values[i].clamp(0, safeMax)) / safeMax;
-      final y = size.height - pad - norm * (size.height - pad * 2);
-      pts.add(Offset(x, y));
+    if (values.length == 1) {
+      final norm = (values.first.clamp(0, safeMax)) / safeMax;
+      final y = size.height - pad - norm * usableH;
+      pts.add(Offset(pad, y));
+      pts.add(Offset(size.width - pad, y));
+    } else {
+      final denom = values.length - 1;
+      for (var i = 0; i < values.length; i++) {
+        final x = pad + (i / denom) * usableW;
+        final norm = (values[i].clamp(0, safeMax)) / safeMax;
+        final y = size.height - pad - norm * usableH;
+        pts.add(Offset(x, y));
+      }
     }
 
     final linePath = Path()..moveTo(pts.first.dx, pts.first.dy);
@@ -546,8 +667,8 @@ class _SparklinePainter extends CustomPainter {
     }
 
     final areaPath = Path.from(linePath)
-      ..lineTo(size.width, size.height)
-      ..lineTo(0, size.height)
+      ..lineTo(pts.last.dx, size.height)
+      ..lineTo(pts.first.dx, size.height)
       ..close();
 
     canvas.drawPath(

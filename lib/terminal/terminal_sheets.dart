@@ -14,6 +14,7 @@ class SwitcherTabItem {
     required this.sessionLabel,
     required this.isActive,
     required this.isConnected,
+    this.isConnecting = false,
   });
 
   final String tabId;
@@ -21,6 +22,7 @@ class SwitcherTabItem {
   final String sessionLabel;
   final bool isActive;
   final bool isConnected;
+  final bool isConnecting;
 }
 
 /// Cross-Host × Session Switcher Sheet (opened via topbar center pill).
@@ -226,7 +228,7 @@ class _SwitcherHostCard extends StatelessWidget {
               if (host.pinned) ...[
                 const SizedBox(width: TermxSpacing.s15),
                 Icon(
-                  Icons.push_pin_outlined,
+                  Icons.push_pin_rounded,
                   size: TermxSizes.iconXs,
                   color: palette.ink3,
                 ),
@@ -253,6 +255,7 @@ class _SwitcherHostCard extends StatelessWidget {
                 TermxSessionChip(
                   label: tab.sessionLabel,
                   isConnected: tab.isConnected,
+                  isConnecting: tab.isConnecting,
                   isActive: tab.isActive,
                   onTap: () => onSelectTab(tab.tabId),
                   onClose: () => onCloseTab(tab.tabId),
@@ -266,8 +269,8 @@ class _SwitcherHostCard extends StatelessWidget {
                   child: InkWell(
                     onTap: onNewSession,
                     child: SizedBox(
-                      width: TermxSizes.chip,
-                      height: TermxSizes.chip,
+                      width: TermxSizes.ctrl,
+                      height: TermxSizes.ctrl,
                       child: Icon(
                         Icons.add_rounded,
                         size: TermxSizes.iconSm,
@@ -371,6 +374,11 @@ class _SessionActionsSheetState extends State<SessionActionsSheet> {
             children: [
               TermxSettingsRow(
                 label: l10n.closeTab,
+                leading: Icon(
+                  Icons.close_rounded,
+                  size: TermxSizes.iconMd,
+                  color: TermxPalette.of(context).ink2,
+                ),
                 onTap: () => Navigator.pop(
                   context,
                   (kind: SessionActionKind.closeTab, newName: null),
@@ -507,26 +515,41 @@ Future<bool> showHostKeyVerifySheet(
                 children: [
                   Row(
                     children: [
-                      Text(
-                        algoLabel,
-                        style: TermxTypography.meta(
-                          palette.ink3,
-                          weight: FontWeight.w600,
+                      Expanded(
+                        child: Text(
+                          algoLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TermxTypography.meta(
+                            palette.ink3,
+                            weight: FontWeight.w600,
+                          ),
                         ),
                       ),
-                      const Spacer(),
-                      InkWell(
-                        onTap: () {
-                          Clipboard.setData(
-                            ClipboardData(text: '$algorithm $fingerprint'),
-                          );
-                          showTermxToast(sheetCtx, l10n.copied);
-                        },
-                        borderRadius: TermxRadius.brPill,
-                        child: Icon(
-                          Icons.copy_rounded,
-                          size: TermxSizes.iconSm,
-                          color: palette.ink3,
+                      const SizedBox(width: TermxSpacing.s1),
+                      Tooltip(
+                        message: l10n.copy,
+                        child: Material(
+                          color: Colors.transparent,
+                          shape: const CircleBorder(),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: () {
+                              Clipboard.setData(
+                                ClipboardData(text: '$algorithm $fingerprint'),
+                              );
+                              showTermxToast(sheetCtx, l10n.copied);
+                            },
+                            child: SizedBox(
+                              width: TermxSizes.touchMin,
+                              height: TermxSizes.touchMin,
+                              child: Icon(
+                                Icons.content_copy_rounded,
+                                size: TermxSizes.iconSm,
+                                color: palette.ink3,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ],
@@ -574,12 +597,16 @@ Future<bool> showHostKeyMismatchSheet(
   required String endpoint,
   required String savedFingerprint,
   required String receivedFingerprint,
+  String? algorithm,
 }) async {
   final l10n = context.l10n;
   final trustAnyway = await showTermxSheet<bool>(
     context,
     builder: (sheetCtx) {
       final palette = TermxPalette.of(sheetCtx);
+      final receivedHeader = algorithm != null && algorithm.isNotEmpty
+          ? '${l10n.receivedFingerprint} · ${algorithm.toUpperCase()}'
+          : l10n.receivedFingerprint;
       return TermxSheetFrame(
         title: l10n.hostKeyMismatchTitle,
         subtitle: endpoint,
@@ -633,12 +660,51 @@ Future<bool> showHostKeyMismatchSheet(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    l10n.receivedFingerprint,
-                    style: TermxTypography.meta(
-                      palette.danger,
-                      weight: FontWeight.w600,
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          receivedHeader,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TermxTypography.meta(
+                            palette.danger,
+                            weight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: TermxSpacing.s1),
+                      Tooltip(
+                        message: l10n.copy,
+                        child: Material(
+                          color: Colors.transparent,
+                          shape: const CircleBorder(),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: () {
+                              Clipboard.setData(
+                                ClipboardData(
+                                  text: algorithm != null &&
+                                          algorithm.isNotEmpty
+                                      ? '$algorithm $receivedFingerprint'
+                                      : receivedFingerprint,
+                                ),
+                              );
+                              showTermxToast(sheetCtx, l10n.copied);
+                            },
+                            child: SizedBox(
+                              width: TermxSizes.touchMin,
+                              height: TermxSizes.touchMin,
+                              child: Icon(
+                                Icons.content_copy_rounded,
+                                size: TermxSizes.iconSm,
+                                color: palette.danger,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: TermxSpacing.s1),
                   SelectableText(
@@ -655,14 +721,14 @@ Future<bool> showHostKeyMismatchSheet(
             Row(
               children: [
                 Expanded(
-                  child: TermxDangerSolidButton(
+                  child: TermxPrimaryButton(
                     label: l10n.disconnect,
                     onPressed: () => Navigator.pop(sheetCtx, false),
                   ),
                 ),
                 const SizedBox(width: TermxSpacing.itemGap),
                 Expanded(
-                  child: TermxSecondaryButton(
+                  child: TermxDangerSoftButton(
                     label: l10n.trustAnyway,
                     onPressed: () => Navigator.pop(sheetCtx, true),
                   ),

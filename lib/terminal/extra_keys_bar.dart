@@ -9,7 +9,7 @@ import 'virtual_keyboard.dart';
 
 /// Full-width docked terminal extra-keys bar with comfortable keycaps,
 /// one-shot/locked CTRL & ALT modifiers, paste, and pinned SFTP folder shortcut.
-class ExtraKeysBar extends StatelessWidget {
+class ExtraKeysBar extends StatefulWidget {
   const ExtraKeysBar({
     super.key,
     required this.controller,
@@ -35,8 +35,44 @@ class ExtraKeysBar extends StatelessWidget {
   final VoidCallback? onPaste;
   final VoidCallback? onOpenSftp;
 
+  @override
+  State<ExtraKeysBar> createState() => _ExtraKeysBarState();
+}
+
+class _ExtraKeysBarState extends State<ExtraKeysBar> {
+  final _scroll = ScrollController();
+  bool _canScrollLeft = false;
+  bool _canScrollRight = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_updateFade);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _updateFade());
+  }
+
+  @override
+  void dispose() {
+    _scroll.removeListener(_updateFade);
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _updateFade() {
+    if (!mounted || !_scroll.hasClients) return;
+    final pos = _scroll.position;
+    final left = pos.pixels > 2;
+    final right = pos.maxScrollExtent - pos.pixels > 2;
+    if (left != _canScrollLeft || right != _canScrollRight) {
+      setState(() {
+        _canScrollLeft = left;
+        _canScrollRight = right;
+      });
+    }
+  }
+
   void _haptic({bool strong = false}) {
-    if (!hapticsEnabled) return;
+    if (!widget.hapticsEnabled) return;
     if (strong) {
       HapticFeedback.mediumImpact();
     } else {
@@ -45,15 +81,15 @@ class ExtraKeysBar extends StatelessWidget {
   }
 
   void _sendKey(TerminalKey key) {
-    if (!enabled) return;
+    if (!widget.enabled) return;
     _haptic();
-    onSendKey(key);
+    widget.onSendKey(key);
   }
 
   void _sendRaw(String text) {
-    if (!enabled) return;
+    if (!widget.enabled) return;
     _haptic();
-    onSendText(text);
+    widget.onSendText(text);
   }
 
   @override
@@ -61,78 +97,91 @@ class ExtraKeysBar extends StatelessWidget {
     final palette = TermxPalette.of(context);
     final l10n = context.l10n;
     final effectiveBrightness =
-        terminalBrightness ?? Theme.of(context).brightness;
+        widget.terminalBrightness ?? Theme.of(context).brightness;
     final c =
-        chrome ??
+        widget.chrome ??
         TerminalPaletteId.adaptive.resolveChrome(
           effectiveBrightness,
           palette.colorway,
         );
 
-    return ListenableBuilder(
-      listenable: controller,
-      builder: (context, _) {
-        final ctrl = controller.ctrl;
-        final alt = controller.alt;
+    return Theme(
+      data: Theme.of(context).copyWith(brightness: c.brightness),
+      child: ListenableBuilder(
+        listenable: widget.controller,
+        builder: (context, _) {
+          final ctrl = widget.controller.ctrl;
+          final alt = widget.controller.alt;
 
-        return Container(
-          padding: EdgeInsets.only(bottom: bottomInset),
-          decoration: BoxDecoration(
-            color: c.dock,
-            border: Border(top: BorderSide(color: c.line)),
-          ),
-          child: SizedBox(
-            height: TermxSizes.extraKeysBar,
-            child: Row(
-              children: [
-                Expanded(
-                  child: _fadeRightEdge(
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.only(
-                        left: TermxSpacing.s15,
-                        right: TermxSpacing.s3,
+          return Container(
+            padding: EdgeInsets.only(bottom: widget.bottomInset),
+            decoration: BoxDecoration(
+              color: c.dock,
+              border: Border(top: BorderSide(color: c.line)),
+            ),
+            child: SizedBox(
+              height: TermxSizes.extraKeysBar,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _fadeEdges(
+                      SingleChildScrollView(
+                        controller: _scroll,
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.only(
+                          left: TermxSpacing.s15,
+                          right: TermxSpacing.s3,
+                        ),
+                        child: Row(children: _buildKeys(c, l10n, ctrl, alt)),
                       ),
-                      child: Row(children: _buildKeys(c, l10n, ctrl, alt)),
                     ),
                   ),
-                ),
-                if (onOpenSftp != null) ...[
-                  Container(
-                    width: 1,
-                    height: TermxSpacing.s5,
-                    color: c.line,
-                  ),
-                  const SizedBox(width: TermxSpacing.s05),
-                  _UtilityIconButton(
-                    chrome: c,
-                    icon: Icons.folder_outlined,
-                    tooltip: l10n.keyFiles,
-                    onTap: () {
-                      _haptic();
-                      onOpenSftp!();
-                    },
-                  ),
-                  const SizedBox(width: TermxSpacing.s1),
+                  if (widget.onOpenSftp != null) ...[
+                    Container(
+                      width: 1,
+                      height: TermxSpacing.s5,
+                      color: c.line,
+                    ),
+                    const SizedBox(width: TermxSpacing.s05),
+                    _UtilityIconButton(
+                      chrome: c,
+                      icon: Icons.folder_rounded,
+                      tooltip: l10n.keyFiles,
+                      enabled: widget.enabled,
+                      onTap: () {
+                        _haptic();
+                        widget.onOpenSftp!();
+                      },
+                    ),
+                    const SizedBox(width: TermxSpacing.s1),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 
-  Widget _fadeRightEdge(Widget child) => ShaderMask(
-    blendMode: BlendMode.dstIn,
-    shaderCallback: (rect) => const LinearGradient(
-      begin: Alignment.centerLeft,
-      end: Alignment.centerRight,
-      colors: [Colors.black, Colors.black, Colors.transparent],
-      stops: [0.0, 0.92, 1.0],
-    ).createShader(rect),
-    child: child,
-  );
+  Widget _fadeEdges(Widget child) {
+    if (!_canScrollLeft && !_canScrollRight) return child;
+    return ShaderMask(
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (rect) => LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        colors: [
+          _canScrollLeft ? Colors.transparent : Colors.black,
+          Colors.black,
+          Colors.black,
+          _canScrollRight ? Colors.transparent : Colors.black,
+        ],
+        stops: const [0.0, 0.05, 0.93, 1.0],
+      ).createShader(rect),
+      child: child,
+    );
+  }
 
   List<Widget> _buildKeys(
     TermxTerminalChrome c,
@@ -143,122 +192,142 @@ class ExtraKeysBar extends StatelessWidget {
     _KeyCap(
       chrome: c,
       label: 'ESC',
-      enabled: enabled,
+      enabled: widget.enabled,
       onTap: () => _sendKey(TerminalKey.escape),
     ),
     _KeyCap(
       chrome: c,
       label: 'TAB',
-      enabled: enabled,
+      enabled: widget.enabled,
       onTap: () => _sendKey(TerminalKey.tab),
     ),
     _ModifierKeyCap(
       chrome: c,
       label: 'CTRL',
       state: ctrl,
-      enabled: enabled,
+      enabled: widget.enabled,
       onTap: () {
         _haptic(strong: ctrl == ModifierState.armed);
-        controller.cycleCtrl();
+        widget.controller.cycleCtrl();
       },
       onLongPress: () {
         _haptic(strong: true);
-        controller.lockCtrl();
+        widget.controller.lockCtrl();
+      },
+    ),
+    _ModifierKeyCap(
+      chrome: c,
+      label: 'ALT',
+      state: alt,
+      enabled: widget.enabled,
+      onTap: () {
+        _haptic(strong: alt == ModifierState.armed);
+        widget.controller.cycleAlt();
+      },
+      onLongPress: () {
+        _haptic(strong: true);
+        widget.controller.lockAlt();
       },
     ),
     _KeyCap(
       chrome: c,
       icon: Icons.keyboard_arrow_up_rounded,
       tooltip: l10n.keyUp,
-      enabled: enabled,
+      enabled: widget.enabled,
       onTap: () => _sendKey(TerminalKey.arrowUp),
     ),
     _KeyCap(
       chrome: c,
       icon: Icons.keyboard_arrow_down_rounded,
       tooltip: l10n.keyDown,
-      enabled: enabled,
+      enabled: widget.enabled,
       onTap: () => _sendKey(TerminalKey.arrowDown),
     ),
     _KeyCap(
       chrome: c,
       icon: Icons.keyboard_arrow_left_rounded,
       tooltip: l10n.keyLeft,
-      enabled: enabled,
+      enabled: widget.enabled,
       onTap: () => _sendKey(TerminalKey.arrowLeft),
     ),
     _KeyCap(
       chrome: c,
       icon: Icons.keyboard_arrow_right_rounded,
       tooltip: l10n.keyRight,
-      enabled: enabled,
+      enabled: widget.enabled,
       onTap: () => _sendKey(TerminalKey.arrowRight),
     ),
-    _KeyCap(
-      chrome: c,
-      label: '^C',
-      accentColor: c.err,
-      enabled: enabled,
-      onTap: () => _sendRaw('\x03'),
-    ),
-    _ModifierKeyCap(
-      chrome: c,
-      label: 'ALT',
-      state: alt,
-      enabled: enabled,
-      onTap: () {
-        _haptic(strong: alt == ModifierState.armed);
-        controller.cycleAlt();
-      },
-      onLongPress: () {
-        _haptic(strong: true);
-        controller.lockAlt();
-      },
-    ),
-    if (onPaste != null)
+    if (widget.onPaste != null)
       _KeyCap(
         chrome: c,
         icon: Icons.content_paste_rounded,
         iconSize: TermxSizes.iconSm,
         tooltip: l10n.keyPaste,
-        enabled: enabled,
+        enabled: widget.enabled,
         onTap: () {
           _haptic();
-          onPaste!();
+          widget.onPaste!();
         },
       ),
-    _KeyCap(chrome: c, label: '|', enabled: enabled, onTap: () => _sendRaw('|')),
-    _KeyCap(chrome: c, label: '/', enabled: enabled, onTap: () => _sendRaw('/')),
-    _KeyCap(chrome: c, label: '-', enabled: enabled, onTap: () => _sendRaw('-')),
-    _KeyCap(chrome: c, label: '~', enabled: enabled, onTap: () => _sendRaw('~')),
+    _KeyCap(
+      chrome: c,
+      label: '^C',
+      accentColor: c.err,
+      enabled: widget.enabled,
+      onTap: () => _sendRaw('\x03'),
+    ),
+    _KeyCap(
+      chrome: c,
+      label: '|',
+      enabled: widget.enabled,
+      onTap: () => _sendRaw('|'),
+    ),
+    _KeyCap(
+      chrome: c,
+      label: '/',
+      enabled: widget.enabled,
+      onTap: () => _sendRaw('/'),
+    ),
+    _KeyCap(
+      chrome: c,
+      label: '-',
+      enabled: widget.enabled,
+      onTap: () => _sendRaw('-'),
+    ),
+    _KeyCap(
+      chrome: c,
+      label: '~',
+      enabled: widget.enabled,
+      onTap: () => _sendRaw('~'),
+    ),
     _KeyCap(
       chrome: c,
       label: 'HOME',
-      enabled: enabled,
+      enabled: widget.enabled,
       onTap: () => _sendKey(TerminalKey.home),
     ),
     _KeyCap(
       chrome: c,
       label: 'END',
-      enabled: enabled,
+      enabled: widget.enabled,
       onTap: () => _sendKey(TerminalKey.end),
     ),
     _KeyCap(
       chrome: c,
       label: 'PGUP',
-      enabled: enabled,
+      enabled: widget.enabled,
       onTap: () => _sendKey(TerminalKey.pageUp),
     ),
     _KeyCap(
       chrome: c,
       label: 'PGDN',
-      enabled: enabled,
+      enabled: widget.enabled,
       onTap: () => _sendKey(TerminalKey.pageDown),
     ),
     _KeyCap(
       chrome: c,
       label: '^D',
-      enabled: enabled,
+      enabled: widget.enabled,
       onTap: () => _sendRaw('\x04'),
     ),
   ];
@@ -287,39 +356,42 @@ class _KeyCap extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fg = !enabled
-        ? chrome.chromeMuted.withValues(alpha: TermxOpacity.disabled)
-        : (accentColor ?? chrome.chrome);
+    final fg = accentColor ?? chrome.chrome;
 
     Widget cap = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s05 + 0.5),
-      child: Material(
-        color: chrome.key,
-        borderRadius: TermxRadius.brXs,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: enabled ? onTap : null,
-          child: Container(
-            height: TermxSizes.extraKeyH,
-            constraints: const BoxConstraints(minWidth: TermxSizes.extraKeyMinW),
-            padding: EdgeInsets.symmetric(
-              horizontal: icon != null ? TermxSpacing.s15 : TermxSpacing.s25,
-            ),
-            decoration: BoxDecoration(
-              borderRadius: TermxRadius.brXs,
-              border: Border.all(color: chrome.line),
-            ),
-            alignment: Alignment.center,
-            child: icon != null
-                ? Icon(icon, size: iconSize ?? TermxSizes.iconBar, color: fg)
-                : Text(
-                    label!,
-                    style: TermxTypography.mono(
-                      fontSize: TermxTypography.codeSize,
-                      fontWeight: FontWeight.w700,
-                      color: fg,
+      padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s075),
+      child: Opacity(
+        opacity: enabled ? 1.0 : TermxOpacity.disabled,
+        child: Material(
+          color: chrome.key,
+          borderRadius: TermxRadius.brXs,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: enabled ? onTap : null,
+            child: Container(
+              height: TermxSizes.extraKeyH,
+              constraints: const BoxConstraints(
+                minWidth: TermxSizes.extraKeyMinW,
+              ),
+              padding: EdgeInsets.symmetric(
+                horizontal: icon != null ? TermxSpacing.s15 : TermxSpacing.s25,
+              ),
+              decoration: BoxDecoration(
+                borderRadius: TermxRadius.brXs,
+                border: Border.all(color: chrome.line),
+              ),
+              alignment: Alignment.center,
+              child: icon != null
+                  ? Icon(icon, size: iconSize ?? TermxSizes.iconBar, color: fg)
+                  : Text(
+                      label!,
+                      style: TermxTypography.mono(
+                        fontSize: TermxTypography.codeSize,
+                        fontWeight: FontWeight.w700,
+                        color: fg,
+                      ),
                     ),
-                  ),
+            ),
           ),
         ),
       ),
@@ -356,59 +428,64 @@ class _ModifierKeyCap extends StatelessWidget {
         : isArmed
         ? chrome.dockActive
         : chrome.key;
-    final fg = !enabled
-        ? chrome.chromeMuted.withValues(alpha: TermxOpacity.disabled)
-        : isLocked
-        ? chrome.bg
-        : chrome.chrome;
+    final fg = isLocked ? chrome.bg : chrome.chrome;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s05 + 0.5),
-      child: Material(
-        color: bg,
-        borderRadius: TermxRadius.brXs,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: enabled ? onTap : null,
-          onLongPress: enabled ? onLongPress : null,
-          child: Container(
-            height: TermxSizes.extraKeyH,
-            constraints: const BoxConstraints(minWidth: TermxSizes.extraKeyMinW),
-            padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s25),
-            decoration: BoxDecoration(
-              borderRadius: TermxRadius.brXs,
-              border: Border.all(
-                color: isArmed ? chrome.accent : chrome.line,
-                width: isArmed ? 1.5 : 1,
+      padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s075),
+      child: Opacity(
+        opacity: enabled ? 1.0 : TermxOpacity.disabled,
+        child: Material(
+          color: bg,
+          borderRadius: TermxRadius.brXs,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: enabled ? onTap : null,
+            onLongPress: enabled ? onLongPress : null,
+            child: Container(
+              height: TermxSizes.extraKeyH,
+              constraints: const BoxConstraints(
+                minWidth: TermxSizes.extraKeyMinW,
               ),
-            ),
-            alignment: Alignment.center,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  label,
-                  style: TermxTypography.mono(
-                    fontSize: TermxTypography.codeSize,
-                    fontWeight: FontWeight.w700,
-                    color: fg,
-                  ),
+              padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s25),
+              decoration: BoxDecoration(
+                borderRadius: TermxRadius.brXs,
+                border: Border.all(
+                  color: isArmed ? chrome.accent : chrome.line,
+                  width: isArmed ? 1.5 : 1,
                 ),
-                if (isArmed) ...[
-                  const SizedBox(width: TermxSpacing.s1),
-                  Container(
-                    width: TermxSpacing.s1,
-                    height: TermxSpacing.s1,
-                    decoration: BoxDecoration(
-                      color: chrome.accent,
-                      shape: BoxShape.circle,
+              ),
+              alignment: Alignment.center,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    label,
+                    style: TermxTypography.mono(
+                      fontSize: TermxTypography.codeSize,
+                      fontWeight: FontWeight.w700,
+                      color: fg,
                     ),
                   ),
-                ] else if (isLocked) ...[
-                  const SizedBox(width: TermxSpacing.s1),
-                  Icon(Icons.lock_rounded, size: TermxSizes.iconXxs, color: fg),
+                  if (isArmed) ...[
+                    const SizedBox(width: TermxSpacing.s1),
+                    Container(
+                      width: TermxSpacing.s1,
+                      height: TermxSpacing.s1,
+                      decoration: BoxDecoration(
+                        color: chrome.accent,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ] else if (isLocked) ...[
+                    const SizedBox(width: TermxSpacing.s1),
+                    Icon(
+                      Icons.lock_rounded,
+                      size: TermxSizes.iconXxs,
+                      color: fg,
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
@@ -422,30 +499,35 @@ class _UtilityIconButton extends StatelessWidget {
     required this.chrome,
     required this.icon,
     required this.tooltip,
+    required this.enabled,
     required this.onTap,
   });
 
   final TermxTerminalChrome chrome;
   final IconData icon;
   final String tooltip;
+  final bool enabled;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) => Tooltip(
     message: tooltip,
-    child: Material(
-      color: Colors.transparent,
-      borderRadius: TermxRadius.brXs,
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: SizedBox(
-          width: TermxSizes.circleBtn,
-          height: TermxSizes.circleBtn,
-          child: Icon(
-            icon,
-            size: TermxSizes.iconBar,
-            color: chrome.chromeMuted,
+    child: Opacity(
+      opacity: enabled ? 1.0 : TermxOpacity.disabled,
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: TermxRadius.brXs,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: enabled ? onTap : null,
+          child: SizedBox(
+            width: TermxSizes.circleBtn,
+            height: TermxSizes.circleBtn,
+            child: Icon(
+              icon,
+              size: TermxSizes.iconBar,
+              color: chrome.chromeMuted,
+            ),
           ),
         ),
       ),

@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -25,6 +26,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        cleanupUploadCache()
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -38,7 +40,16 @@ class MainActivity : FlutterActivity() {
                             addCategory(Intent.CATEGORY_OPENABLE)
                             type = "*/*"
                         }
-                        startActivityForResult(intent, REQ_PICK_FILE)
+                        try {
+                            startActivityForResult(intent, REQ_PICK_FILE)
+                        } catch (e: Exception) {
+                            pendingPickResult = null
+                            result.error(
+                                "PICK_UNAVAILABLE",
+                                e.message ?: "No document picker available",
+                                null,
+                            )
+                        }
                     }
                     "saveToDownloads" -> {
                         val sourcePath = call.argument<String>("sourcePath")
@@ -87,14 +98,33 @@ class MainActivity : FlutterActivity() {
         }.start()
     }
 
+    private fun cleanupUploadCache() {
+        Thread {
+            try {
+                val dir = File(cacheDir, "termx-uploads")
+                if (!dir.exists()) return@Thread
+                val cutoff = System.currentTimeMillis() - 60 * 60 * 1000L
+                dir.listFiles()?.forEach { file ->
+                    if (file.lastModified() < cutoff) file.delete()
+                }
+            } catch (_: Exception) {
+            }
+        }.start()
+    }
+
     private fun copyUriToCache(uri: Uri): Map<String, Any> {
         val displayName = resolveDisplayName(uri)
         val dir = File(cacheDir, "termx-uploads").apply { mkdirs() }
         val safeName = displayName.replace(Regex("[/\\\\]"), "_")
         val outFile = File(dir, "${System.currentTimeMillis()}_$safeName")
-        contentResolver.openInputStream(uri)?.use { input ->
-            FileOutputStream(outFile).use { output -> input.copyTo(output, 64 * 1024) }
-        } ?: throw IllegalStateException("Cannot open URI")
+        try {
+            contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(outFile).use { output -> input.copyTo(output, 64 * 1024) }
+            } ?: throw IllegalStateException("Cannot open URI")
+        } catch (e: Exception) {
+            outFile.delete()
+            throw e
+        }
         return mapOf(
             "name" to displayName,
             "path" to outFile.absolutePath,
@@ -117,12 +147,19 @@ class MainActivity : FlutterActivity() {
             ?: "upload.bin"
     }
 
+    private fun inferMimeType(fileName: String): String {
+        val ext = fileName.substringAfterLast('.', "").lowercase()
+        if (ext.isEmpty()) return "application/octet-stream"
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+            ?: "application/octet-stream"
+    }
+
     private fun saveFileToDownloads(source: File, fileName: String): String {
         val safeName = fileName.replace(Regex("[/\\\\]"), "_")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
-                put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
+                put(MediaStore.MediaColumns.MIME_TYPE, inferMimeType(safeName))
                 put(
                     MediaStore.MediaColumns.RELATIVE_PATH,
                     "${Environment.DIRECTORY_DOWNLOADS}/TermX",

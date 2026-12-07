@@ -7,6 +7,7 @@ import '../ssh_connection.dart';
 class _RawCounters {
   const _RawCounters({
     required this.at,
+    required this.clockMs,
     required this.cpuTotal,
     required this.hasCpuStat,
     required this.cpuIdle,
@@ -15,6 +16,7 @@ class _RawCounters {
   });
 
   final DateTime at;
+  final int clockMs;
   final int cpuTotal;
   final bool hasCpuStat;
   final int cpuIdle;
@@ -65,48 +67,21 @@ class ServerTelemetry {
   final bool hasNet;
 }
 
-/// Lightweight pure-SSH telemetry probe (Linux `/proc` + POSIX `df` + macOS `sysctl` fallback).
-const String serverMonitorProbeCommand = r'''
-sh -c '
-echo "===OS==="
-(grep -m1 "^PRETTY_NAME=" /etc/os-release 2>/dev/null | cut -d= -f2- | tr -d "\"") || uname -sr
-echo "===UPTIME==="
-if [ -r /proc/uptime ]; then
-  cat /proc/uptime
-elif command -v sysctl >/dev/null 2>&1; then
-  boot=$(sysctl -n kern.boottime 2>/dev/null | sed -n "s/.*sec = \([0-9]*\).*/\1/p")
-  now=$(date +%s)
-  [ -n "$boot" ] && echo "$((now - boot)) 0" || echo ""
-fi
-echo "===LOAD==="
-if [ -r /proc/loadavg ]; then
-  cat /proc/loadavg
-elif command -v sysctl >/dev/null 2>&1; then
-  sysctl -n vm.loadavg 2>/dev/null | tr -d "{}"
-fi
-echo "===CPU==="
-[ -r /proc/stat ] && head -n 1 /proc/stat || echo ""
-echo "===CORES==="
-nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || grep -c ^processor /proc/cpuinfo 2>/dev/null || echo ""
-echo "===TEMP==="
-cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo ""
-echo "===MEM==="
-[ -r /proc/meminfo ] && awk "/^MemTotal:|^MemAvailable:|^MemFree:|^Buffers:|^Cached:/ {print \$1,\$2}" /proc/meminfo || true
-echo "===DISK==="
-df -kP / 2>/dev/null | tail -n 1 || true
-echo "===NET==="
-[ -r /proc/net/dev ] && awk "NR>2 && \$1 !~ /^lo:/ {gsub(/:/,\"\",\$1); print \$1,\$2,\$10}" /proc/net/dev || true
-'
-''';
+/// Lightweight pure-SSH telemetry probe (single-line POSIX `sh -c`, safe under
+/// `sh`/`bash`/`zsh`/`fish`/`csh`/`tcsh`, with Linux `/proc` + macOS `sysctl` fallbacks).
+const String serverMonitorProbeCommand =
+    r'''sh -c 'echo ===OS===; os=$(grep -m1 "^PRETTY_NAME=" /etc/os-release 2>/dev/null | cut -d= -f2-); if [ -n "$os" ]; then echo "$os"; else uname -sr 2>/dev/null; fi; echo ===UPTIME===; if [ -r /proc/uptime ]; then cat /proc/uptime; elif command -v sysctl >/dev/null 2>&1; then boot=$(sysctl -n kern.boottime 2>/dev/null | sed -n "s/.*sec = \([0-9]*\).*/\1/p"); now=$(date +%s); [ -n "$boot" ] && echo "$((now - boot)) 0"; fi; echo ===LOAD===; if [ -r /proc/loadavg ]; then cat /proc/loadavg; elif command -v sysctl >/dev/null 2>&1; then sysctl -n vm.loadavg 2>/dev/null | tr -d "{}"; fi; echo ===CPU===; if [ -r /proc/stat ]; then head -n 1 /proc/stat; fi; echo ===CORES===; nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || grep -c ^processor /proc/cpuinfo 2>/dev/null || true; echo ===TEMP===; cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null || true; echo ===MEM===; if [ -r /proc/meminfo ]; then awk "/^MemTotal:|^MemAvailable:|^MemFree:|^Buffers:|^Cached:/ {print \$1,\$2}" /proc/meminfo; elif command -v sysctl >/dev/null 2>&1 && command -v vm_stat >/dev/null 2>&1; then tot=$(sysctl -n hw.memsize 2>/dev/null); ps=$(pagesize 2>/dev/null || echo 4096); [ -n "$tot" ] && echo "MemTotal: $((tot / 1024))"; vm_stat 2>/dev/null | awk -v p="$ps" "/Pages free:|Pages inactive:|Pages speculative:/ {gsub(/\./,\"\",\$NF); s+=\$NF} END {if (s>0) printf \"MemAvailable: %.0f\n\", s*p/1024}"; fi; echo ===DISK===; df -kP / 2>/dev/null | tail -n 1 || true; echo ===NET===; if [ -r /proc/net/dev ]; then awk "NR>2 { if (\$1 == \"lo:\") next; gsub(/:/,\"\",\$1); print \$1,\$2,\$10 }" /proc/net/dev; fi' ''';
 
 /// Parser for [serverMonitorProbeCommand] output with delta CPU & network rates.
 class ServerMonitorParser {
+  final Stopwatch _clock = Stopwatch()..start();
   _RawCounters? _previous;
   final List<double> _cpuHistory = [];
   final List<double> _netHistory = [];
 
   ServerTelemetry parse(String stdout, {int? rttMs, DateTime? now}) {
     final timestamp = now ?? DateTime.now();
+    final clockMs = _clock.elapsedMilliseconds;
     final sections = _splitSections(stdout);
 
     final osRaw = (sections['OS'] ?? '').trim();
@@ -154,13 +129,17 @@ class ServerMonitorParser {
       if (hasCpuStat && prev.hasCpuStat) {
         final totalDiff = cpuTotal - prev.cpuTotal;
         final idleDiff = cpuIdle - prev.cpuIdle;
-        if (totalDiff > 0 && idleDiff >= 0 && idleDiff <= totalDiff) {
-          cpuPercent = (((totalDiff - idleDiff) * 100) / totalDiff).round();
+        if (totalDiff > 0) {
+          final clampedIdle = idleDiff.clamp(0, totalDiff);
+          cpuPercent = (((totalDiff - clampedIdle) * 100) / totalDiff)
+              .round()
+              .clamp(0, 100);
           hasCpu = true;
         }
       }
-      final elapsedSec =
-          timestamp.difference(prev.at).inMilliseconds / 1000.0;
+      final elapsedSec = now != null
+          ? timestamp.difference(prev.at).inMilliseconds / 1000.0
+          : (clockMs - prev.clockMs) / 1000.0;
       if (hasNet && elapsedSec > 0.1) {
         final rxDiff = math.max(0, rxBytes - prev.rxBytes);
         final txDiff = math.max(0, txBytes - prev.txBytes);
@@ -172,6 +151,7 @@ class ServerMonitorParser {
 
     _previous = _RawCounters(
       at: timestamp,
+      clockMs: clockMs,
       cpuTotal: cpuTotal,
       hasCpuStat: hasCpuStat,
       cpuIdle: cpuIdle,
@@ -283,7 +263,12 @@ Map<String, String> _splitSections(String raw) {
 }
 
 String _shortenOsName(String raw) {
-  final cleaned = raw.replaceAll(' GNU/Linux', '').replaceAll(' LTS', '').trim();
+  final cleaned = raw
+      .replaceAll('"', '')
+      .replaceAll("'", '')
+      .replaceAll(' GNU/Linux', '')
+      .replaceAll(' LTS', '')
+      .trim();
   if (cleaned.length <= 24) return cleaned;
   return cleaned.substring(0, 24).trim();
 }
@@ -346,39 +331,91 @@ String formatRate(double mbPerSec) {
 }
 
 (int percent, String sub, bool valid) _parseDisk(String raw) {
-  final parts = raw.trim().split(RegExp(r'\s+'));
-  if (parts.length < 5) return (0, '—', false);
-  final device = parts[0].split('/').last;
-  final totalKb = int.tryParse(parts[1]) ?? 0;
-  final usedKb = int.tryParse(parts[2]) ?? 0;
-  final pctStr = parts[4].replaceAll('%', '');
-  final pct =
-      int.tryParse(pctStr) ??
-      (totalKb > 0 ? ((usedKb * 100) / totalKb).round().clamp(0, 100) : 0);
-  return (pct, '${_formatGb(usedKb)} / ${_formatGb(totalKb)} · $device', true);
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty || trimmed.startsWith('Filesystem')) {
+    return (0, '—', false);
+  }
+  final parts = trimmed.split(RegExp(r'\s+'));
+  var pctIdx = -1;
+  int? parsedPct;
+  for (var i = parts.length - 1; i >= 3; i--) {
+    final token = parts[i];
+    if (!token.endsWith('%')) continue;
+    final val = int.tryParse(token.substring(0, token.length - 1));
+    if (val != null) {
+      pctIdx = i;
+      parsedPct = val;
+      break;
+    }
+  }
+  if (pctIdx < 3) return (0, '—', false);
+  final totalKb = int.tryParse(parts[pctIdx - 3]);
+  final usedKb = int.tryParse(parts[pctIdx - 2]);
+  final availKb = int.tryParse(parts[pctIdx - 1]);
+  if (totalKb == null ||
+      totalKb <= 0 ||
+      usedKb == null ||
+      usedKb < 0 ||
+      availKb == null ||
+      availKb < 0) {
+    return (0, '—', false);
+  }
+  final device = parts.sublist(0, pctIdx - 3).join(' ').split('/').last;
+  final pct = (parsedPct ?? ((usedKb * 100) / totalKb).round()).clamp(0, 100);
+  final label = device.isEmpty
+      ? '${_formatGb(usedKb)} / ${_formatGb(totalKb)}'
+      : '${_formatGb(usedKb)} / ${_formatGb(totalKb)} · $device';
+  return (pct, label, true);
 }
 
+bool _isVirtualInterface(String name) =>
+    name.startsWith('veth') ||
+    name.startsWith('docker') ||
+    name.startsWith('br-') ||
+    name.startsWith('virbr') ||
+    name.startsWith('cni') ||
+    name.startsWith('flannel') ||
+    name.startsWith('cali') ||
+    name.startsWith('podman') ||
+    name.startsWith('kube-ipvs') ||
+    name.startsWith('tun') ||
+    name.startsWith('tap');
+
 (String iface, int rxBytes, int txBytes, bool valid) _parseNet(String raw) {
+  final entries = <({String name, int rx, int tx, bool virtual})>[];
+  for (final line in const LineSplitter().convert(raw)) {
+    final parts = line.trim().split(RegExp(r'\s+'));
+    if (parts.length < 3) continue;
+    final name = parts[0];
+    if (name == 'lo') continue;
+    final rx = int.tryParse(parts[1]);
+    final tx = int.tryParse(parts[2]);
+    if (rx == null || tx == null) continue;
+    entries.add((
+      name: name,
+      rx: rx,
+      tx: tx,
+      virtual: _isVirtualInterface(name),
+    ));
+  }
+  if (entries.isEmpty) return ('', 0, 0, false);
+
+  final physical = entries.where((e) => !e.virtual).toList();
+  final selected = physical.isNotEmpty ? physical : entries;
+
   var primaryIface = '';
   var maxTraffic = -1;
   var totalRx = 0;
   var totalTx = 0;
-  var found = false;
-  for (final line in const LineSplitter().convert(raw)) {
-    final parts = line.trim().split(RegExp(r'\s+'));
-    if (parts.length < 3) continue;
-    found = true;
-    final name = parts[0];
-    final rx = int.tryParse(parts[1]) ?? 0;
-    final tx = int.tryParse(parts[2]) ?? 0;
-    totalRx += rx;
-    totalTx += tx;
-    if (rx + tx > maxTraffic) {
-      maxTraffic = rx + tx;
-      primaryIface = name;
+  for (final e in selected) {
+    totalRx += e.rx;
+    totalTx += e.tx;
+    if (e.rx + e.tx > maxTraffic) {
+      maxTraffic = e.rx + e.tx;
+      primaryIface = e.name;
     }
   }
-  return (primaryIface, totalRx, totalTx, found);
+  return (primaryIface, totalRx, totalTx, true);
 }
 
 String _formatGb(int kib) {

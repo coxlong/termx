@@ -12,6 +12,8 @@ final _sshTargetPattern = RegExp(
 );
 final _tmuxInvalidNamePattern = RegExp(r'[.:\x00-\x1f\x7f]');
 final _usernameInvalidPattern = RegExp(r'[\s\x00-\x1f\x7f@]');
+final _dnsLabelPattern = RegExp(r'^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?$');
+final _shellSimpleArgPattern = RegExp(r'^[A-Za-z0-9_@+,./ -]+$');
 
 typedef ParsedSshTarget = ({String username, String host, int? port});
 typedef SshTarget = ({String username, String host, int port});
@@ -19,24 +21,34 @@ typedef SshTarget = ({String username, String host, int port});
 String quotePosixShellArgument(String value) =>
     "'${value.replaceAll("'", "'\"'\"'")}'";
 
+/// True when [value] contains only characters guaranteed to be literal inside
+/// single quotes across POSIX sh, bash, zsh, fish, csh, and tcsh.
+bool isUniversalShellLiteral(String value) =>
+    value.isNotEmpty && _shellSimpleArgPattern.hasMatch(value);
+
 String? normalizeHostAddress(String input) {
   final value = input.trim();
-  final host = value.startsWith('[') && value.endsWith(']')
-      ? value.substring(1, value.length - 1)
-      : value;
+  if (value.isEmpty) return null;
+  final bracketed = value.startsWith('[') && value.endsWith(']');
+  final host = bracketed ? value.substring(1, value.length - 1) : value;
   final ip = InternetAddress.tryParse(host);
-  if (ip != null) return ip.address;
+  if (ip != null) {
+    return ip.type == InternetAddressType.IPv6
+        ? ip.address.toLowerCase()
+        : ip.address;
+  }
+  if (bracketed) return null;
   final name = host.toLowerCase().replaceFirst(RegExp(r'\.$'), '');
-  if (name.length > 253 || name.contains('..')) return null;
-  return RegExp(r'^[a-z0-9_](?:[a-z0-9._-]*[a-z0-9_])?$').hasMatch(name)
-      ? name
-      : null;
+  if (name.isEmpty || name.length > 253 || name.contains('..')) return null;
+  final labels = name.split('.');
+  return labels.every(_dnsLabelPattern.hasMatch) ? name : null;
 }
 
 ParsedSshTarget? parseSshTarget(String input) {
   final match = _sshTargetPattern.firstMatch(input.trim());
   if (match == null) return null;
   final username = match.group(1)!;
+  if (_usernameInvalidPattern.hasMatch(username)) return null;
   final host = normalizeHostAddress(match.group(2)!);
   final rawPort = match.group(3);
   final port = rawPort == null ? null : int.tryParse(rawPort);
@@ -49,9 +61,9 @@ ParsedSshTarget? parseSshTarget(String input) {
 
 String? validateSshUsername(String? value, {TermxL10n? l10n}) {
   final trimmed = (value ?? '').trim();
-  if (trimmed.isEmpty) return l10n?.validateUsernameEmpty ?? '请输入用户名';
+  if (trimmed.isEmpty) return l10n?.validateUsernameEmpty ?? 'Enter a username';
   if (_usernameInvalidPattern.hasMatch(trimmed)) {
-    return l10n?.validateUsernameWhitespace ?? '用户名不能包含空白、@ 或控制字符';
+    return l10n?.validateUsernameWhitespace ?? 'Invalid username characters';
   }
   return null;
 }
@@ -59,7 +71,7 @@ String? validateSshUsername(String? value, {TermxL10n? l10n}) {
 String? validateTmuxSessionName(String? value, {TermxL10n? l10n}) {
   final name = value?.trim() ?? '';
   if (_tmuxInvalidNamePattern.hasMatch(name)) {
-    return l10n?.validateTmuxChars ?? '会话名不能包含句点、冒号或控制字符';
+    return l10n?.validateTmuxChars ?? 'Session name cannot contain . or :';
   }
   return null;
 }
@@ -90,11 +102,16 @@ class HostProfile {
     final rawTmux = (json['defaultTmuxSession'] as String?)?.trim();
     final rawNote = (json['note'] as String?)?.trim();
     final rawLast = json['lastConnectedAt'] as String?;
+    final rawPort = json['port'];
+    final port = rawPort is int ? rawPort : int.tryParse('$rawPort') ?? 22;
+    if (port < 1 || port > 65535) {
+      throw FormatException('Invalid port: $port');
+    }
     return HostProfile(
       id: json['id'] as String,
       name: json['name'] as String,
       host: json['host'] as String,
-      port: json['port'] as int,
+      port: port,
       username: json['username'] as String,
       authMethod: AuthMethod.values.byName(json['authMethod'] as String),
       useTmuxByDefault: json['useTmuxByDefault'] == true,
@@ -184,6 +201,7 @@ class HostProfile {
 class HostStore {
   late final _preferences = SharedPreferencesAsync();
   final _secrets = const FlutterSecureStorage(
+    aOptions: AndroidOptions(resetOnError: false),
     iOptions: IOSOptions(
       accessibility: KeychainAccessibility.unlocked_this_device,
     ),
@@ -194,10 +212,18 @@ class HostStore {
 
   Future<List<HostProfile>> loadHosts() async {
     final entries = await _preferences.getStringList(_hostsKey) ?? [];
-    return [
-      for (final entry in entries)
-        HostProfile.fromJson(jsonDecode(entry) as Map<String, dynamic>),
-    ];
+    final hosts = <HostProfile>[];
+    for (final entry in entries) {
+      try {
+        final decoded = jsonDecode(entry);
+        if (decoded is Map<String, dynamic>) {
+          hosts.add(HostProfile.fromJson(decoded));
+        }
+      } catch (_) {
+        // Skip corrupt records so one bad entry never bricks all saved hosts.
+      }
+    }
+    return hosts;
   }
 
   Future<void> saveHosts(List<HostProfile> hosts) => _preferences.setStringList(
@@ -230,7 +256,7 @@ class HostStore {
   String _credentialKey(String kind, HostProfile host) {
     final scope = jsonEncode([
       host.id,
-      host.host,
+      host.host.toLowerCase(),
       host.port,
       host.username,
       host.authMethod.name,

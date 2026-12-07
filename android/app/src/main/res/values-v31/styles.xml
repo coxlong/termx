@@ -6,6 +6,6 @@
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_icon_v31</item>
     </style>
     <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
-        <item name="android:windowBackground">?android:colorBackground</item>
+        <item name="android:windowBackground">#F6F6FB</item>
     </style>
 </resources>

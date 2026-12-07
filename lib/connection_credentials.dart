@@ -11,15 +11,18 @@ class ConnectionCredentials {
   const ConnectionCredentials.password(
     this.password, {
     this.rememberPassword = false,
+    this.forgetSavedPassword = false,
   }) : keys = null,
        pemToRemember = null;
 
   const ConnectionCredentials.key(this.keys, this.pemToRemember)
     : password = null,
-      rememberPassword = false;
+      rememberPassword = false,
+      forgetSavedPassword = false;
 
   final String? password;
   final bool rememberPassword;
+  final bool forgetSavedPassword;
   final List<SSHKeyPair>? keys;
   final String? pemToRemember;
 }
@@ -84,6 +87,9 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
   bool _obscureSecret = true;
   bool _busy = false;
   bool _savedKeyInvalid = false;
+  bool _keyTooLong = false;
+  bool _hadSavedPassword = false;
+  bool _editedPassword = false;
 
   bool get _usesPassword => widget.host.authMethod == AuthMethod.password;
 
@@ -93,8 +99,9 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
     _error = widget.initialError;
     if (_usesPassword) {
       final savedPw = widget.savedPassword;
-      if (savedPw != null && savedPw.isNotEmpty) {
-        _secret.text = savedPw;
+      _hadSavedPassword = savedPw != null && savedPw.isNotEmpty;
+      if (_hadSavedPassword && widget.initialError == null) {
+        _secret.text = savedPw!;
         _remember = widget.allowRemember;
       }
       return;
@@ -111,6 +118,7 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
     final res = TermxPemKeyField.inspect(input);
     _pem = res.pem;
     _needsPassphrase = res.encrypted;
+    _keyTooLong = res.tooLong;
   }
 
   void _selectKeySource(_KeySource source) {
@@ -152,6 +160,8 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
         ConnectionCredentials.password(
           _secret.text,
           rememberPassword: widget.allowRemember && _remember,
+          forgetSavedPassword:
+              widget.allowRemember && _hadSavedPassword && !_remember,
         ),
       );
       return;
@@ -159,7 +169,9 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
     final pem = _pem;
     if (pem == null || (_needsPassphrase && _secret.text.isEmpty)) {
       setState(() {
-        _error = pem != null
+        _error = _keyTooLong
+            ? l10n.keyTooLong
+            : pem != null
             ? l10n.enterPassphrase
             : _keyText.text.trim().isEmpty
             ? l10n.enterKey
@@ -171,6 +183,7 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
       _busy = true;
       _error = null;
     });
+    var popped = false;
     try {
       final keys = await decodePrivateKeyPem(
         pem,
@@ -178,6 +191,7 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
       );
       if (keys.isEmpty) throw const FormatException('No private keys');
       if (mounted) {
+        popped = true;
         Navigator.pop(
           context,
           ConnectionCredentials.key(
@@ -195,7 +209,7 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
         });
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted && !popped) setState(() => _busy = false);
     }
   }
 
@@ -215,22 +229,46 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
     final secretError = showSecretRow ? error : null;
     final keyError = !showSecretRow ? error : null;
 
-    final visibilityToggle = InkWell(
-      onTap: _busy
-          ? null
-          : () => setState(() => _obscureSecret = !_obscureSecret),
-      borderRadius: TermxRadius.brPill,
-      child: Padding(
-        padding: const EdgeInsets.all(TermxSpacing.s1),
-        child: Icon(
-          _obscureSecret
-              ? Icons.visibility_outlined
-              : Icons.visibility_off_outlined,
-          size: TermxSizes.iconSm,
-          color: palette.ink3,
-        ),
-      ),
-    );
+    final canRevealSecret =
+        !_usesPassword || !_hadSavedPassword || _editedPassword ||
+        widget.initialError != null;
+    final visibilityToggle = !canRevealSecret
+        ? null
+        : Tooltip(
+            message: _obscureSecret ? l10n.showPassword : l10n.hidePassword,
+            child: Material(
+              color: Colors.transparent,
+              shape: const CircleBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: _busy
+                    ? null
+                    : () => setState(() => _obscureSecret = !_obscureSecret),
+                child: SizedBox(
+                  width: TermxSizes.touchMin,
+                  height: TermxSizes.touchMin,
+                  child: Icon(
+                    _obscureSecret
+                        ? Icons.visibility_rounded
+                        : Icons.visibility_off_rounded,
+                    size: TermxSizes.iconSm,
+                    color: palette.ink3,
+                  ),
+                ),
+              ),
+            ),
+          );
+
+    final rawKey = _keyText.text.trim();
+    final String? keyStatus = _keyTooLong
+        ? l10n.keyTooLong
+        : rawKey.isEmpty
+        ? null
+        : _pem != null
+        ? (_needsPassphrase ? l10n.keyValidEncrypted : l10n.keyValidPlain)
+        : l10n.keyInvalid;
+    final showSavedUnencryptedBanner =
+        !_usesPassword && _usingSavedKey && !_needsPassphrase;
 
     return TermxSheetFrame(
       title: l10n.authRequiredTitle,
@@ -249,8 +287,8 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
                         ? _KeySource.saved
                         : _KeySource.other,
                     options: [
-                      (_KeySource.saved, l10n.useSavedKey, null),
-                      (_KeySource.other, l10n.useOtherKey, null),
+                      (_KeySource.saved, l10n.useSavedKey),
+                      (_KeySource.other, l10n.useOtherKey),
                     ],
                     onChanged: _selectKeySource,
                   ),
@@ -261,24 +299,35 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
           ],
           TermxSettingsGroup(
             children: [
+              if (showSavedUnencryptedBanner)
+                TermxSettingsRow(
+                  label: l10n.savedKeyBanner,
+                  subtitle: keyError ?? l10n.usingSavedKeyHint,
+                  destructive: keyError != null,
+                  leading: Icon(
+                    keyError != null
+                        ? Icons.error_outline_rounded
+                        : Icons.vpn_key_rounded,
+                    size: TermxSizes.iconMd,
+                    color: keyError != null ? palette.danger : palette.accent,
+                  ),
+                ),
               if (!_usesPassword && !_usingSavedKey)
                 TermxPemKeyField(
                   controller: _keyText,
                   enabled: !_busy,
                   onChanged: _changeKeyText,
                   isValid: _pem != null,
-                  statusMessage: _pem == null
-                      ? null
-                      : (_needsPassphrase
-                            ? l10n.keyValidEncrypted
-                            : l10n.keyValidPlain),
+                  statusMessage: keyStatus,
                   errorMessage: keyError,
                 ),
               if (showSecretRow)
                 TermxInlineInputRow(
                   label: _usesPassword ? l10n.passwordLogin : l10n.passphrase,
                   controller: _secret,
-                  hintText: '••••••••',
+                  hintText: _usesPassword
+                      ? l10n.enterPassword
+                      : l10n.enterPassphrase,
                   errorText: secretError,
                   obscureText: _obscureSecret,
                   autofocus: true,
@@ -286,7 +335,12 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
                   textInputAction: TextInputAction.done,
                   trailing: visibilityToggle,
                   onChanged: (_) {
-                    if (_error != null) setState(() => _error = null);
+                    if (_error != null || !_editedPassword) {
+                      setState(() {
+                        _error = null;
+                        _editedPassword = true;
+                      });
+                    }
                   },
                   onSubmitted: (_) => _submit(),
                 ),
