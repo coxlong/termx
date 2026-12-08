@@ -1719,4 +1719,55 @@ docker0 99999999 99999999
     await _tap(tester, find.byTooltip('暂停'));
     expect(find.byTooltip('继续'), findsOneWidget);
   });
+
+  testWidgets(
+    'frameless TermxFormField, TermxShake, and gliding TermxPillSegmentedControl work with haptics scope',
+    (tester) async {
+      final haptics = <String>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'HapticFeedback.vibrate') {
+          haptics.add(call.arguments as String? ?? 'default');
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+
+      await tester.pumpWidget(
+        _app(
+          TermxHapticsScope(
+            enabled: true,
+            child: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showHostEditorSheet(context),
+                  child: const Text('Open Editor'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await _tap(tester, find.text('Open Editor'));
+
+      // Every text input inside the unified HostEditorSheet is frameless (InputBorder.none)
+      final fields = tester.widgetList<TextField>(find.byType(TextField));
+      expect(fields, isNotEmpty);
+      for (final f in fields) {
+        expect(f.decoration?.border, InputBorder.none);
+      }
+
+      // Switching auth triggers selection haptic and reveals PEM key field cleanly
+      await _tap(tester, find.text('私钥'));
+      expect(haptics, contains('HapticFeedbackType.selectionClick'));
+      expect(find.text('粘贴'), findsOneWidget);
+
+      // Submitting invalid empty address triggers validation error + destructive haptic + shake
+      await _tap(tester, find.text('保存'));
+      expect(find.text('请输入 user@host 或 user@host:port'), findsOneWidget);
+      expect(haptics, contains('HapticFeedbackType.heavyImpact'));
+    },
+  );
 }

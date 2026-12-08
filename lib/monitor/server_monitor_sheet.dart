@@ -183,39 +183,54 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet>
       trailing: widget.initialTelemetry == null
           ? Tooltip(
               message: l10n.refresh,
-              child: Material(
-                color: palette.btnBg,
-                shape: const CircleBorder(),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: _refreshing
-                      ? null
-                      : () => unawaited(_poll(manual: true)),
-                  child: SizedBox(
-                    width: TermxSizes.compactBtn,
-                    height: TermxSizes.compactBtn,
-                    child: Center(
-                      child: _refreshing
-                          ? SizedBox(
-                              width: TermxSizes.iconSm,
-                              height: TermxSizes.iconSm,
-                              child: CircularProgressIndicator(
-                                strokeWidth: TermxSizes.spinnerStroke,
-                                color: palette.accent,
+              child: TermxPressable(
+                enabled: !_refreshing,
+                pressedScale: 0.90,
+                child: Material(
+                  color: palette.btnBg,
+                  shape: const CircleBorder(),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: _refreshing
+                        ? null
+                        : () {
+                            TermxFeedback.tap(context);
+                            unawaited(_poll(manual: true));
+                          },
+                    child: SizedBox(
+                      width: TermxSizes.compactBtn,
+                      height: TermxSizes.compactBtn,
+                      child: Center(
+                        child: _refreshing
+                            ? SizedBox(
+                                width: TermxSizes.iconSm,
+                                height: TermxSizes.iconSm,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: TermxSizes.spinnerStroke,
+                                  color: palette.accent,
+                                ),
+                              )
+                            : Icon(
+                                Icons.refresh_rounded,
+                                size: TermxSizes.iconMd,
+                                color: palette.ink2,
                               ),
-                            )
-                          : Icon(
-                              Icons.refresh_rounded,
-                              size: TermxSizes.iconMd,
-                              color: palette.ink2,
-                            ),
+                      ),
                     ),
                   ),
                 ),
               ),
             )
           : null,
-      child: _buildBody(palette, l10n, data),
+      child: AnimatedSwitcher(
+        duration: TermxMotion.med,
+        switchInCurve: TermxMotion.ease,
+        switchOutCurve: TermxMotion.ease,
+        child: KeyedSubtree(
+          key: ValueKey(_loading && data == null ? 'load' : data == null ? 'err' : 'ok'),
+          child: _buildBody(palette, l10n, data),
+        ),
+      ),
     );
   }
 
@@ -318,25 +333,29 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet>
                 ),
                 if (_notConnected && widget.onReconnect != null) ...[
                   const SizedBox(width: TermxSpacing.s2),
-                  Material(
-                    color: palette.sheetGroup,
-                    borderRadius: TermxRadius.brPill,
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      onTap: () {
-                        Navigator.of(context).pop();
-                        widget.onReconnect?.call();
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: TermxSpacing.s25,
-                          vertical: TermxSpacing.s1,
-                        ),
-                        child: Text(
-                          l10n.reconnect,
-                          style: TermxTypography.meta(
-                            palette.warn,
-                            weight: FontWeight.w600,
+                  TermxPressable(
+                    pressedScale: 0.93,
+                    child: Material(
+                      color: palette.sheetGroup,
+                      borderRadius: TermxRadius.brPill,
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () {
+                          TermxFeedback.tap(context);
+                          Navigator.of(context).pop();
+                          widget.onReconnect?.call();
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: TermxSpacing.s25,
+                            vertical: TermxSpacing.s1,
+                          ),
+                          child: Text(
+                            l10n.reconnect,
+                            style: TermxTypography.meta(
+                              palette.warn,
+                              weight: FontWeight.w600,
+                            ),
                           ),
                         ),
                       ),

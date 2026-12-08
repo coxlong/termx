@@ -90,6 +90,7 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
   bool _keyTooLong = false;
   bool _hadSavedPassword = false;
   bool _editedPassword = false;
+  int _errorShake = 0;
 
   bool get _usesPassword => widget.host.authMethod == AuthMethod.password;
 
@@ -152,7 +153,11 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
     final l10n = context.l10n;
     if (_usesPassword) {
       if (_secret.text.isEmpty) {
-        setState(() => _error = l10n.enterPassword);
+        TermxFeedback.destructive(context);
+        setState(() {
+          _error = l10n.enterPassword;
+          _errorShake++;
+        });
         return;
       }
       Navigator.pop(
@@ -168,6 +173,7 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
     }
     final pem = _pem;
     if (pem == null || (_needsPassphrase && _secret.text.isEmpty)) {
+      TermxFeedback.destructive(context);
       setState(() {
         _error = _keyTooLong
             ? l10n.keyTooLong
@@ -176,6 +182,7 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
             : _keyText.text.trim().isEmpty
             ? l10n.enterKey
             : l10n.keyInvalid;
+        _errorShake++;
       });
       return;
     }
@@ -202,10 +209,12 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
       }
     } catch (_) {
       if (mounted) {
+        TermxFeedback.destructive(context);
         setState(() {
           _error = _needsPassphrase
               ? l10n.invalidKeyOrPassphrase
               : l10n.keyInvalid;
+          _errorShake++;
         });
       }
     } finally {
@@ -236,23 +245,30 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
         ? null
         : Tooltip(
             message: _obscureSecret ? l10n.showPassword : l10n.hidePassword,
-            child: Material(
-              color: Colors.transparent,
-              shape: const CircleBorder(),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: _busy
-                    ? null
-                    : () => setState(() => _obscureSecret = !_obscureSecret),
-                child: SizedBox(
-                  width: TermxSizes.touchMin,
-                  height: TermxSizes.touchMin,
-                  child: Icon(
-                    _obscureSecret
-                        ? Icons.visibility_rounded
-                        : Icons.visibility_off_rounded,
-                    size: TermxSizes.iconSm,
-                    color: palette.ink3,
+            child: TermxPressable(
+              enabled: !_busy,
+              pressedScale: 0.90,
+              child: Material(
+                color: Colors.transparent,
+                shape: const CircleBorder(),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: _busy
+                      ? null
+                      : () {
+                          TermxFeedback.selection(context);
+                          setState(() => _obscureSecret = !_obscureSecret);
+                        },
+                  child: SizedBox(
+                    width: TermxSizes.touchMin,
+                    height: TermxSizes.touchMin,
+                    child: Icon(
+                      _obscureSecret
+                          ? Icons.visibility_rounded
+                          : Icons.visibility_off_rounded,
+                      size: TermxSizes.iconSm,
+                      color: palette.ink3,
+                    ),
                   ),
                 ),
               ),
@@ -277,9 +293,9 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (!_usesPassword && _hasValidSavedKey) ...[
-            TermxSettingsGroup(
-              children: [
+          TermxSettingsGroup(
+            children: [
+              if (!_usesPassword && _hasValidSavedKey)
                 Padding(
                   padding: const EdgeInsets.all(TermxSpacing.s3),
                   child: TermxPillSegmentedControl<_KeySource>(
@@ -293,12 +309,6 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
                     onChanged: _selectKeySource,
                   ),
                 ),
-              ],
-            ),
-            const SizedBox(height: TermxSpacing.stackGap),
-          ],
-          TermxSettingsGroup(
-            children: [
               if (showSavedUnencryptedBanner)
                 TermxSettingsRow(
                   label: l10n.savedKeyBanner,
@@ -313,46 +323,54 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
                   ),
                 ),
               if (!_usesPassword && !_usingSavedKey)
-                TermxPemKeyField(
-                  controller: _keyText,
-                  enabled: !_busy,
-                  onChanged: _changeKeyText,
-                  isValid: _pem != null,
-                  statusMessage: keyStatus,
-                  errorMessage: keyError,
+                TermxShake(
+                  trigger: _errorShake,
+                  child: TermxPemKeyField(
+                    controller: _keyText,
+                    enabled: !_busy,
+                    onChanged: _changeKeyText,
+                    isValid: _pem != null,
+                    statusMessage: keyStatus,
+                    errorMessage: keyError,
+                  ),
                 ),
               if (showSecretRow)
-                TermxInlineInputRow(
-                  label: _usesPassword ? l10n.passwordLogin : l10n.passphrase,
-                  controller: _secret,
-                  hintText: _usesPassword
-                      ? l10n.enterPassword
-                      : l10n.enterPassphrase,
-                  errorText: secretError,
-                  obscureText: _obscureSecret,
-                  autofocus: true,
-                  enabled: !_busy,
-                  textInputAction: TextInputAction.done,
-                  trailing: visibilityToggle,
-                  onChanged: (_) {
-                    if (_error != null || !_editedPassword) {
-                      setState(() {
-                        _error = null;
-                        _editedPassword = true;
-                      });
-                    }
-                  },
-                  onSubmitted: (_) => _submit(),
+                TermxShake(
+                  trigger: _errorShake,
+                  child: TermxFormField(
+                    label: _usesPassword ? l10n.passwordLogin : l10n.passphrase,
+                    controller: _secret,
+                    hintText: _usesPassword
+                        ? l10n.enterPassword
+                        : l10n.enterPassphrase,
+                    errorText: secretError,
+                    obscureText: _obscureSecret,
+                    autofocus: true,
+                    enabled: !_busy,
+                    textInputAction: TextInputAction.done,
+                    trailing: visibilityToggle,
+                    onChanged: (_) {
+                      if (_error != null || !_editedPassword) {
+                        setState(() {
+                          _error = null;
+                          _editedPassword = true;
+                        });
+                      }
+                    },
+                    onSubmitted: (_) => _submit(),
+                  ),
                 ),
-              if (widget.allowRemember &&
-                  (_usesPassword || !_usingSavedKey))
+              if (widget.allowRemember && (_usesPassword || !_usingSavedKey))
                 TermxSettingsRow(
                   label: _usesPassword
                       ? l10n.rememberPassword
                       : l10n.rememberKey,
                   onTap: _busy
                       ? null
-                      : () => setState(() => _remember = !_remember),
+                      : () {
+                          TermxFeedback.selection(context);
+                          setState(() => _remember = !_remember);
+                        },
                   trailing: TermxSpringSwitch(
                     value: _remember,
                     onChanged: _busy
@@ -372,7 +390,7 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
               ),
             ),
           ],
-          const SizedBox(height: TermxSpacing.stackGap),
+          const SizedBox(height: TermxSpacing.s4),
           Row(
             children: [
               Expanded(

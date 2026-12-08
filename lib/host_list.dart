@@ -892,25 +892,34 @@ class _HostListState extends State<HostList> {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (!isOpen)
-          Opacity(
-            opacity: _saving ? TermxOpacity.disabled : 1.0,
-            child: Material(
-              color: palette.accentSoft,
-              borderRadius: TermxRadius.brPill,
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: _saving ? null : () => _openHost(host),
-                child: Container(
-                  height: TermxSizes.ctrl,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: TermxSpacing.s35,
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    l10n.connect,
-                    style: TermxTypography.sub(
-                      palette.accent,
-                      weight: FontWeight.w600,
+          TermxPressable(
+            enabled: !_saving,
+            pressedScale: 0.93,
+            child: Opacity(
+              opacity: _saving ? TermxOpacity.disabled : 1.0,
+              child: Material(
+                color: palette.accentSoft,
+                borderRadius: TermxRadius.brPill,
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: _saving
+                      ? null
+                      : () {
+                          TermxFeedback.tap(context);
+                          _openHost(host);
+                        },
+                  child: Container(
+                    height: TermxSizes.ctrl,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: TermxSpacing.s35,
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      l10n.connect,
+                      style: TermxTypography.sub(
+                        palette.accent,
+                        weight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ),
@@ -930,23 +939,29 @@ class _HostListState extends State<HostList> {
             const SizedBox(width: TermxSpacing.s15),
           ],
           if (remainingTabs.length > 2)
-            Material(
-              color: palette.chipBg,
-              borderRadius: TermxRadius.brPill,
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: () => _openTab(remainingTabs[2].tabId),
-                child: Container(
-                  height: TermxSizes.ctrl,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: TermxSpacing.s2,
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    '+${remainingTabs.length - 2}',
-                    style: TermxTypography.sub(
-                      palette.ink2,
-                      weight: FontWeight.w600,
+            TermxPressable(
+              pressedScale: 0.93,
+              child: Material(
+                color: palette.chipBg,
+                borderRadius: TermxRadius.brPill,
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () {
+                    TermxFeedback.selection(context);
+                    _openTab(remainingTabs[2].tabId);
+                  },
+                  child: Container(
+                    height: TermxSizes.ctrl,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: TermxSpacing.s2,
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      '+${remainingTabs.length - 2}',
+                      style: TermxTypography.sub(
+                        palette.ink2,
+                        weight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ),
@@ -955,21 +970,30 @@ class _HostListState extends State<HostList> {
           else
             Tooltip(
               message: l10n.openSession,
-              child: Opacity(
-                opacity: _saving ? TermxOpacity.disabled : 1.0,
-                child: Material(
-                  color: palette.accentSoft,
-                  shape: const CircleBorder(),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: _saving ? null : () => _openNewSession(host),
-                    child: SizedBox(
-                      width: TermxSizes.ctrl,
-                      height: TermxSizes.ctrl,
-                      child: Icon(
-                        Icons.add_rounded,
-                        size: TermxSizes.iconSm,
-                        color: palette.accent,
+              child: TermxPressable(
+                enabled: !_saving,
+                pressedScale: 0.90,
+                child: Opacity(
+                  opacity: _saving ? TermxOpacity.disabled : 1.0,
+                  child: Material(
+                    color: palette.accentSoft,
+                    shape: const CircleBorder(),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: _saving
+                          ? null
+                          : () {
+                              TermxFeedback.tap(context);
+                              _openNewSession(host);
+                            },
+                      child: SizedBox(
+                        width: TermxSizes.ctrl,
+                        height: TermxSizes.ctrl,
+                        child: Icon(
+                          Icons.add_rounded,
+                          size: TermxSizes.iconSm,
+                          color: palette.accent,
+                        ),
                       ),
                     ),
                   ),
@@ -998,6 +1022,7 @@ class _HostListState extends State<HostList> {
       onOpenSftp: () => _openHostSftp(host),
       onOpenMore: () => _showHostActionsSheet(host),
       onTapRow: () {
+        TermxFeedback.tap(context);
         if (isOpen) {
           final preferred =
               hostTabs.where((t) => t.isActive).firstOrNull ?? hostTabs.first;
@@ -1026,34 +1051,44 @@ class _QuickConnectPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
-    return Opacity(
-      opacity: onTap != null ? 1.0 : TermxOpacity.disabled,
-      child: Material(
-        color: palette.chipBg,
-        borderRadius: TermxRadius.brPill,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Container(
-            height: TermxSizes.circleBtn,
-            padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s45),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.bolt_rounded,
-                  size: TermxSizes.iconSm,
-                  color: palette.ink2,
-                ),
-                const SizedBox(width: TermxSpacing.s15),
-                Text(
-                  context.l10n.quickConnect,
-                  style: TermxTypography.sub(
-                    palette.ink2,
-                    weight: FontWeight.w500,
+    final enabled = onTap != null;
+    return TermxPressable(
+      enabled: enabled,
+      pressedScale: 0.95,
+      child: Opacity(
+        opacity: enabled ? 1.0 : TermxOpacity.disabled,
+        child: Material(
+          color: palette.chipBg,
+          borderRadius: TermxRadius.brPill,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: enabled
+                ? () {
+                    TermxFeedback.tap(context);
+                    onTap!();
+                  }
+                : null,
+            child: Container(
+              height: TermxSizes.circleBtn,
+              padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s45),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.bolt_rounded,
+                    size: TermxSizes.iconSm,
+                    color: palette.ink2,
                   ),
-                ),
-              ],
+                  const SizedBox(width: TermxSpacing.s15),
+                  Text(
+                    context.l10n.quickConnect,
+                    style: TermxTypography.sub(
+                      palette.ink2,
+                      weight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -1079,20 +1114,25 @@ class _LivingTerminalHero extends StatelessWidget {
     final palette = TermxPalette.of(context);
     final lines = tab.previewLines;
 
-    return Container(
-      decoration: BoxDecoration(
-        gradient: palette.heroGradient,
-        borderRadius: TermxRadius.brXl,
-        border: Border.all(color: palette.heroRing),
-        boxShadow: palette.heroShadow,
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: TermxRadius.brXl,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
+    return TermxPressable(
+      pressedScale: 0.985,
+      child: Container(
+        decoration: BoxDecoration(
+          gradient: palette.heroGradient,
+          borderRadius: TermxRadius.brLg,
+          border: Border.all(color: palette.heroRing),
+          boxShadow: palette.heroShadow,
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: TermxRadius.brLg,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () {
+              TermxFeedback.tap(context);
+              onTap();
+            },
+            child: Padding(
             padding: TermxSpacing.cardPadding,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1221,6 +1261,7 @@ class _LivingTerminalHero extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
   }
 }
@@ -1234,11 +1275,16 @@ class _MiniSessionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
-    return TermxCard(
-      radius: TermxRadius.brLg,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
+    return TermxPressable(
+      pressedScale: 0.97,
+      child: TermxCard(
+        radius: TermxRadius.brLg,
+        child: InkWell(
+          onTap: () {
+            TermxFeedback.tap(context);
+            onTap();
+          },
+          child: Padding(
           padding: const EdgeInsets.symmetric(
             horizontal: TermxSpacing.s35,
             vertical: TermxSpacing.s3,
@@ -1298,6 +1344,7 @@ class _MiniSessionTile extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
   }
 }

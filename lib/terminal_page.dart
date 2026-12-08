@@ -1178,17 +1178,27 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                     label: l10n.switchWorkspace,
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      onTap: active == null ? null : _openSwitcherSheet,
+                      onTap: active == null
+                          ? null
+                          : () {
+                              TermxFeedback.tap(context);
+                              _openSwitcherSheet();
+                            },
                       onLongPress: active == null
                           ? null
-                          : _openSessionActionsSheet,
+                          : () {
+                              TermxFeedback.confirm(context);
+                              _openSessionActionsSheet();
+                            },
                       onHorizontalDragStart: (_) => _topbarSwipeDx = 0,
                       onHorizontalDragUpdate: (d) => _topbarSwipeDx += d.delta.dx,
                       onHorizontalDragEnd: (d) {
                         final vx = d.velocity.pixelsPerSecond.dx;
                         if (vx.abs() >= 280) {
+                          TermxFeedback.selection(context);
                           _cycleSession(vx < 0 ? 1 : -1);
                         } else if (_topbarSwipeDx.abs() >= 36) {
+                          TermxFeedback.selection(context);
                           _cycleSession(_topbarSwipeDx < 0 ? 1 : -1);
                         }
                         _topbarSwipeDx = 0;
@@ -1196,7 +1206,9 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                       child: Center(
                         child: active == null
                             ? const SizedBox.shrink()
-                            : Container(
+                            : TermxPressable(
+                                pressedScale: 0.96,
+                                child: Container(
                                 height: TermxSizes.ctrl,
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: TermxSpacing.s3,
@@ -1267,6 +1279,7 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                                   ],
                                 ),
                               ),
+                              ),
                       ),
                     ),
                   ),
@@ -1276,49 +1289,61 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Opacity(
-                        opacity: active != null ? 1.0 : TermxOpacity.disabled,
-                        child: Tooltip(
-                          message: l10n.newSession,
-                          child: InkWell(
-                            onTap: active == null
-                                ? null
-                                : () {
-                                    active.pane.currentState
-                                        ?.closeSoftKeyboard();
-                                    unawaited(
-                                      openNewSessionForHost(active.host),
-                                    );
-                                  },
-                            borderRadius: TermxRadius.brPill,
-                            child: SizedBox(
-                              width: TermxSizes.circleBtn,
-                              height: TermxSizes.circleBtn,
-                              child: Icon(
-                                Icons.add_rounded,
-                                size: TermxSizes.iconBar,
-                                color: chrome.chromeMuted,
+                      TermxPressable(
+                        enabled: active != null,
+                        pressedScale: 0.90,
+                        child: Opacity(
+                          opacity: active != null ? 1.0 : TermxOpacity.disabled,
+                          child: Tooltip(
+                            message: l10n.newSession,
+                            child: InkWell(
+                              onTap: active == null
+                                  ? null
+                                  : () {
+                                      TermxFeedback.tap(context);
+                                      active.pane.currentState
+                                          ?.closeSoftKeyboard();
+                                      unawaited(
+                                        openNewSessionForHost(active.host),
+                                      );
+                                    },
+                              borderRadius: TermxRadius.brPill,
+                              child: SizedBox(
+                                width: TermxSizes.circleBtn,
+                                height: TermxSizes.circleBtn,
+                                child: Icon(
+                                  Icons.add_rounded,
+                                  size: TermxSizes.iconBar,
+                                  color: chrome.chromeMuted,
+                                ),
                               ),
                             ),
                           ),
                         ),
                       ),
-                      Opacity(
-                        opacity: active != null ? 1.0 : TermxOpacity.disabled,
-                        child: Tooltip(
-                          message: l10n.terminalMenu,
-                          child: InkWell(
-                            onTap: active == null
-                                ? null
-                                : _openWorkspaceMoreSheet,
-                            borderRadius: TermxRadius.brPill,
-                            child: SizedBox(
-                              width: TermxSizes.circleBtn,
-                              height: TermxSizes.circleBtn,
-                              child: Icon(
-                                Icons.more_horiz_rounded,
-                                size: TermxSizes.iconMd,
-                                color: chrome.chromeMuted,
+                      TermxPressable(
+                        enabled: active != null,
+                        pressedScale: 0.90,
+                        child: Opacity(
+                          opacity: active != null ? 1.0 : TermxOpacity.disabled,
+                          child: Tooltip(
+                            message: l10n.terminalMenu,
+                            child: InkWell(
+                              onTap: active == null
+                                  ? null
+                                  : () {
+                                      TermxFeedback.tap(context);
+                                      _openWorkspaceMoreSheet();
+                                    },
+                              borderRadius: TermxRadius.brPill,
+                              child: SizedBox(
+                                width: TermxSizes.circleBtn,
+                                height: TermxSizes.circleBtn,
+                                child: Icon(
+                                  Icons.more_horiz_rounded,
+                                  size: TermxSizes.iconMd,
+                                  color: chrome.chromeMuted,
+                                ),
                               ),
                             ),
                           ),

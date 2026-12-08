@@ -161,6 +161,7 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
   Color get palSplitDivider => const Color(0x1A191826);
   Color get placeholder =>
       isDark ? const Color(0xFF85809E) : const Color(0xFF6A6782);
+  Color get focusTint => accent.withValues(alpha: TermxOpacity.focusTint);
 
   LinearGradient get accentGradient => LinearGradient(
     begin: Alignment.topLeft,
@@ -184,16 +185,16 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
       ? [
           BoxShadow(
             color: cardShadowColor,
-            blurRadius: 24,
-            spreadRadius: -12,
-            offset: const Offset(0, 10),
+            blurRadius: 18,
+            spreadRadius: -10,
+            offset: const Offset(0, 8),
           ),
         ]
       : [
           BoxShadow(
             color: cardShadowColor,
-            blurRadius: 10,
-            spreadRadius: -2,
+            blurRadius: 12,
+            spreadRadius: -3,
             offset: const Offset(0, 2),
           ),
         ];
@@ -210,9 +211,9 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
   List<BoxShadow> get accentShadow => [
     BoxShadow(
       color: accentShadowColor,
-      blurRadius: isDark ? 20 : 18,
-      spreadRadius: -6,
-      offset: const Offset(0, 8),
+      blurRadius: isDark ? 16 : 14,
+      spreadRadius: -5,
+      offset: const Offset(0, 5),
     ),
   ];
 

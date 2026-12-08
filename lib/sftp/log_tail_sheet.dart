@@ -169,19 +169,27 @@ class _LogTailSheetState extends State<LogTailSheet> {
           if (!_ended)
             Tooltip(
               message: _paused ? l10n.resume : l10n.pause,
-              child: Material(
-                color: palette.btnBg,
-                shape: const CircleBorder(),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () => setState(() => _paused = !_paused),
-                  child: SizedBox(
-                    width: TermxSizes.touchMin,
-                    height: TermxSizes.touchMin,
-                    child: Icon(
-                      _paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
-                      size: TermxSizes.iconMd,
-                      color: palette.ink2,
+              child: TermxPressable(
+                pressedScale: 0.90,
+                child: Material(
+                  color: palette.btnBg,
+                  shape: const CircleBorder(),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () {
+                      TermxFeedback.selection(context);
+                      setState(() => _paused = !_paused);
+                    },
+                    child: SizedBox(
+                      width: TermxSizes.touchMin,
+                      height: TermxSizes.touchMin,
+                      child: Icon(
+                        _paused
+                            ? Icons.play_arrow_rounded
+                            : Icons.pause_rounded,
+                        size: TermxSizes.iconMd,
+                        color: palette.ink2,
+                      ),
                     ),
                   ),
                 ),
@@ -191,22 +199,26 @@ class _LogTailSheetState extends State<LogTailSheet> {
             const SizedBox(width: TermxSpacing.s15),
             Tooltip(
               message: l10n.copy,
-              child: Material(
-                color: palette.btnBg,
-                shape: const CircleBorder(),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () {
-                    Clipboard.setData(ClipboardData(text: text));
-                    showTermxToast(context, l10n.copied);
-                  },
-                  child: SizedBox(
-                    width: TermxSizes.touchMin,
-                    height: TermxSizes.touchMin,
-                    child: Icon(
-                      Icons.content_copy_rounded,
-                      size: TermxSizes.iconSm,
-                      color: palette.ink2,
+              child: TermxPressable(
+                pressedScale: 0.90,
+                child: Material(
+                  color: palette.btnBg,
+                  shape: const CircleBorder(),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () {
+                      TermxFeedback.tap(context);
+                      Clipboard.setData(ClipboardData(text: text));
+                      showTermxToast(context, l10n.copied);
+                    },
+                    child: SizedBox(
+                      width: TermxSizes.touchMin,
+                      height: TermxSizes.touchMin,
+                      child: Icon(
+                        Icons.content_copy_rounded,
+                        size: TermxSizes.iconSm,
+                        color: palette.ink2,
+                      ),
                     ),
                   ),
                 ),
@@ -223,7 +235,7 @@ class _LogTailSheetState extends State<LogTailSheet> {
             height: TermxSizes.previewMaxH,
             decoration: BoxDecoration(
               color: palette.heroBgStart,
-              borderRadius: TermxRadius.brLg,
+              borderRadius: TermxRadius.brMd,
               border: Border.all(color: palette.heroRing),
             ),
             child: text.isEmpty && !_ended

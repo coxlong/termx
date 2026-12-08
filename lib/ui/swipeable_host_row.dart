@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/termx_l10n.dart';
 import '../theme/termx_theme.dart';
+import 'common_widgets.dart';
 
 /// In-place 1:1 morphing left-swipe host row respecting 28px L/R OS edge zones.
 class SwipeableHostRow extends StatefulWidget {
@@ -127,6 +128,7 @@ class _SwipeableHostRowState extends State<SwipeableHostRow>
     final shouldOpen = !fastClose && (fastOpen || _anim.value >= 0.42);
     _animateTo(shouldOpen ? 1.0 : 0.0);
     if (shouldOpen != widget.isSwiped) {
+      TermxFeedback.selection(context);
       widget.onSwipeChanged(shouldOpen);
     }
   }
@@ -362,29 +364,35 @@ class _SwipeActionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: background,
-      borderRadius: TermxRadius.brSm,
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: SizedBox(
-          height: TermxSizes.row,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: TermxSizes.iconSm, color: foreground),
-              const SizedBox(height: TermxSpacing.s1),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TermxTypography.meta(
-                  foreground,
-                  weight: FontWeight.w600,
+    return TermxPressable(
+      pressedScale: 0.92,
+      child: Material(
+        color: background,
+        borderRadius: TermxRadius.brSm,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () {
+            TermxFeedback.tap(context);
+            onTap();
+          },
+          child: SizedBox(
+            height: TermxSizes.row,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: TermxSizes.iconSm, color: foreground),
+                const SizedBox(height: TermxSpacing.s1),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TermxTypography.meta(
+                    foreground,
+                    weight: FontWeight.w600,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

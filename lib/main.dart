@@ -8,6 +8,7 @@ import 'host_store.dart';
 import 'l10n/termx_l10n.dart';
 import 'settings_store.dart';
 import 'theme/termx_theme.dart';
+import 'ui/common_widgets.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -80,9 +81,12 @@ class _MainAppState extends State<MainApp> {
           themeMode: settings.themeMode,
           builder: (context, child) {
             final brightness = Theme.of(context).brightness;
-            return AnnotatedRegion<SystemUiOverlayStyle>(
-              value: TermxTheme.overlayStyleFor(brightness, colorway),
-              child: child ?? const SizedBox.shrink(),
+            return TermxHapticsScope(
+              enabled: settings.hapticFeedback,
+              child: AnnotatedRegion<SystemUiOverlayStyle>(
+                value: TermxTheme.overlayStyleFor(brightness, colorway),
+                child: child ?? const SizedBox.shrink(),
+              ),
             );
           },
           home: HostList(store: _store, settingsController: _settings),

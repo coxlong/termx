@@ -57,6 +57,7 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
   Future<List<TmuxSessionInfo>>? _sessions;
   bool _killingSession = false;
   String? _error;
+  int _errorShake = 0;
 
   @override
   void initState() {
@@ -130,7 +131,11 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
           }
           final err = validateTmuxSessionName(_name.text, l10n: l10n);
           if (err != null) {
-            setState(() => _error = err);
+            TermxFeedback.destructive(context);
+            setState(() {
+              _error = err;
+              _errorShake++;
+            });
             return;
           }
           final name = _name.text.trim();
@@ -149,10 +154,13 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
                   TermxSettingsRow(
                     label: l10n.useTmux,
                     subtitle: l10n.useTmuxSubtitle,
-                    onTap: () => setState(() {
-                      _useTmux = !_useTmux;
-                      if (_useTmux) _sessions ??= widget.loadSessions?.call();
-                    }),
+                    onTap: () {
+                      TermxFeedback.selection(context);
+                      setState(() {
+                        _useTmux = !_useTmux;
+                        if (_useTmux) _sessions ??= widget.loadSessions?.call();
+                      });
+                    },
                     trailing: TermxSpringSwitch(
                       value: _useTmux,
                       onChanged: (value) => setState(() {
@@ -161,47 +169,61 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
                       }),
                     ),
                   ),
+                  TermxAnimatedReveal(
+                    visible: _useTmux,
+                    showTopDivider: true,
+                    child: TermxShake(
+                      trigger: _errorShake,
+                      child: TermxFormField(
+                        label: l10n.quickSessionName,
+                        controller: _name,
+                        hintText: l10n.sessionNameHint,
+                        errorText: _error,
+                        mono: true,
+                        textInputAction: TextInputAction.done,
+                        onChanged: (_) {
+                          if (_error != null) setState(() => _error = null);
+                        },
+                        onSubmitted: (_) => submit(),
+                      ),
+                    ),
+                  ),
                 ],
               ),
-              if (_useTmux) ...[
+              if (_useTmux &&
+                  snapshot.connectionState == ConnectionState.waiting) ...[
                 const SizedBox(height: TermxSpacing.stackGap),
-                TermxSoloInput(
-                  controller: _name,
-                  hintText: l10n.sessionNameHint,
-                  errorText: _error,
-                  onChanged: (_) {
-                    if (_error != null) setState(() => _error = null);
-                  },
-                  onSubmitted: (_) => submit(),
+                ClipRRect(
+                  borderRadius: TermxRadius.brPill,
+                  child: LinearProgressIndicator(
+                    color: palette.accent,
+                    backgroundColor: palette.chipBg,
+                  ),
                 ),
-                if (snapshot.connectionState == ConnectionState.waiting) ...[
-                  const SizedBox(height: TermxSpacing.stackGap),
-                  ClipRRect(
-                    borderRadius: TermxRadius.brPill,
-                    child: LinearProgressIndicator(
-                      color: palette.accent,
-                      backgroundColor: palette.chipBg,
-                    ),
+              ],
+              if (_useTmux && snapshot.hasError)
+                Padding(
+                  padding: const EdgeInsets.only(top: TermxSpacing.s2),
+                  child: Text(
+                    l10n.sessionsLoadFailed,
+                    style: TermxTypography.sub(palette.ink3),
                   ),
-                ],
-                if (snapshot.hasError)
-                  Padding(
-                    padding: const EdgeInsets.only(top: TermxSpacing.s2),
-                    child: Text(
-                      l10n.sessionsLoadFailed,
-                      style: TermxTypography.sub(palette.ink3),
-                    ),
-                  ),
-                if (allNames.isNotEmpty) ...[
-                  const SizedBox(height: TermxSpacing.stackGap),
-                  TermxSettingsGroup(
+                ),
+              TermxAnimatedReveal(
+                visible: _useTmux && allNames.isNotEmpty,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: TermxSpacing.stackGap),
+                  child: TermxSettingsGroup(
                     children: [
                       for (final name in allNames)
                         _TmuxSessionRow(
                           name: name,
                           info: remoteByName[name],
                           isOpenLocally: widget.localNames.contains(name),
-                          onTap: () => _open(name),
+                          onTap: () {
+                            TermxFeedback.selection(context);
+                            _open(name);
+                          },
                           onKill:
                               widget.onKillSession != null &&
                                   !_killingSession &&
@@ -214,9 +236,9 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
                         ),
                     ],
                   ),
-                ],
-              ],
-              const SizedBox(height: TermxSpacing.stackGap),
+                ),
+              ),
+              const SizedBox(height: TermxSpacing.s4),
               TermxPrimaryButton(
                 label: _useTmux ? l10n.createAndEnter : l10n.openPlainShell,
                 onPressed: submit,
@@ -293,19 +315,25 @@ class _TmuxSessionRow extends StatelessWidget {
               if (onKill != null)
                 Tooltip(
                   message: l10n.killRemoteTmux,
-                  child: Material(
-                    color: palette.dangerSoft,
-                    shape: const CircleBorder(),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      onTap: onKill,
-                      child: SizedBox(
-                        width: TermxSizes.touchMin,
-                        height: TermxSizes.touchMin,
-                        child: Icon(
-                          Icons.delete_outline_rounded,
-                          size: TermxSizes.iconMd,
-                          color: palette.danger,
+                  child: TermxPressable(
+                    pressedScale: 0.90,
+                    child: Material(
+                      color: palette.dangerSoft,
+                      shape: const CircleBorder(),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () {
+                          TermxFeedback.destructive(context);
+                          onKill!();
+                        },
+                        child: SizedBox(
+                          width: TermxSizes.touchMin,
+                          height: TermxSizes.touchMin,
+                          child: Icon(
+                            Icons.delete_outline_rounded,
+                            size: TermxSizes.iconMd,
+                            color: palette.danger,
+                          ),
                         ),
                       ),
                     ),

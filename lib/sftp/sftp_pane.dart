@@ -752,19 +752,39 @@ class SftpPaneState extends State<SftpPane> {
                 ),
               ],
             ),
-            if (_xferLabel != null)
-              Positioned(
-                left: TermxSpacing.pagePx,
-                right: TermxSpacing.pagePx,
-                bottom: bottomInset + TermxSpacing.s4,
-                child: _TransferPill(
-                  label: _xferLabel!,
-                  progress: _xferProgress,
-                  onCancel: _activeCancelToken == null
-                      ? null
-                      : () => _activeCancelToken?.cancel(),
+            Positioned(
+              left: TermxSpacing.pagePx,
+              right: TermxSpacing.pagePx,
+              bottom: bottomInset + TermxSpacing.s4,
+              child: AnimatedSwitcher(
+                duration: TermxMotion.med,
+                switchInCurve: TermxMotion.spring,
+                switchOutCurve: TermxMotion.ease,
+                transitionBuilder: (child, anim) => FadeTransition(
+                  opacity: anim,
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: const Offset(0, 0.35),
+                      end: Offset.zero,
+                    ).animate(anim),
+                    child: child,
+                  ),
                 ),
+                child: _xferLabel != null
+                    ? _TransferPill(
+                        key: const ValueKey('xfer'),
+                        label: _xferLabel!,
+                        progress: _xferProgress,
+                        onCancel: _activeCancelToken == null
+                            ? null
+                            : () {
+                                TermxFeedback.tap(context);
+                                _activeCancelToken?.cancel();
+                              },
+                      )
+                    : const SizedBox.shrink(),
               ),
+            ),
           ],
         ),
       ),
@@ -784,19 +804,25 @@ class SftpPaneState extends State<SftpPane> {
             children: [
               Tooltip(
                 message: l10n.backToTerminal,
-                child: Material(
-                  color: Colors.transparent,
-                  shape: const CircleBorder(),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: widget.onBackToTerminal,
-                    child: SizedBox(
-                      width: TermxSizes.circleBtn,
-                      height: TermxSizes.circleBtn,
-                      child: Icon(
-                        Icons.chevron_left_rounded,
-                        size: TermxSizes.iconLg,
-                        color: palette.ink,
+                child: TermxPressable(
+                  pressedScale: 0.90,
+                  child: Material(
+                    color: Colors.transparent,
+                    shape: const CircleBorder(),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () {
+                        TermxFeedback.tap(context);
+                        widget.onBackToTerminal();
+                      },
+                      child: SizedBox(
+                        width: TermxSizes.circleBtn,
+                        height: TermxSizes.circleBtn,
+                        child: Icon(
+                          Icons.chevron_left_rounded,
+                          size: TermxSizes.iconLg,
+                          color: palette.ink,
+                        ),
                       ),
                     ),
                   ),
@@ -809,21 +835,30 @@ class SftpPaneState extends State<SftpPane> {
                   padding: const EdgeInsets.symmetric(
                     horizontal: TermxSpacing.s075,
                   ),
-                  child: Opacity(
-                    opacity: canCreate ? 1.0 : TermxOpacity.disabled,
-                    child: Material(
-                      color: palette.accentSoft,
-                      shape: const CircleBorder(),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        onTap: canCreate ? _openCreateOrUploadMenu : null,
-                        child: SizedBox(
-                          width: TermxSizes.compactBtn,
-                          height: TermxSizes.compactBtn,
-                          child: Icon(
-                            Icons.add_rounded,
-                            size: TermxSizes.iconMd,
-                            color: palette.accent,
+                  child: TermxPressable(
+                    enabled: canCreate,
+                    pressedScale: 0.90,
+                    child: Opacity(
+                      opacity: canCreate ? 1.0 : TermxOpacity.disabled,
+                      child: Material(
+                        color: palette.accentSoft,
+                        shape: const CircleBorder(),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: canCreate
+                              ? () {
+                                  TermxFeedback.tap(context);
+                                  _openCreateOrUploadMenu();
+                                }
+                              : null,
+                          child: SizedBox(
+                            width: TermxSizes.compactBtn,
+                            height: TermxSizes.compactBtn,
+                            child: Icon(
+                              Icons.add_rounded,
+                              size: TermxSizes.iconMd,
+                              color: palette.accent,
+                            ),
                           ),
                         ),
                       ),
@@ -961,61 +996,75 @@ class SftpPaneState extends State<SftpPane> {
           const Spacer(),
           Tooltip(
             message: l10n.toggleHiddenFiles,
-            child: Container(
-              width: TermxSizes.compactBtn,
-              height: TermxSizes.chip,
-              decoration: BoxDecoration(
-                color: _showHidden ? palette.accentSoft : palette.card,
-                borderRadius: TermxRadius.brPill,
-                border: _showHidden ? null : palette.cardBorder,
-                boxShadow: _showHidden ? null : palette.cardShadow,
-              ),
-              child: Material(
-                color: Colors.transparent,
-                borderRadius: TermxRadius.brPill,
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () => setState(() => _showHidden = !_showHidden),
-                  child: Icon(
-                    _showHidden
-                        ? Icons.visibility_rounded
-                        : Icons.visibility_off_rounded,
-                    size: TermxSizes.iconSm,
-                    color: _showHidden ? palette.accent : palette.ink2,
+            child: TermxPressable(
+              pressedScale: 0.92,
+              child: AnimatedContainer(
+                duration: TermxMotion.fast,
+                curve: TermxMotion.ease,
+                width: TermxSizes.compactBtn,
+                height: TermxSizes.chip,
+                decoration: BoxDecoration(
+                  color: _showHidden ? palette.accentSoft : palette.card,
+                  borderRadius: TermxRadius.brPill,
+                  border: _showHidden ? null : palette.cardBorder,
+                  boxShadow: _showHidden ? null : palette.cardShadow,
+                ),
+                child: Material(
+                  color: Colors.transparent,
+                  borderRadius: TermxRadius.brPill,
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () {
+                      TermxFeedback.selection(context);
+                      setState(() => _showHidden = !_showHidden);
+                    },
+                    child: Icon(
+                      _showHidden
+                          ? Icons.visibility_rounded
+                          : Icons.visibility_off_rounded,
+                      size: TermxSizes.iconSm,
+                      color: _showHidden ? palette.accent : palette.ink2,
+                    ),
                   ),
                 ),
               ),
             ),
           ),
           const SizedBox(width: TermxSpacing.s15),
-          Container(
-            height: TermxSizes.chip,
-            decoration: BoxDecoration(
-              color: palette.card,
-              borderRadius: TermxRadius.brPill,
-              border: palette.cardBorder,
-              boxShadow: palette.cardShadow,
-            ),
-            child: Material(
-              color: Colors.transparent,
-              borderRadius: TermxRadius.brPill,
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: () => setState(() {
-                  _sortMode = _sortMode == SftpSortMode.name
-                      ? SftpSortMode.size
-                      : SftpSortMode.name;
-                }),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: TermxSpacing.s25,
-                  ),
-                  child: Center(
-                    child: Text(
-                      _sortMode == SftpSortMode.name
-                          ? l10n.sortByName
-                          : l10n.sortBySize,
-                      style: TermxTypography.caption(palette.ink2),
+          TermxPressable(
+            pressedScale: 0.94,
+            child: Container(
+              height: TermxSizes.chip,
+              decoration: BoxDecoration(
+                color: palette.card,
+                borderRadius: TermxRadius.brPill,
+                border: palette.cardBorder,
+                boxShadow: palette.cardShadow,
+              ),
+              child: Material(
+                color: Colors.transparent,
+                borderRadius: TermxRadius.brPill,
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () {
+                    TermxFeedback.selection(context);
+                    setState(() {
+                      _sortMode = _sortMode == SftpSortMode.name
+                          ? SftpSortMode.size
+                          : SftpSortMode.name;
+                    });
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: TermxSpacing.s25,
+                    ),
+                    child: Center(
+                      child: Text(
+                        _sortMode == SftpSortMode.name
+                            ? l10n.sortByName
+                            : l10n.sortBySize,
+                        style: TermxTypography.caption(palette.ink2),
+                      ),
                     ),
                   ),
                 ),
@@ -1124,7 +1173,7 @@ class SftpPaneState extends State<SftpPane> {
     return DecoratedSliver(
       decoration: BoxDecoration(
         color: palette.card,
-        borderRadius: TermxRadius.brXl,
+        borderRadius: TermxRadius.brLg,
         border: palette.cardBorder,
         boxShadow: palette.cardShadow,
       ),
@@ -1214,24 +1263,30 @@ class _PathCrumb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
-    return Material(
-      color: isCurrent ? palette.accentSoft : Colors.transparent,
-      borderRadius: TermxRadius.brPill,
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Container(
-          height: TermxSizes.chip,
-          padding: EdgeInsets.symmetric(
-            horizontal: isCurrent ? TermxSpacing.s25 : TermxSpacing.s15,
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            style: TermxTypography.mono(
-              fontSize: TermxTypography.subSize,
-              fontWeight: isCurrent ? FontWeight.w600 : FontWeight.w500,
-              color: isCurrent ? palette.accent : palette.ink2,
+    return TermxPressable(
+      pressedScale: 0.94,
+      child: Material(
+        color: isCurrent ? palette.accentSoft : Colors.transparent,
+        borderRadius: TermxRadius.brPill,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () {
+            TermxFeedback.selection(context);
+            onTap();
+          },
+          child: Container(
+            height: TermxSizes.chip,
+            padding: EdgeInsets.symmetric(
+              horizontal: isCurrent ? TermxSpacing.s25 : TermxSpacing.s15,
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              label,
+              style: TermxTypography.mono(
+                fontSize: TermxTypography.subSize,
+                fontWeight: isCurrent ? FontWeight.w600 : FontWeight.w500,
+                color: isCurrent ? palette.accent : palette.ink2,
+              ),
             ),
           ),
         ),
@@ -1387,6 +1442,7 @@ class _FileRow extends StatelessWidget {
 
 class _TransferPill extends StatelessWidget {
   const _TransferPill({
+    super.key,
     required this.label,
     required this.progress,
     this.onCancel,
@@ -1505,6 +1561,7 @@ class _CreateRemoteItemSheetState extends State<_CreateRemoteItemSheet> {
   final _name = TextEditingController();
   final _content = TextEditingController();
   String? _error;
+  int _errorShake = 0;
 
   @override
   void dispose() {
@@ -1516,7 +1573,11 @@ class _CreateRemoteItemSheetState extends State<_CreateRemoteItemSheet> {
   void _submit() {
     final name = _name.text;
     if (!isRemoteFileName(name)) {
-      setState(() => _error = context.l10n.invalidName);
+      TermxFeedback.destructive(context);
+      setState(() {
+        _error = context.l10n.invalidName;
+        _errorShake++;
+      });
       return;
     }
     Navigator.pop(context, (name: name, content: _content.text));
@@ -1524,7 +1585,6 @@ class _CreateRemoteItemSheetState extends State<_CreateRemoteItemSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = TermxPalette.of(context);
     final l10n = context.l10n;
     return TermxSheetFrame(
       title: widget.isDir ? l10n.newFolder : l10n.newTextFile,
@@ -1532,35 +1592,41 @@ class _CreateRemoteItemSheetState extends State<_CreateRemoteItemSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TermxSoloInput(
-            controller: _name,
-            autofocus: true,
-            hintText: widget.isDir ? l10n.folderName : l10n.fileName,
-            errorText: _error,
-            onChanged: (_) {
-              if (_error != null) setState(() => _error = null);
-            },
-            onSubmitted: (_) => _submit(),
-          ),
-          if (!widget.isDir) ...[
-            const SizedBox(height: TermxSpacing.stackGap),
-            TextField(
-              controller: _content,
-              minLines: 4,
-              maxLines: 8,
-              autocorrect: false,
-              enableSuggestions: false,
-              smartQuotesType: SmartQuotesType.disabled,
-              smartDashesType: SmartDashesType.disabled,
-              cursorColor: palette.accent,
-              style: TermxTypography.mono(color: palette.ink),
-              decoration: InputDecoration(
-                hintText: l10n.fileContent,
-                alignLabelWithHint: true,
+          TermxSettingsGroup(
+            children: [
+              TermxShake(
+                trigger: _errorShake,
+                child: TermxFormField(
+                  label: widget.isDir ? l10n.folderName : l10n.fileName,
+                  controller: _name,
+                  autofocus: true,
+                  mono: true,
+                  hero: true,
+                  hintText: widget.isDir ? l10n.folderName : l10n.fileName,
+                  errorText: _error,
+                  textInputAction: widget.isDir
+                      ? TextInputAction.done
+                      : TextInputAction.next,
+                  onChanged: (_) {
+                    if (_error != null) setState(() => _error = null);
+                  },
+                  onSubmitted: widget.isDir ? (_) => _submit() : null,
+                ),
               ),
-            ),
-          ],
-          const SizedBox(height: TermxSpacing.stackGap),
+              if (!widget.isDir)
+                TermxFormField(
+                  label: l10n.fileContent,
+                  controller: _content,
+                  mono: true,
+                  minLines: 4,
+                  maxLines: 8,
+                  hintText: l10n.fileContent,
+                  keyboardType: TextInputType.multiline,
+                  textInputAction: TextInputAction.newline,
+                ),
+            ],
+          ),
+          const SizedBox(height: TermxSpacing.s4),
           TermxPrimaryButton(label: l10n.create, onPressed: _submit),
         ],
       ),
@@ -1580,6 +1646,7 @@ class _RenameItemSheet extends StatefulWidget {
 class _RenameItemSheetState extends State<_RenameItemSheet> {
   late final _name = TextEditingController(text: widget.initialName);
   String? _error;
+  int _errorShake = 0;
 
   @override
   void dispose() {
@@ -1590,7 +1657,11 @@ class _RenameItemSheetState extends State<_RenameItemSheet> {
   void _submit() {
     final name = _name.text;
     if (!isRemoteFileName(name)) {
-      setState(() => _error = context.l10n.invalidName);
+      TermxFeedback.destructive(context);
+      setState(() {
+        _error = context.l10n.invalidName;
+        _errorShake++;
+      });
       return;
     }
     Navigator.pop(context, name);
@@ -1604,17 +1675,28 @@ class _RenameItemSheetState extends State<_RenameItemSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TermxSoloInput(
-            controller: _name,
-            autofocus: true,
-            hintText: l10n.fileName,
-            errorText: _error,
-            onChanged: (_) {
-              if (_error != null) setState(() => _error = null);
-            },
-            onSubmitted: (_) => _submit(),
+          TermxSettingsGroup(
+            children: [
+              TermxShake(
+                trigger: _errorShake,
+                child: TermxFormField(
+                  label: l10n.fileName,
+                  controller: _name,
+                  autofocus: true,
+                  mono: true,
+                  hero: true,
+                  hintText: l10n.fileName,
+                  errorText: _error,
+                  textInputAction: TextInputAction.done,
+                  onChanged: (_) {
+                    if (_error != null) setState(() => _error = null);
+                  },
+                  onSubmitted: (_) => _submit(),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: TermxSpacing.stackGap),
+          const SizedBox(height: TermxSpacing.s4),
           Row(
             children: [
               Expanded(

@@ -55,19 +55,25 @@ class _SettingsSheet extends StatelessWidget {
                           onTap: controller.retrySave,
                           trailing: Tooltip(
                             message: l10n.retry,
-                            child: Material(
-                              color: palette.dangerSoft,
-                              shape: const CircleBorder(),
-                              clipBehavior: Clip.antiAlias,
-                              child: InkWell(
-                                onTap: controller.retrySave,
-                                child: SizedBox(
-                                  width: TermxSizes.touchMin,
-                                  height: TermxSizes.touchMin,
-                                  child: Icon(
-                                    Icons.refresh_rounded,
-                                    size: TermxSizes.iconMd,
-                                    color: palette.danger,
+                            child: TermxPressable(
+                              pressedScale: 0.90,
+                              child: Material(
+                                color: palette.dangerSoft,
+                                shape: const CircleBorder(),
+                                clipBehavior: Clip.antiAlias,
+                                child: InkWell(
+                                  onTap: () {
+                                    TermxFeedback.tap(context);
+                                    controller.retrySave();
+                                  },
+                                  child: SizedBox(
+                                    width: TermxSizes.touchMin,
+                                    height: TermxSizes.touchMin,
+                                    child: Icon(
+                                      Icons.refresh_rounded,
+                                      size: TermxSizes.iconMd,
+                                      color: palette.danger,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -312,10 +318,15 @@ class _PaletteTile extends StatelessWidget {
       button: true,
       selected: selected,
       label: l10n.paletteLabel(preset),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Column(
+      child: TermxPressable(
+        pressedScale: 0.93,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            if (!selected) TermxFeedback.selection(context);
+            onTap();
+          },
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             AnimatedContainer(
@@ -349,6 +360,7 @@ class _PaletteTile extends StatelessWidget {
               ),
             ),
           ],
+        ),
         ),
       ),
     );

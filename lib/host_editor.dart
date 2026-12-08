@@ -91,6 +91,10 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
   String? _tmuxError;
   String? _keyError;
 
+  int _addressShake = 0;
+  int _keyShake = 0;
+  int _tmuxShake = 0;
+
   bool get _isEdit => widget.host != null;
   bool get _isQuick => !_isEdit && widget.quickConnect;
 
@@ -130,12 +134,16 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
         !_keyValid;
 
     if (parsed == null || tmuxErr != null || badKey) {
+      TermxFeedback.destructive(context);
       setState(() {
         _addressError = parsed == null ? l10n.quickConnectInvalid : null;
         _tmuxError = tmuxErr;
         _keyError = badKey
             ? (_keyTooLong ? l10n.keyTooLong : l10n.keyIncompleteToast)
             : null;
+        if (parsed == null) _addressShake++;
+        if (badKey) _keyShake++;
+        if (tmuxErr != null) _tmuxShake++;
       });
       return;
     }
@@ -190,6 +198,70 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
     super.dispose();
   }
 
+  Widget _buildSavedCredActions({
+    required TermxPalette palette,
+    required TermxL10n l10n,
+    required VoidCallback onReplace,
+    required VoidCallback onRemove,
+  }) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      TermxPressable(
+        pressedScale: 0.93,
+        child: Material(
+          color: palette.accentSoft,
+          borderRadius: TermxRadius.brPill,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () {
+              TermxFeedback.tap(context);
+              onReplace();
+            },
+            child: Container(
+              height: TermxSizes.chip,
+              padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s3),
+              alignment: Alignment.center,
+              child: Text(
+                l10n.replace,
+                style: TermxTypography.caption(
+                  palette.accent,
+                  weight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      const SizedBox(width: TermxSpacing.s2),
+      TermxPressable(
+        pressedScale: 0.93,
+        child: Material(
+          color: palette.dangerSoft,
+          borderRadius: TermxRadius.brPill,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () {
+              TermxFeedback.destructive(context);
+              onRemove();
+            },
+            child: Container(
+              height: TermxSizes.chip,
+              padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s3),
+              alignment: Alignment.center,
+              child: Text(
+                l10n.remove,
+                style: TermxTypography.caption(
+                  palette.danger,
+                  weight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
@@ -218,26 +290,87 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
 
     final passwordToggle = Tooltip(
       message: _obscurePassword ? l10n.showPassword : l10n.hidePassword,
-      child: Material(
-        color: Colors.transparent,
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => setState(() => _obscurePassword = !_obscurePassword),
-          child: SizedBox(
-            width: TermxSizes.touchMin,
-            height: TermxSizes.touchMin,
-            child: Icon(
-              _obscurePassword
-                  ? Icons.visibility_rounded
-                  : Icons.visibility_off_rounded,
-              size: TermxSizes.iconSm,
-              color: palette.ink3,
+      child: TermxPressable(
+        pressedScale: 0.90,
+        child: Material(
+          color: Colors.transparent,
+          shape: const CircleBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () {
+              TermxFeedback.selection(context);
+              setState(() => _obscurePassword = !_obscurePassword);
+            },
+            child: SizedBox(
+              width: TermxSizes.touchMin,
+              height: TermxSizes.touchMin,
+              child: Icon(
+                _obscurePassword
+                    ? Icons.visibility_rounded
+                    : Icons.visibility_off_rounded,
+                size: TermxSizes.iconSm,
+                color: palette.ink3,
+              ),
             ),
           ),
         ),
       ),
     );
+
+    final Widget authBody;
+    if (_auth == AuthMethod.password && effectiveHasSavedPassword) {
+      authBody = TermxSettingsRow(
+        key: const ValueKey('saved-pw'),
+        label: l10n.savedPasswordBanner,
+        trailing: _buildSavedCredActions(
+          palette: palette,
+          l10n: l10n,
+          onReplace: () => setState(() => _hasSavedPassword = false),
+          onRemove: () => setState(() {
+            _forgetSavedPassword = true;
+            _hasSavedPassword = false;
+          }),
+        ),
+      );
+    } else if (_auth == AuthMethod.password) {
+      authBody = TermxFormField(
+        key: const ValueKey('pw-input'),
+        label: l10n.authPassword,
+        controller: _password,
+        hintText: l10n.passwordOptionalHint,
+        obscureText: _obscurePassword,
+        trailing: passwordToggle,
+        textInputAction: _useTmux ? TextInputAction.next : TextInputAction.done,
+        onSubmitted: _useTmux ? null : (_) => _submit(),
+      );
+    } else if (showKeyBanner) {
+      authBody = TermxSettingsRow(
+        key: const ValueKey('saved-key'),
+        label: l10n.savedKeyBanner,
+        trailing: _buildSavedCredActions(
+          palette: palette,
+          l10n: l10n,
+          onReplace: () => setState(() => _showKeyInput = true),
+          onRemove: () => setState(() {
+            _forgetSavedKey = true;
+            _hasSavedKey = false;
+            _showKeyInput = true;
+          }),
+        ),
+      );
+    } else {
+      authBody = TermxShake(
+        key: const ValueKey('key-input'),
+        trigger: _keyShake,
+        child: TermxPemKeyField(
+          controller: _privateKey,
+          onChanged: _onKeyChanged,
+          isValid: _keyValid,
+          statusMessage: keyStatus,
+          errorMessage: _keyError,
+        ),
+      );
+    }
 
     return TermxSheetFrame(
       title: title,
@@ -247,29 +380,33 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
         children: [
           TermxSettingsGroup(
             children: [
-              TermxInlineInputRow(
-                label: l10n.quickConnectAddress,
-                labelMinWidth: 56,
-                controller: _address,
-                hintText: 'user@host:22',
-                errorText: _addressError,
-                mono: true,
-                autofocus: !_isEdit,
-                keyboardType: TextInputType.url,
-                textInputAction: (!_isQuick || hasNextAfterName)
-                    ? TextInputAction.next
-                    : TextInputAction.done,
-                onChanged: (_) => setState(() {
-                  _addressError = null;
-                }),
-                onSubmitted: (!_isQuick || hasNextAfterName)
-                    ? null
-                    : (_) => _submit(),
+              TermxShake(
+                trigger: _addressShake,
+                child: TermxFormField(
+                  label: l10n.quickConnectAddress,
+                  controller: _address,
+                  hintText: 'user@host:22',
+                  errorText: _addressError,
+                  mono: true,
+                  hero: true,
+                  autofocus: !_isEdit,
+                  keyboardType: TextInputType.url,
+                  textInputAction: (!_isQuick || hasNextAfterName)
+                      ? TextInputAction.next
+                      : TextInputAction.done,
+                  onChanged: (_) {
+                    if (_addressError != null || _isEdit) {
+                      setState(() => _addressError = null);
+                    }
+                  },
+                  onSubmitted: (!_isQuick || hasNextAfterName)
+                      ? null
+                      : (_) => _submit(),
+                ),
               ),
               if (!_isQuick)
-                TermxInlineInputRow(
+                TermxFormField(
                   label: l10n.fieldName,
-                  labelMinWidth: 56,
                   controller: _name,
                   hintText: l10n.fieldOptional,
                   textInputAction: hasNextAfterName
@@ -280,7 +417,10 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
               if (_isEdit)
                 TermxSettingsRow(
                   label: l10n.pinHost,
-                  onTap: () => setState(() => _pinned = !_pinned),
+                  onTap: () {
+                    TermxFeedback.selection(context);
+                    setState(() => _pinned = !_pinned);
+                  },
                   trailing: TermxSpringSwitch(
                     value: _pinned,
                     onChanged: (v) => setState(() => _pinned = v),
@@ -306,190 +446,84 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
                   }),
                 ),
               ),
-              if (_isEdit &&
-                  targetChanged &&
-                  (_hasSavedKey || _hasSavedPassword))
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    TermxSpacing.cardP,
-                    TermxSpacing.s2,
-                    TermxSpacing.cardP,
-                    TermxSpacing.s1,
+              TermxAnimatedReveal(
+                visible:
+                    _isEdit &&
+                    targetChanged &&
+                    (_hasSavedKey || _hasSavedPassword),
+                showTopDivider: true,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: TermxSpacing.cardP,
+                    vertical: TermxSpacing.s25,
                   ),
-                  child: Text(
-                    l10n.targetChangedCredNotice,
-                    style: TermxTypography.caption(palette.warn),
-                  ),
-                ),
-              if (_auth == AuthMethod.password && effectiveHasSavedPassword)
-                TermxSettingsRow(
-                  label: l10n.savedPasswordBanner,
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
+                  child: Row(
                     children: [
-                      Material(
-                        color: palette.accentSoft,
-                        borderRadius: TermxRadius.brPill,
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          onTap: () => setState(() {
-                            _hasSavedPassword = false;
-                          }),
-                          child: Container(
-                            height: TermxSizes.compactBtn,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: TermxSpacing.s3,
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              l10n.replace,
-                              style: TermxTypography.sub(
-                                palette.accent,
-                                weight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ),
+                      Icon(
+                        Icons.info_outline_rounded,
+                        size: TermxSizes.iconSm,
+                        color: palette.warn,
                       ),
                       const SizedBox(width: TermxSpacing.s2),
-                      Material(
-                        color: palette.dangerSoft,
-                        borderRadius: TermxRadius.brPill,
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          onTap: () => setState(() {
-                            _forgetSavedPassword = true;
-                            _hasSavedPassword = false;
-                          }),
-                          child: Container(
-                            height: TermxSizes.compactBtn,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: TermxSpacing.s3,
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              l10n.remove,
-                              style: TermxTypography.sub(
-                                palette.danger,
-                                weight: FontWeight.w600,
-                              ),
-                            ),
+                      Expanded(
+                        child: Text(
+                          l10n.targetChangedCredNotice,
+                          style: TermxTypography.caption(
+                            palette.warn,
+                            weight: FontWeight.w500,
                           ),
                         ),
                       ),
                     ],
                   ),
-                )
-              else if (_auth == AuthMethod.password)
-                TermxInlineInputRow(
-                  label: l10n.authPassword,
-                  labelMinWidth: 56,
-                  controller: _password,
-                  hintText: l10n.passwordOptionalHint,
-                  obscureText: _obscurePassword,
-                  trailing: passwordToggle,
-                  textInputAction: _useTmux
-                      ? TextInputAction.next
-                      : TextInputAction.done,
-                  onSubmitted: _useTmux ? null : (_) => _submit(),
-                )
-              else if (showKeyBanner)
-                TermxSettingsRow(
-                  label: l10n.savedKeyBanner,
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Material(
-                        color: palette.accentSoft,
-                        borderRadius: TermxRadius.brPill,
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          onTap: () => setState(() => _showKeyInput = true),
-                          child: Container(
-                            height: TermxSizes.compactBtn,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: TermxSpacing.s3,
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              l10n.replace,
-                              style: TermxTypography.sub(
-                                palette.accent,
-                                weight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: TermxSpacing.s2),
-                      Material(
-                        color: palette.dangerSoft,
-                        borderRadius: TermxRadius.brPill,
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          onTap: () => setState(() {
-                            _forgetSavedKey = true;
-                            _hasSavedKey = false;
-                            _showKeyInput = true;
-                          }),
-                          child: Container(
-                            height: TermxSizes.compactBtn,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: TermxSpacing.s3,
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              l10n.remove,
-                              style: TermxTypography.sub(
-                                palette.danger,
-                                weight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                )
-              else
-                TermxPemKeyField(
-                  controller: _privateKey,
-                  onChanged: _onKeyChanged,
-                  isValid: _keyValid,
-                  statusMessage: keyStatus,
-                  errorMessage: _keyError,
                 ),
-            ],
-          ),
-          const SizedBox(height: TermxSpacing.stackGap),
-          TermxSettingsGroup(
-            children: [
+              ),
+              AnimatedSize(
+                duration: TermxMotion.med,
+                curve: TermxMotion.ease,
+                alignment: Alignment.topCenter,
+                child: AnimatedSwitcher(
+                  duration: TermxMotion.fast,
+                  switchInCurve: TermxMotion.ease,
+                  switchOutCurve: TermxMotion.ease,
+                  child: authBody,
+                ),
+              ),
               TermxSettingsRow(
                 label: l10n.defaultTmux,
-                onTap: () => setState(() => _useTmux = !_useTmux),
+                onTap: () {
+                  TermxFeedback.selection(context);
+                  setState(() => _useTmux = !_useTmux);
+                },
                 trailing: TermxSpringSwitch(
                   value: _useTmux,
                   onChanged: (v) => setState(() => _useTmux = v),
                 ),
               ),
-              if (_useTmux)
-                TermxInlineInputRow(
-                  label: _isQuick
-                      ? l10n.quickSessionName
-                      : l10n.defaultTmuxSession,
-                  controller: _tmuxSession,
-                  hintText: 'termx',
-                  errorText: _tmuxError,
-                  mono: true,
-                  textInputAction: TextInputAction.done,
-                  onChanged: (_) {
-                    if (_tmuxError != null) setState(() => _tmuxError = null);
-                  },
-                  onSubmitted: (_) => _submit(),
+              TermxAnimatedReveal(
+                visible: _useTmux,
+                showTopDivider: true,
+                child: TermxShake(
+                  trigger: _tmuxShake,
+                  child: TermxFormField(
+                    label: _isQuick
+                        ? l10n.quickSessionName
+                        : l10n.defaultTmuxSession,
+                    controller: _tmuxSession,
+                    hintText: 'termx',
+                    errorText: _tmuxError,
+                    mono: true,
+                    textInputAction: TextInputAction.done,
+                    onChanged: (_) {
+                      if (_tmuxError != null) setState(() => _tmuxError = null);
+                    },
+                    onSubmitted: (_) => _submit(),
+                  ),
                 ),
+              ),
             ],
           ),
-          const SizedBox(height: TermxSpacing.stackGap),
+          const SizedBox(height: TermxSpacing.s4),
           TermxPrimaryButton(
             label: _isQuick ? l10n.connectNow : l10n.saveHost,
             onPressed: _submit,

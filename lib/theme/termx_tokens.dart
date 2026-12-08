@@ -55,7 +55,6 @@ abstract final class TermxRadius {
   static const double sm = 12;
   static const double md = 16;
   static const double lg = 20;
-  static const double xl = 24;
   static const double sheet = 28;
   static const double pill = 999;
 
@@ -63,7 +62,6 @@ abstract final class TermxRadius {
   static const BorderRadius brSm = BorderRadius.all(Radius.circular(sm));
   static const BorderRadius brMd = BorderRadius.all(Radius.circular(md));
   static const BorderRadius brLg = BorderRadius.all(Radius.circular(lg));
-  static const BorderRadius brXl = BorderRadius.all(Radius.circular(xl));
   static const BorderRadius brSheetTop = BorderRadius.vertical(
     top: Radius.circular(sheet),
   );
@@ -132,6 +130,7 @@ abstract final class TermxSizes {
 
 /// Centralized opacity scale.
 abstract final class TermxOpacity {
+  static const double focusTint = 0.055;
   static const double glass = 0.10;
   static const double selectLight = 0.28;
   static const double subtle = 0.32;
@@ -147,9 +146,11 @@ abstract final class TermxOpacity {
 
 /// Unified spring motion and feedback timing tokens.
 abstract final class TermxMotion {
+  static const Duration press = Duration(milliseconds: 90);
   static const Duration fast = Duration(milliseconds: 150);
   static const Duration med = Duration(milliseconds: 240);
-  static const Duration page = Duration(milliseconds: 320);
+  static const Duration page = Duration(milliseconds: 300);
+  static const Duration shake = Duration(milliseconds: 320);
   static const Duration bar = Duration(milliseconds: 360);
   static const Duration badge = Duration(milliseconds: 900);
   static const Duration toast = Duration(milliseconds: 2200);

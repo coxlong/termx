@@ -233,23 +233,29 @@ class ConnectingStateOverlay extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: TermxSpacing.stackGap),
-              Material(
-                color: Colors.transparent,
-                borderRadius: TermxRadius.brPill,
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: onCancel,
-                  child: Container(
-                    height: TermxSizes.row,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: TermxSpacing.s4,
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      l10n.cancel,
-                      style: TermxTypography.sub(
-                        chrome.chromeMuted,
-                        weight: FontWeight.w500,
+              TermxPressable(
+                pressedScale: 0.95,
+                child: Material(
+                  color: Colors.transparent,
+                  borderRadius: TermxRadius.brPill,
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () {
+                      TermxFeedback.tap(context);
+                      onCancel();
+                    },
+                    child: Container(
+                      height: TermxSizes.row,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: TermxSpacing.s4,
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        l10n.cancel,
+                        style: TermxTypography.sub(
+                          chrome.chromeMuted,
+                          weight: FontWeight.w500,
+                        ),
                       ),
                     ),
                   ),
@@ -355,23 +361,29 @@ class ConnectionFailedOverlay extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: TermxSpacing.s2),
-              Material(
-                color: Colors.transparent,
-                borderRadius: TermxRadius.brPill,
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: onClose,
-                  child: Container(
-                    height: TermxSizes.row,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: TermxSpacing.s4,
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      l10n.close,
-                      style: TermxTypography.sub(
-                        chrome.chromeMuted,
-                        weight: FontWeight.w500,
+              TermxPressable(
+                pressedScale: 0.95,
+                child: Material(
+                  color: Colors.transparent,
+                  borderRadius: TermxRadius.brPill,
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () {
+                      TermxFeedback.tap(context);
+                      onClose();
+                    },
+                    child: Container(
+                      height: TermxSizes.row,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: TermxSpacing.s4,
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        l10n.close,
+                        style: TermxTypography.sub(
+                          chrome.chromeMuted,
+                          weight: FontWeight.w500,
+                        ),
                       ),
                     ),
                   ),
@@ -401,25 +413,31 @@ class _TerminalStatePill extends StatelessWidget {
   final Color? borderColor;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: background,
-    borderRadius: TermxRadius.brPill,
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      onTap: onTap,
-      child: Container(
-        height: TermxSizes.cta,
-        padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s5),
-        decoration: borderColor != null
-            ? BoxDecoration(
-                borderRadius: TermxRadius.brPill,
-                border: Border.all(color: borderColor!),
-              )
-            : null,
-        alignment: Alignment.center,
-        child: Text(
-          label,
-          style: TermxTypography.sub(foreground, weight: FontWeight.w600),
+  Widget build(BuildContext context) => TermxPressable(
+    pressedScale: 0.975,
+    child: Material(
+      color: background,
+      borderRadius: TermxRadius.brMd,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () {
+          TermxFeedback.tap(context);
+          onTap();
+        },
+        child: Container(
+          height: TermxSizes.cta,
+          padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s5),
+          decoration: borderColor != null
+              ? BoxDecoration(
+                  borderRadius: TermxRadius.brMd,
+                  border: Border.all(color: borderColor!),
+                )
+              : null,
+          alignment: Alignment.center,
+          child: Text(
+            label,
+            style: TermxTypography.body(foreground, weight: FontWeight.w600),
+          ),
         ),
       ),
     ),
@@ -482,26 +500,35 @@ class DisconnectedPill extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: TermxSpacing.s2),
-              Material(
-                color: chrome.pillKey,
-                borderRadius: TermxRadius.brPill,
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: onOpenPlainShell ?? onReconnect,
-                  onLongPress: onReconnectWithPrompt,
-                  child: Container(
-                    height: TermxSizes.ctrl,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: TermxSpacing.s3,
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      onOpenPlainShell != null
-                          ? l10n.openPlainShellInstead
-                          : l10n.reconnectNow,
-                      style: TermxTypography.sub(
-                        chrome.chrome,
-                        weight: FontWeight.w600,
+              TermxPressable(
+                pressedScale: 0.94,
+                child: Material(
+                  color: chrome.pillKey,
+                  borderRadius: TermxRadius.brPill,
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () {
+                      TermxFeedback.tap(context);
+                      (onOpenPlainShell ?? onReconnect)();
+                    },
+                    onLongPress: () {
+                      TermxFeedback.confirm(context);
+                      onReconnectWithPrompt();
+                    },
+                    child: Container(
+                      height: TermxSizes.ctrl,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: TermxSpacing.s3,
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        onOpenPlainShell != null
+                            ? l10n.openPlainShellInstead
+                            : l10n.reconnectNow,
+                        style: TermxTypography.sub(
+                          chrome.chrome,
+                          weight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ),
@@ -510,19 +537,25 @@ class DisconnectedPill extends StatelessWidget {
               const SizedBox(width: TermxSpacing.s05),
               Tooltip(
                 message: l10n.close,
-                child: Material(
-                  color: Colors.transparent,
-                  shape: const CircleBorder(),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: onClose,
-                    child: SizedBox(
-                      width: TermxSizes.touchMin,
-                      height: TermxSizes.touchMin,
-                      child: Icon(
-                        Icons.close_rounded,
-                        size: TermxSizes.iconSm,
-                        color: chrome.chromeMuted,
+                child: TermxPressable(
+                  pressedScale: 0.90,
+                  child: Material(
+                    color: Colors.transparent,
+                    shape: const CircleBorder(),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () {
+                        TermxFeedback.tap(context);
+                        onClose();
+                      },
+                      child: SizedBox(
+                        width: TermxSizes.touchMin,
+                        height: TermxSizes.touchMin,
+                        child: Icon(
+                          Icons.close_rounded,
+                          size: TermxSizes.iconSm,
+                          color: chrome.chromeMuted,
+                        ),
                       ),
                     ),
                   ),

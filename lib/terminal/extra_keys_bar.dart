@@ -5,6 +5,7 @@ import 'package:xterm3/xterm.dart';
 import '../l10n/termx_l10n.dart';
 import '../theme/terminal_palettes.dart';
 import '../theme/termx_theme.dart';
+import '../ui/common_widgets.dart';
 import 'virtual_keyboard.dart';
 
 /// Full-width docked terminal extra-keys bar with comfortable keycaps,
@@ -360,37 +361,43 @@ class _KeyCap extends StatelessWidget {
 
     Widget cap = Padding(
       padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s075),
-      child: Opacity(
-        opacity: enabled ? 1.0 : TermxOpacity.disabled,
-        child: Material(
-          color: chrome.key,
-          borderRadius: TermxRadius.brXs,
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: enabled ? onTap : null,
-            child: Container(
-              height: TermxSizes.extraKeyH,
-              constraints: const BoxConstraints(
-                minWidth: TermxSizes.extraKeyMinW,
-              ),
-              padding: EdgeInsets.symmetric(
-                horizontal: icon != null ? TermxSpacing.s15 : TermxSpacing.s25,
-              ),
-              decoration: BoxDecoration(
-                borderRadius: TermxRadius.brXs,
-                border: Border.all(color: chrome.line),
-              ),
-              alignment: Alignment.center,
-              child: icon != null
-                  ? Icon(icon, size: iconSize ?? TermxSizes.iconBar, color: fg)
-                  : Text(
-                      label!,
-                      style: TermxTypography.mono(
-                        fontSize: TermxTypography.codeSize,
-                        fontWeight: FontWeight.w700,
-                        color: fg,
+      child: TermxPressable(
+        enabled: enabled,
+        pressedScale: 0.91,
+        child: Opacity(
+          opacity: enabled ? 1.0 : TermxOpacity.disabled,
+          child: Material(
+            color: chrome.key,
+            borderRadius: TermxRadius.brXs,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: enabled ? onTap : null,
+              child: Container(
+                height: TermxSizes.extraKeyH,
+                constraints: const BoxConstraints(
+                  minWidth: TermxSizes.extraKeyMinW,
+                ),
+                padding: EdgeInsets.symmetric(
+                  horizontal: icon != null
+                      ? TermxSpacing.s15
+                      : TermxSpacing.s25,
+                ),
+                decoration: BoxDecoration(
+                  borderRadius: TermxRadius.brXs,
+                  border: Border.all(color: chrome.line),
+                ),
+                alignment: Alignment.center,
+                child: icon != null
+                    ? Icon(icon, size: iconSize ?? TermxSizes.iconBar, color: fg)
+                    : Text(
+                        label!,
+                        style: TermxTypography.mono(
+                          fontSize: TermxTypography.codeSize,
+                          fontWeight: FontWeight.w700,
+                          color: fg,
+                        ),
                       ),
-                    ),
+              ),
             ),
           ),
         ),
@@ -432,59 +439,68 @@ class _ModifierKeyCap extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s075),
-      child: Opacity(
-        opacity: enabled ? 1.0 : TermxOpacity.disabled,
-        child: Material(
-          color: bg,
-          borderRadius: TermxRadius.brXs,
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: enabled ? onTap : null,
-            onLongPress: enabled ? onLongPress : null,
-            child: Container(
-              height: TermxSizes.extraKeyH,
-              constraints: const BoxConstraints(
-                minWidth: TermxSizes.extraKeyMinW,
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s25),
-              decoration: BoxDecoration(
-                borderRadius: TermxRadius.brXs,
-                border: Border.all(
-                  color: isArmed ? chrome.accent : chrome.line,
-                  width: isArmed ? 1.5 : 1,
+      child: TermxPressable(
+        enabled: enabled,
+        pressedScale: 0.91,
+        child: Opacity(
+          opacity: enabled ? 1.0 : TermxOpacity.disabled,
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: TermxRadius.brXs,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: enabled ? onTap : null,
+              onLongPress: enabled ? onLongPress : null,
+              child: AnimatedContainer(
+                duration: TermxMotion.fast,
+                curve: TermxMotion.ease,
+                height: TermxSizes.extraKeyH,
+                constraints: const BoxConstraints(
+                  minWidth: TermxSizes.extraKeyMinW,
                 ),
-              ),
-              alignment: Alignment.center,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    label,
-                    style: TermxTypography.mono(
-                      fontSize: TermxTypography.codeSize,
-                      fontWeight: FontWeight.w700,
-                      color: fg,
-                    ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: TermxSpacing.s25,
+                ),
+                decoration: BoxDecoration(
+                  color: bg,
+                  borderRadius: TermxRadius.brXs,
+                  border: Border.all(
+                    color: isArmed ? chrome.accent : chrome.line,
+                    width: isArmed ? 1.5 : 1,
                   ),
-                  if (isArmed) ...[
-                    const SizedBox(width: TermxSpacing.s1),
-                    Container(
-                      width: TermxSpacing.s1,
-                      height: TermxSpacing.s1,
-                      decoration: BoxDecoration(
-                        color: chrome.accent,
-                        shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      label,
+                      style: TermxTypography.mono(
+                        fontSize: TermxTypography.codeSize,
+                        fontWeight: FontWeight.w700,
+                        color: fg,
                       ),
                     ),
-                  ] else if (isLocked) ...[
-                    const SizedBox(width: TermxSpacing.s1),
-                    Icon(
-                      Icons.lock_rounded,
-                      size: TermxSizes.iconXxs,
-                      color: fg,
-                    ),
+                    if (isArmed) ...[
+                      const SizedBox(width: TermxSpacing.s1),
+                      Container(
+                        width: TermxSpacing.s1,
+                        height: TermxSpacing.s1,
+                        decoration: BoxDecoration(
+                          color: chrome.accent,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ] else if (isLocked) ...[
+                      const SizedBox(width: TermxSpacing.s1),
+                      Icon(
+                        Icons.lock_rounded,
+                        size: TermxSizes.iconXxs,
+                        color: fg,
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),
@@ -512,21 +528,25 @@ class _UtilityIconButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Tooltip(
     message: tooltip,
-    child: Opacity(
-      opacity: enabled ? 1.0 : TermxOpacity.disabled,
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: TermxRadius.brXs,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: enabled ? onTap : null,
-          child: SizedBox(
-            width: TermxSizes.circleBtn,
-            height: TermxSizes.circleBtn,
-            child: Icon(
-              icon,
-              size: TermxSizes.iconBar,
-              color: chrome.chromeMuted,
+    child: TermxPressable(
+      enabled: enabled,
+      pressedScale: 0.90,
+      child: Opacity(
+        opacity: enabled ? 1.0 : TermxOpacity.disabled,
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: TermxRadius.brXs,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: enabled ? onTap : null,
+            child: SizedBox(
+              width: TermxSizes.circleBtn,
+              height: TermxSizes.circleBtn,
+              child: Icon(
+                icon,
+                size: TermxSizes.iconBar,
+                color: chrome.chromeMuted,
+              ),
             ),
           ),
         ),

@@ -245,22 +245,26 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
         trailing: _text != null && !_editing
             ? Tooltip(
                 message: l10n.copy,
-                child: Material(
-                  color: palette.btnBg,
-                  shape: const CircleBorder(),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: () {
-                      Clipboard.setData(ClipboardData(text: _text!));
-                      showTermxToast(context, l10n.copied);
-                    },
-                    child: SizedBox(
-                      width: TermxSizes.touchMin,
-                      height: TermxSizes.touchMin,
-                      child: Icon(
-                        Icons.content_copy_rounded,
-                        size: TermxSizes.iconSm,
-                        color: palette.ink2,
+                child: TermxPressable(
+                  pressedScale: 0.90,
+                  child: Material(
+                    color: palette.btnBg,
+                    shape: const CircleBorder(),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () {
+                        TermxFeedback.tap(context);
+                        Clipboard.setData(ClipboardData(text: _text!));
+                        showTermxToast(context, l10n.copied);
+                      },
+                      child: SizedBox(
+                        width: TermxSizes.touchMin,
+                        height: TermxSizes.touchMin,
+                        child: Icon(
+                          Icons.content_copy_rounded,
+                          size: TermxSizes.iconSm,
+                          color: palette.ink2,
+                        ),
                       ),
                     ),
                   ),
@@ -297,7 +301,15 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
             ),
             const SizedBox(height: TermxSpacing.stackGap),
             if (entry.kind != SftpEntryKind.archive) ...[
-              _buildPreviewBody(palette, l10n),
+              AnimatedSwitcher(
+                duration: TermxMotion.fast,
+                switchInCurve: TermxMotion.ease,
+                switchOutCurve: TermxMotion.ease,
+                child: KeyedSubtree(
+                  key: ValueKey('${_loading}_${_loadFailed}_$_editing'),
+                  child: _buildPreviewBody(palette, l10n),
+                ),
+              ),
               const SizedBox(height: TermxSpacing.s4),
             ],
             if (_saving) ...[
@@ -326,7 +338,7 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
         height: TermxSizes.emptyBoxH,
         decoration: BoxDecoration(
           color: palette.sheetInput,
-          borderRadius: TermxRadius.brLg,
+          borderRadius: TermxRadius.brMd,
           border: palette.hairlineBorder,
         ),
         alignment: Alignment.center,
@@ -345,7 +357,7 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
         padding: TermxSpacing.cardPadding,
         decoration: BoxDecoration(
           color: palette.sheetInput,
-          borderRadius: TermxRadius.brLg,
+          borderRadius: TermxRadius.brMd,
           border: palette.hairlineBorder,
         ),
         child: Row(
@@ -357,22 +369,28 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
               ),
             ),
             const SizedBox(width: TermxSpacing.s2),
-            Material(
-              color: palette.accentSoft,
-              borderRadius: TermxRadius.brPill,
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: _loadContent,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: TermxSpacing.s3,
-                    vertical: TermxSpacing.s15,
-                  ),
-                  child: Text(
-                    l10n.retry,
-                    style: TermxTypography.sub(
-                      palette.accent,
-                      weight: FontWeight.w600,
+            TermxPressable(
+              pressedScale: 0.93,
+              child: Material(
+                color: palette.accentSoft,
+                borderRadius: TermxRadius.brPill,
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () {
+                    TermxFeedback.tap(context);
+                    _loadContent();
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: TermxSpacing.s3,
+                      vertical: TermxSpacing.s15,
+                    ),
+                    child: Text(
+                      l10n.retry,
+                      style: TermxTypography.sub(
+                        palette.accent,
+                        weight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ),
@@ -393,7 +411,7 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
         padding: TermxSpacing.cardPadding,
         decoration: BoxDecoration(
           color: palette.sheetInput,
-          borderRadius: TermxRadius.brLg,
+          borderRadius: TermxRadius.brMd,
           border: palette.hairlineBorder,
         ),
         child: bytes == null
@@ -432,7 +450,7 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
           padding: TermxSpacing.compactCardPadding,
           decoration: BoxDecoration(
             color: palette.heroBgStart,
-            borderRadius: TermxRadius.brLg,
+            borderRadius: TermxRadius.brMd,
             border: Border.all(color: palette.heroRing),
           ),
           child: TextField(
@@ -479,7 +497,7 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
             constraints: const BoxConstraints(maxHeight: TermxSizes.previewMaxH),
             decoration: BoxDecoration(
               color: palette.heroBgStart,
-              borderRadius: TermxRadius.brLg,
+              borderRadius: TermxRadius.brMd,
               border: Border.all(color: palette.heroRing),
             ),
             child: SingleChildScrollView(
@@ -532,7 +550,7 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
     padding: TermxSpacing.cardPadding,
     decoration: BoxDecoration(
       color: palette.sheetInput,
-      borderRadius: TermxRadius.brLg,
+      borderRadius: TermxRadius.brMd,
       border: palette.hairlineBorder,
     ),
     child: Text(text, style: TermxTypography.sub(palette.ink2)),
