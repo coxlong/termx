@@ -26,6 +26,7 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["appName"] = "TermX"
     }
 
     signingConfigs {
@@ -39,6 +40,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-dev"
+            manifestPlaceholders["appName"] = "TermX Dev"
+        }
         release {
             signingConfig = signingConfigs.getByName("release")
         }

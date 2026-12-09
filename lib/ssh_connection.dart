@@ -1,18 +1,24 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 
 import 'host_store.dart';
+import 'l10n/termx_l10n.dart';
 
 enum SshConnectStage {
-  connectingSocket('正在建立网络连接…'),
-  verifyingHost('正在验证服务器指纹…'),
-  authenticating('正在进行身份认证…'),
-  openingSession('正在启动终端会话…');
+  connectingSocket,
+  verifyingHost,
+  authenticating,
+  openingSession;
 
-  const SshConnectStage(this.label);
-  final String label;
+  String labelOf(TermxL10n l10n) => switch (this) {
+    SshConnectStage.connectingSocket => l10n.sshStageConnecting,
+    SshConnectStage.verifyingHost => l10n.sshStageVerifying,
+    SshConnectStage.authenticating => l10n.sshStageAuthenticating,
+    SshConnectStage.openingSession => l10n.sshStageOpeningShell,
+  };
 }
 
 class TmuxSessionInfo {
@@ -31,20 +37,41 @@ class TmuxSessionInfo {
 
 final _tmuxSessionId = RegExp(r'^\$[0-9]+$');
 
-String _shellQuoteTmuxArg(String name) {
-  // tmux interprets a trailing semicolon as a separator even in a quoted shell argument.
-  final argument = name.endsWith(';')
-      ? '${name.substring(0, name.length - 1)}\\;'
-      : name;
-  return quotePosixShellArgument(argument);
+String _escapeTmuxTrailingSemicolon(String name) =>
+    // tmux interprets a trailing semicolon as a separator even in a quoted shell argument.
+    name.endsWith(';') ? '${name.substring(0, name.length - 1)}\\;' : name;
+
+/// Builds a command guaranteed to avoid shell injection across POSIX sh,
+/// bash, zsh, fish, csh, and tcsh by transporting non-trivial arguments in
+/// base64 (`[A-Za-z0-9+/=]`) into an explicit POSIX `sh -c`.
+String buildShellSafeSingleArgCommand({
+  required String commandPrefix,
+  required String argument,
+  String commandSuffix = '',
+}) {
+  if (isUniversalShellLiteral(argument) && !argument.startsWith('-')) {
+    return '$commandPrefix ${quotePosixShellArgument(argument)}$commandSuffix';
+  }
+  final b64 = base64Encode(utf8.encode(argument));
+  final script =
+      'a=\$(printf %s "\$1" | (base64 -d 2>/dev/null || base64 -D)); $commandPrefix "\$a"$commandSuffix';
+  return "exec sh -c '$script' _ $b64";
 }
 
 String buildTmuxCommand(String name, {bool enableMouse = true}) {
-  final quoted = _shellQuoteTmuxArg(name);
-  if (!enableMouse) {
-    return 'exec tmux new-session -A -s $quoted';
+  final argument = _escapeTmuxTrailingSemicolon(name);
+  final suffix = enableMouse ? ' ";" set-option -q mouse on' : '';
+  if (isUniversalShellLiteral(argument) && !argument.startsWith('-')) {
+    final quoted = quotePosixShellArgument(argument);
+    if (!enableMouse) {
+      return 'exec tmux new-session -A -s $quoted';
+    }
+    return "exec tmux new-session -A -s $quoted ';' set-option -q mouse on";
   }
-  return "exec tmux new-session -A -s $quoted ';' set-option -q mouse on";
+  final b64 = base64Encode(utf8.encode(argument));
+  final script =
+      's=\$(printf %s "\$1" | (base64 -d 2>/dev/null || base64 -D)); exec tmux new-session -A -s "\$s"$suffix';
+  return "exec sh -c '$script' _ $b64";
 }
 
 /// Reference-counted SSH client wrapper so multiple tabs on the same host
@@ -101,9 +128,137 @@ class SshClientLease {
   }
 }
 
+/// Owns one SSH exec channel, including a channel that opens after cancellation.
+class SshCommand {
+  SshCommand(this.client, this.command);
+
+  final SSHClient client;
+  final String command;
+  final _cancelled = Completer<void>();
+  final _subscriptions = <StreamSubscription<Object?>>[];
+  SSHSession? _session;
+  bool _started = false;
+
+  Future<SSHRunResult> run({
+    Duration? timeout,
+    void Function(String)? onOutput,
+  }) async {
+    if (_started || _cancelled.isCompleted) {
+      throw StateError('SSH command has already run or been cancelled');
+    }
+    _started = true;
+    final stdout = BytesBuilder(copy: false);
+    final stderr = BytesBuilder(copy: false);
+    final output = BytesBuilder(copy: false);
+    Future<void> read(Stream<Uint8List> stream, BytesBuilder target) {
+      final done = Completer<void>();
+      final subscription = onOutput != null
+          ? const Utf8Decoder(allowMalformed: true)
+                .bind(stream)
+                .listen(
+                  (chunk) {
+                    try {
+                      onOutput(chunk);
+                    } catch (error, stack) {
+                      if (!done.isCompleted) done.completeError(error, stack);
+                    }
+                  },
+                  onDone: () {
+                    if (!done.isCompleted) done.complete();
+                  },
+                  onError: (Object error, StackTrace stack) {
+                    if (!done.isCompleted) done.completeError(error, stack);
+                  },
+                  cancelOnError: true,
+                )
+          : stream.listen(
+              (chunk) {
+                if (output.length + chunk.length > 1024 * 1024) {
+                  if (!done.isCompleted) {
+                    done.completeError(
+                      StateError('SSH command output limit exceeded'),
+                    );
+                  }
+                  return;
+                }
+                output.add(chunk);
+                target.add(chunk);
+              },
+              onDone: () {
+                if (!done.isCompleted) done.complete();
+              },
+              onError: (Object error, StackTrace stack) {
+                if (!done.isCompleted) done.completeError(error, stack);
+              },
+              cancelOnError: true,
+            );
+      _subscriptions.add(subscription);
+      return done.future;
+    }
+
+    Future<SSHRunResult> execute() async {
+      final session = await client
+          .execute(command)
+          .then((session) {
+            if (_cancelled.isCompleted) {
+              session.close();
+              throw StateError('SSH command cancelled');
+            }
+            _session = session;
+            return session;
+          })
+          .timeout(timeout ?? const Duration(seconds: 10));
+      await Future.wait([
+        read(session.stdout, stdout),
+        read(session.stderr, stderr),
+        session.done,
+      ], eagerError: true);
+      return SSHRunResult(
+        output: output.takeBytes(),
+        stdout: stdout.takeBytes(),
+        stderr: stderr.takeBytes(),
+        exitCode: session.exitCode,
+        exitSignal: session.exitSignal,
+      );
+    }
+
+    try {
+      final result = Future.any<SSHRunResult>([
+        execute(),
+        _cancelled.future.then<SSHRunResult>((_) {
+          throw StateError('SSH command cancelled');
+        }),
+      ]);
+      return await (timeout == null ? result : result.timeout(timeout));
+    } finally {
+      close();
+    }
+  }
+
+  void close({bool sendTerm = false}) {
+    if (_cancelled.isCompleted) return;
+    _cancelled.complete();
+    for (final subscription in _subscriptions) {
+      subscription.cancel().ignore();
+    }
+    _subscriptions.clear();
+    final session = _session;
+    _session = null;
+    if (session != null) {
+      if (sendTerm) {
+        try {
+          session.kill(SSHSignal.TERM);
+        } catch (_) {}
+      }
+      session.close();
+    }
+  }
+}
+
 class SshConnection {
   SshClientLease? _lease;
   SSHSession? _session;
+  final _commands = <SshCommand>{};
   bool _closed = false;
 
   int? get exitCode => _session?.exitCode;
@@ -122,6 +277,10 @@ class SshConnection {
     List<SSHKeyPair>? keys,
     void Function(SshConnectStage stage)? onStage,
   }) async {
+    if (_closed) return;
+    if (_lease != null) {
+      throw StateError('SSH connection is already open');
+    }
     onStage?.call(SshConnectStage.connectingSocket);
     final socket = await SSHSocket.connect(
       host.host,
@@ -132,20 +291,33 @@ class SshConnection {
       socket.destroy();
       return;
     }
-    onStage?.call(SshConnectStage.authenticating);
+    var kbdInteractiveAttempted = false;
     final client = SSHClient(
       socket,
       username: host.username,
-      onVerifyHostKey: (type, fingerprint) {
+      onVerifyHostKey: (type, fingerprint) async {
         onStage?.call(SshConnectStage.verifyingHost);
-        return verifyHost(type, ascii.decode(fingerprint)).whenComplete(() {
-          if (!_closed) onStage?.call(SshConnectStage.authenticating);
-        });
+        final accepted = await verifyHost(type, ascii.decode(fingerprint));
+        if (accepted && !_closed) {
+          onStage?.call(SshConnectStage.authenticating);
+        }
+        return accepted;
       },
       onPasswordRequest: password == null ? null : () => password,
+      onUserInfoRequest: password == null
+          ? null
+          : (request) {
+              if (request.prompts.isEmpty) return const <String>[];
+              if (kbdInteractiveAttempted) return null;
+              if (request.prompts.length == 1 && !request.prompts.first.echo) {
+                kbdInteractiveAttempted = true;
+                return <String>[password];
+              }
+              return null;
+            },
       identities: keys,
       keepAliveInterval: const Duration(seconds: 15),
-      handshakeTimeout: const Duration(minutes: 2),
+      handshakeTimeout: const Duration(seconds: 60),
       authTimeout: const Duration(seconds: 20),
       pipelineChannelRequests: true,
     );
@@ -170,6 +342,10 @@ class SshConnection {
     bool enableTmuxMouse = true,
     void Function(SshConnectStage stage)? onStage,
   }) async {
+    if (_closed) return;
+    if (_lease != null) {
+      throw StateError('SSH connection is already open');
+    }
     if (lease.target != target) {
       throw StateError('SSH transport belongs to a different target');
     }
@@ -182,13 +358,18 @@ class SshConnection {
       _lease = null;
       return;
     }
-    await _openChannel(
-      lease.client,
-      pty: pty,
-      tmuxSession: tmuxSession,
-      enableTmuxMouse: enableTmuxMouse,
-      onStage: onStage,
-    );
+    try {
+      await _openChannel(
+        lease.client,
+        pty: pty,
+        tmuxSession: tmuxSession,
+        enableTmuxMouse: enableTmuxMouse,
+        onStage: onStage,
+      );
+    } on TimeoutException {
+      lease.markDead();
+      rethrow;
+    }
   }
 
   Future<void> _openChannel(
@@ -199,31 +380,48 @@ class SshConnection {
     void Function(SshConnectStage stage)? onStage,
   }) async {
     onStage?.call(SshConnectStage.openingSession);
-    final session =
-        await (tmuxSession == null
-                ? client.shell(pty: pty)
-                : client.execute(
-                    buildTmuxCommand(tmuxSession, enableMouse: enableTmuxMouse),
-                    pty: pty,
-                  ))
-            .timeout(const Duration(seconds: 15));
-    if (_closed) {
-      session.close();
-    } else {
-      _session = session;
-    }
+    var expired = false;
+    final opening = tmuxSession == null
+        ? client.shell(pty: pty)
+        : client.execute(
+            buildTmuxCommand(tmuxSession, enableMouse: enableTmuxMouse),
+            pty: pty,
+          );
+    await opening
+        .then((session) {
+          if (_closed || expired) {
+            session.close();
+          } else {
+            _session = session;
+          }
+        })
+        .timeout(
+          const Duration(seconds: 15),
+          onTimeout: () {
+            expired = true;
+            throw TimeoutException('Opening SSH channel timed out');
+          },
+        );
   }
 
-  Future<List<TmuxSessionInfo>> listTmuxSessions() async {
+  Future<SSHRunResult> _runTmux(String command) async {
     final client = _lease?.client;
     if (client == null || !isConnected) {
       throw StateError('SSH connection is closed');
     }
-    final result = await client
-        .runWithResult(
-          "exec tmux list-sessions -F '#{session_id}\t#{session_windows}\t#{session_attached}\t#{session_name}'",
-        )
-        .timeout(const Duration(seconds: 5));
+    final request = SshCommand(client, command);
+    _commands.add(request);
+    try {
+      return await request.run(timeout: const Duration(seconds: 5));
+    } finally {
+      _commands.remove(request);
+    }
+  }
+
+  Future<List<TmuxSessionInfo>> listTmuxSessions() async {
+    final result = await _runTmux(
+      "exec env LC_ALL=C tmux list-sessions -F '#{session_id}\t#{session_windows}\t#{session_attached}\t#{session_name}'",
+    );
     if (result.exitCode != 0) {
       final error = utf8.decode(result.stderr, allowMalformed: true);
       if (result.exitCode == 1 &&
@@ -241,20 +439,55 @@ class SshConnection {
   }
 
   Future<void> killTmuxSession(String id) async {
-    final client = _lease?.client;
-    if (client == null || !isConnected) {
-      throw StateError('SSH connection is closed');
-    }
     if (!_tmuxSessionId.hasMatch(id)) {
       throw ArgumentError.value(id, 'id', 'Invalid tmux session ID');
     }
-    final result = await client
-        .runWithResult(
-          'exec tmux kill-session -t ${quotePosixShellArgument(id)}',
-        )
-        .timeout(const Duration(seconds: 5));
+    final result = await _runTmux(
+      'exec tmux kill-session -t ${quotePosixShellArgument(id)}',
+    );
     if (result.exitCode != 0 || result.exitSignal != null) {
       throw StateError('Unable to terminate tmux session');
+    }
+  }
+
+  Future<void> killNamedTmuxSession(String name) async {
+    final sessions = await listTmuxSessions();
+    final session = sessions
+        .where((session) => session.name == name)
+        .firstOrNull;
+    if (session == null) throw StateError('tmux session no longer exists');
+    await killTmuxSession(session.id);
+  }
+
+  Future<void> renameTmuxSession(String currentName, String newName) async {
+    final trimmed = newName.trim();
+    if (trimmed.isEmpty || validateTmuxSessionName(trimmed) != null) {
+      throw ArgumentError.value(
+        newName,
+        'newName',
+        'Invalid tmux session name',
+      );
+    }
+    final sessions = await listTmuxSessions();
+    final session = sessions
+        .where((session) => session.name == currentName)
+        .firstOrNull;
+    if (session == null || !_tmuxSessionId.hasMatch(session.id)) {
+      throw StateError('tmux session no longer exists');
+    }
+    final safeNewName = _escapeTmuxTrailingSemicolon(trimmed);
+    final String command;
+    if (isUniversalShellLiteral(safeNewName) && !safeNewName.startsWith('-')) {
+      command =
+          'exec tmux rename-session -t ${quotePosixShellArgument(session.id)} -- ${quotePosixShellArgument(safeNewName)}';
+    } else {
+      final b64 = base64Encode(utf8.encode(safeNewName));
+      command =
+          "exec sh -c 'a=\$(printf %s \"\$1\" | (base64 -d 2>/dev/null || base64 -D)); exec tmux rename-session -t \"\$2\" -- \"\$a\"' _ $b64 ${quotePosixShellArgument(session.id)}";
+    }
+    final result = await _runTmux(command);
+    if (result.exitCode != 0 || result.exitSignal != null) {
+      throw StateError('Unable to rename tmux session');
     }
   }
 
@@ -268,15 +501,35 @@ class SshConnection {
     final session = _session;
     if (session == null) return;
     const decoder = Utf8Decoder(allowMalformed: true);
-    await Future.wait([
-      decoder.bind(session.stdout).forEach(write),
-      decoder.bind(session.stderr).forEach(write),
-    ], eagerError: true);
+    final subs = <StreamSubscription<String>>[];
+    Future<void> pipe(Stream<Uint8List> stream) {
+      final done = Completer<void>();
+      final sub = decoder.bind(stream).listen(
+        write,
+        onDone: () {
+          if (!done.isCompleted) done.complete();
+        },
+        onError: (Object error, StackTrace stack) {
+          if (!done.isCompleted) done.completeError(error, stack);
+        },
+        cancelOnError: true,
+      );
+      subs.add(sub);
+      return done.future;
+    }
+
+    try {
+      await Future.wait([
+        pipe(session.stdout),
+        pipe(session.stderr),
+      ], eagerError: true);
+    } finally {
+      for (final sub in subs) {
+        sub.cancel().ignore();
+      }
+    }
     // Wait for CHANNEL_CLOSE so exit-status / exit-signal sent after EOF arrives.
-    await session.done.timeout(
-      const Duration(seconds: 2),
-      onTimeout: () {},
-    );
+    await session.done.timeout(const Duration(seconds: 2), onTimeout: () {});
   }
 
   void send(String data) {
@@ -309,8 +562,15 @@ class SshConnection {
     final lease = _lease;
     _session = null;
     _lease = null;
-    session?.close();
-    await lease?.release();
+    for (final command in _commands) {
+      command.close();
+    }
+    _commands.clear();
+    try {
+      session?.close();
+    } finally {
+      await lease?.release();
+    }
   }
 }
 

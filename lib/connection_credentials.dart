@@ -1,9 +1,9 @@
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'host_store.dart';
+import 'l10n/termx_l10n.dart';
 import 'theme/termx_theme.dart';
 import 'ui/common_widgets.dart';
 
@@ -11,15 +11,18 @@ class ConnectionCredentials {
   const ConnectionCredentials.password(
     this.password, {
     this.rememberPassword = false,
+    this.forgetSavedPassword = false,
   }) : keys = null,
        pemToRemember = null;
 
   const ConnectionCredentials.key(this.keys, this.pemToRemember)
     : password = null,
-      rememberPassword = false;
+      rememberPassword = false,
+      forgetSavedPassword = false;
 
   final String? password;
   final bool rememberPassword;
+  final bool forgetSavedPassword;
   final List<SSHKeyPair>? keys;
   final String? pemToRemember;
 }
@@ -39,10 +42,8 @@ Future<ConnectionCredentials?> showCredentialsSheet(
   String? savedPassword,
   String? initialError,
   bool allowRemember = true,
-}) => showModalBottomSheet<ConnectionCredentials>(
-  context: context,
-  isScrollControlled: true,
-  useSafeArea: true,
+}) => showTermxSheet<ConnectionCredentials>(
+  context,
   builder: (_) => CredentialsDialog(
     host: host,
     savedPrivateKey: savedPrivateKey,
@@ -51,6 +52,8 @@ Future<ConnectionCredentials?> showCredentialsSheet(
     allowRemember: allowRemember,
   ),
 );
+
+enum _KeySource { saved, other }
 
 class CredentialsDialog extends StatefulWidget {
   const CredentialsDialog({
@@ -73,17 +76,21 @@ class CredentialsDialog extends StatefulWidget {
 }
 
 class _CredentialsDialogState extends State<CredentialsDialog> {
-  static const _maxKeyLength = 64 * 1024;
-
   final _secret = TextEditingController();
   final _keyText = TextEditingController();
   String? _pem;
   String? _error;
   bool _usingSavedKey = false;
+  bool _hasValidSavedKey = false;
   bool _needsPassphrase = false;
   bool _remember = false;
   bool _obscureSecret = true;
   bool _busy = false;
+  bool _savedKeyInvalid = false;
+  bool _keyTooLong = false;
+  bool _hadSavedPassword = false;
+  bool _editedPassword = false;
+  int _errorShake = 0;
 
   bool get _usesPassword => widget.host.authMethod == AuthMethod.password;
 
@@ -93,55 +100,64 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
     _error = widget.initialError;
     if (_usesPassword) {
       final savedPw = widget.savedPassword;
-      if (savedPw != null && savedPw.isNotEmpty) {
-        _secret.text = savedPw;
+      _hadSavedPassword = savedPw != null && savedPw.isNotEmpty;
+      if (_hadSavedPassword && widget.initialError == null) {
+        _secret.text = savedPw!;
         _remember = widget.allowRemember;
       }
       return;
     }
     final saved = widget.savedPrivateKey;
     if (saved == null) return;
-    _readKeyText(saved);
-    _usingSavedKey = _pem != null;
-    if (!_usingSavedKey) _error = '已保存的私钥无法读取，请重新粘贴。';
+    _inspectKey(saved);
+    _hasValidSavedKey = _pem != null;
+    _usingSavedKey = _hasValidSavedKey;
+    if (!_usingSavedKey) _savedKeyInvalid = true;
   }
 
-  void _readKeyText(String input) {
-    _pem = null;
-    _needsPassphrase = false;
-    if (input.length > _maxKeyLength) return;
-    final pem = input.trim().replaceAll('\r\n', '\n');
-    if (pem.isEmpty) return;
-    try {
-      _needsPassphrase = SSHKeyPair.isEncryptedPem(pem);
-      _pem = pem;
-    } catch (_) {
-      // A partially entered key is only reported as invalid on submit.
-    }
+  void _inspectKey(String input) {
+    final res = TermxPemKeyField.inspect(input);
+    _pem = res.pem;
+    _needsPassphrase = res.encrypted;
+    _keyTooLong = res.tooLong;
+  }
+
+  void _selectKeySource(_KeySource source) {
+    if (_busy) return;
+    _secret.clear();
+    setState(() {
+      _error = null;
+      _savedKeyInvalid = false;
+      if (source == _KeySource.saved && widget.savedPrivateKey != null) {
+        _inspectKey(widget.savedPrivateKey!);
+        _usingSavedKey = _pem != null;
+      } else {
+        _usingSavedKey = false;
+        _inspectKey(_keyText.text);
+      }
+    });
   }
 
   void _changeKeyText(String value) {
     _secret.clear();
     setState(() {
       _error = null;
+      _savedKeyInvalid = false;
       _usingSavedKey = false;
-      _readKeyText(value);
+      _inspectKey(value);
     });
-  }
-
-  Future<void> _pasteKey() async {
-    final data = await Clipboard.getData(Clipboard.kTextPlain);
-    final text = data?.text;
-    if (text == null || text.trim().isEmpty) return;
-    _keyText.text = text.trim();
-    _changeKeyText(_keyText.text);
   }
 
   Future<void> _submit() async {
     if (_busy) return;
+    final l10n = context.l10n;
     if (_usesPassword) {
       if (_secret.text.isEmpty) {
-        setState(() => _error = '请输入 SSH 登录密码。');
+        TermxFeedback.destructive(context);
+        setState(() {
+          _error = l10n.enterPassword;
+          _errorShake++;
+        });
         return;
       }
       Navigator.pop(
@@ -149,18 +165,24 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
         ConnectionCredentials.password(
           _secret.text,
           rememberPassword: widget.allowRemember && _remember,
+          forgetSavedPassword:
+              widget.allowRemember && _hadSavedPassword && !_remember,
         ),
       );
       return;
     }
     final pem = _pem;
     if (pem == null || (_needsPassphrase && _secret.text.isEmpty)) {
+      TermxFeedback.destructive(context);
       setState(() {
-        _error = pem != null
-            ? '请输入私钥口令。'
+        _error = _keyTooLong
+            ? l10n.keyTooLong
+            : pem != null
+            ? l10n.enterPassphrase
             : _keyText.text.trim().isEmpty
-            ? '请粘贴私钥内容。'
-            : '无法解析私钥，请检查是否粘贴了完整内容。';
+            ? l10n.enterKey
+            : l10n.keyInvalid;
+        _errorShake++;
       });
       return;
     }
@@ -168,6 +190,7 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
       _busy = true;
       _error = null;
     });
+    var popped = false;
     try {
       final keys = await decodePrivateKeyPem(
         pem,
@@ -175,6 +198,7 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
       );
       if (keys.isEmpty) throw const FormatException('No private keys');
       if (mounted) {
+        popped = true;
         Navigator.pop(
           context,
           ConnectionCredentials.key(
@@ -185,12 +209,16 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
       }
     } catch (_) {
       if (mounted) {
+        TermxFeedback.destructive(context);
         setState(() {
-          _error = _needsPassphrase ? '无法解锁私钥，请核对口令和私钥。' : '无法解析私钥，请检查格式。';
+          _error = _needsPassphrase
+              ? l10n.invalidKeyOrPassphrase
+              : l10n.keyInvalid;
+          _errorShake++;
         });
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted && !popped) setState(() => _busy = false);
     }
   }
 
@@ -204,259 +232,178 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
-    final error = _error;
-    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final l10n = context.l10n;
+    final error = _error ?? (_savedKeyInvalid ? l10n.keyInvalid : null);
+    final showSecretRow = _usesPassword || _needsPassphrase;
+    final secretError = showSecretRow ? error : null;
+    final keyError = !showSecretRow ? error : null;
 
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + bottomInset),
+    final canRevealSecret =
+        !_usesPassword || !_hadSavedPassword || _editedPassword ||
+        widget.initialError != null;
+    final visibilityToggle = !canRevealSecret
+        ? null
+        : Tooltip(
+            message: _obscureSecret ? l10n.showPassword : l10n.hidePassword,
+            child: TermxPressable(
+              enabled: !_busy,
+              pressedScale: 0.90,
+              child: Material(
+                color: Colors.transparent,
+                shape: const CircleBorder(),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: _busy
+                      ? null
+                      : () {
+                          TermxFeedback.selection(context);
+                          setState(() => _obscureSecret = !_obscureSecret);
+                        },
+                  child: SizedBox(
+                    width: TermxSizes.touchMin,
+                    height: TermxSizes.touchMin,
+                    child: Icon(
+                      _obscureSecret
+                          ? Icons.visibility_rounded
+                          : Icons.visibility_off_rounded,
+                      size: TermxSizes.iconSm,
+                      color: palette.ink3,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+
+    final rawKey = _keyText.text.trim();
+    final String? keyStatus = _keyTooLong
+        ? l10n.keyTooLong
+        : rawKey.isEmpty
+        ? null
+        : _pem != null
+        ? (_needsPassphrase ? l10n.keyValidEncrypted : l10n.keyValidPlain)
+        : l10n.keyInvalid;
+    final showSavedUnencryptedBanner =
+        !_usesPassword && _usingSavedKey && !_needsPassphrase;
+
+    return TermxSheetFrame(
+      title: l10n.authRequiredTitle,
+      subtitle: '${widget.host.name} · ${widget.host.address}',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          const SheetDragHandle(),
-          const SizedBox(height: 16),
-          Row(
+          TermxSettingsGroup(
             children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: palette.lavenderSoft,
-                  borderRadius: BorderRadius.circular(13),
+              if (!_usesPassword && _hasValidSavedKey)
+                Padding(
+                  padding: const EdgeInsets.all(TermxSpacing.s3),
+                  child: TermxPillSegmentedControl<_KeySource>(
+                    value: _usingSavedKey
+                        ? _KeySource.saved
+                        : _KeySource.other,
+                    options: [
+                      (_KeySource.saved, l10n.useSavedKey),
+                      (_KeySource.other, l10n.useOtherKey),
+                    ],
+                    onChanged: _selectKeySource,
+                  ),
                 ),
-                child: Icon(
-                  _usesPassword ? Icons.password_rounded : Icons.key_rounded,
-                  size: 20,
-                  color: Theme.of(context).brightness == Brightness.dark
-                      ? palette.lavender
-                      : palette.obsidian,
+              if (showSavedUnencryptedBanner)
+                TermxSettingsRow(
+                  label: l10n.savedKeyBanner,
+                  subtitle: keyError ?? l10n.usingSavedKeyHint,
+                  destructive: keyError != null,
+                  leading: Icon(
+                    keyError != null
+                        ? Icons.error_outline_rounded
+                        : Icons.vpn_key_rounded,
+                    size: TermxSizes.iconMd,
+                    color: keyError != null ? palette.danger : palette.accent,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _usesPassword ? '密码登录' : '密钥登录',
-                      style: TextStyle(
-                        fontSize: 17.5,
-                        fontWeight: FontWeight.w800,
-                        color: palette.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      widget.host.address,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: termxMonoStyle(
-                        fontSize: 12.5,
-                        color: palette.textSecondary,
-                      ),
-                    ),
-                  ],
+              if (!_usesPassword && !_usingSavedKey)
+                TermxShake(
+                  trigger: _errorShake,
+                  child: TermxPemKeyField(
+                    controller: _keyText,
+                    enabled: !_busy,
+                    onChanged: _changeKeyText,
+                    isValid: _pem != null,
+                    statusMessage: keyStatus,
+                    errorMessage: keyError,
+                  ),
                 ),
-              ),
+              if (showSecretRow)
+                TermxShake(
+                  trigger: _errorShake,
+                  child: TermxFormField(
+                    label: _usesPassword ? l10n.passwordLogin : l10n.passphrase,
+                    controller: _secret,
+                    hintText: _usesPassword
+                        ? l10n.enterPassword
+                        : l10n.enterPassphrase,
+                    errorText: secretError,
+                    obscureText: _obscureSecret,
+                    autofocus: true,
+                    enabled: !_busy,
+                    textInputAction: TextInputAction.done,
+                    trailing: visibilityToggle,
+                    onChanged: (_) {
+                      if (_error != null || !_editedPassword) {
+                        setState(() {
+                          _error = null;
+                          _editedPassword = true;
+                        });
+                      }
+                    },
+                    onSubmitted: (_) => _submit(),
+                  ),
+                ),
+              if (widget.allowRemember && (_usesPassword || !_usingSavedKey))
+                TermxSettingsRow(
+                  label: _usesPassword
+                      ? l10n.rememberPassword
+                      : l10n.rememberKey,
+                  onTap: _busy
+                      ? null
+                      : () {
+                          TermxFeedback.selection(context);
+                          setState(() => _remember = !_remember);
+                        },
+                  trailing: TermxSpringSwitch(
+                    value: _remember,
+                    onChanged: _busy
+                        ? null
+                        : (value) => setState(() => _remember = value),
+                  ),
+                ),
             ],
           ),
-          const SizedBox(height: 16),
-          if (!_usesPassword) ...[
-            if (_usingSavedKey) ...[
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: palette.lavenderSoft,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.verified_user_outlined,
-                      size: 18,
-                      color: Theme.of(context).brightness == Brightness.dark
-                          ? palette.lavender
-                          : palette.obsidian,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        _needsPassphrase
-                            ? '使用已保存的私钥（需要口令）'
-                            : '使用已保存的私钥',
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
-                          color: palette.textPrimary,
-                        ),
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: _busy ? null : () => _changeKeyText(''),
-                      child: const Text('输入其他私钥'),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-            ] else ...[
-              Row(
-                children: [
-                  Text(
-                    'SSH 私钥内容',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: palette.textSecondary,
-                    ),
-                  ),
-                  const Spacer(),
-                  TextButton.icon(
-                    onPressed: _busy ? null : _pasteKey,
-                    icon: const Icon(Icons.content_paste_rounded, size: 16),
-                    label: const Text('粘贴'),
-                  ),
-                ],
-              ),
-              TextField(
-                controller: _keyText,
-                enabled: !_busy,
-                minLines: 4,
-                maxLines: 6,
-                style: termxMonoStyle(fontSize: 12, color: palette.textPrimary),
-                keyboardType: TextInputType.multiline,
-                autocorrect: false,
-                enableSuggestions: false,
-                enableIMEPersonalizedLearning: false,
-                decoration: const InputDecoration(
-                  hintText: '粘贴完整私钥，包含 BEGIN 和 END 行',
-                  alignLabelWithHint: true,
-                ),
-                onChanged: _changeKeyText,
-              ),
-              if (_pem != null) ...[
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Icon(
-                      Icons.check_circle_rounded,
-                      size: 15,
-                      color: palette.connected,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      _needsPassphrase ? '私钥格式有效 · 已加密' : '私钥格式有效 · 无口令',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: palette.connected,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-              if (widget.allowRemember)
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: _remember,
-                  onChanged: _busy
-                      ? null
-                      : (value) => setState(() => _remember = value ?? false),
-                  title: const Text('在此设备安全记住私钥'),
-                  controlAffinity: ListTileControlAffinity.leading,
-                ),
-            ],
-          ],
-          if (_usesPassword || _needsPassphrase) ...[
-            TextField(
-              controller: _secret,
-              enabled: !_busy,
-              autofocus: true,
-              obscureText: _obscureSecret,
-              autocorrect: false,
-              enableSuggestions: false,
-              decoration: InputDecoration(
-                labelText: _usesPassword ? 'SSH 登录密码' : '私钥口令',
-                prefixIcon: const Icon(Icons.lock_outline_rounded, size: 20),
-                suffixIcon: IconButton(
-                  tooltip: _obscureSecret ? '显示' : '隐藏',
-                  onPressed: () =>
-                      setState(() => _obscureSecret = !_obscureSecret),
-                  icon: Icon(
-                    _obscureSecret
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
-                    size: 20,
-                  ),
-                ),
-              ),
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) => _submit(),
-            ),
-            if (_usesPassword && widget.allowRemember)
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                value: _remember,
-                onChanged: _busy
-                    ? null
-                    : (value) => setState(() => _remember = value ?? false),
-                title: const Text('在此设备安全记住密码'),
-                controlAffinity: ListTileControlAffinity.leading,
-              ),
-          ],
           if (_busy) ...[
-            const SizedBox(height: 12),
-            const LinearProgressIndicator(),
-          ],
-          if (error != null)
-            Container(
-              margin: const EdgeInsets.only(top: 12),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: palette.disconnected.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: palette.disconnected.withValues(alpha: 0.4),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.error_outline_rounded,
-                    size: 18,
-                    color: palette.disconnected,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      error,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: palette.disconnected,
-                      ),
-                    ),
-                  ),
-                ],
+            const SizedBox(height: TermxSpacing.stackGap),
+            ClipRRect(
+              borderRadius: TermxRadius.brPill,
+              child: LinearProgressIndicator(
+                color: palette.accent,
+                backgroundColor: palette.chipBg,
               ),
             ),
-          const SizedBox(height: 18),
+          ],
+          const SizedBox(height: TermxSpacing.s4),
           Row(
             children: [
               Expanded(
-                child: OutlinedButton(
+                child: TermxSecondaryButton(
+                  label: l10n.cancel,
                   onPressed: () => Navigator.pop(context),
-                  child: const Text('取消'),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: TermxSpacing.itemGap),
               Expanded(
-                flex: 2,
-                child: FilledButton(
+                child: TermxPrimaryButton(
+                  label: l10n.connect,
                   onPressed: _busy ? null : _submit,
-                  child: const Text('连接'),
                 ),
               ),
             ],

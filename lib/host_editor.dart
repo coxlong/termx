@@ -1,542 +1,766 @@
-import 'package:dartssh2/dartssh2.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'host_store.dart';
+import 'key_vault.dart';
+import 'l10n/termx_l10n.dart';
 import 'theme/termx_theme.dart';
+import 'ui/common_widgets.dart';
 
 class HostEditorResult {
   const HostEditorResult({
     required this.profile,
+    this.saveToList = true,
+    this.connectAfterSave = false,
+    this.passwordToSave,
     this.privateKeyToSave,
     this.forgetSavedPrivateKey = false,
+    this.forgetSavedPassword = false,
   });
 
   final HostProfile profile;
+  final bool saveToList;
+  final bool connectAfterSave;
+  final String? passwordToSave;
   final String? privateKeyToSave;
   final bool forgetSavedPrivateKey;
+  final bool forgetSavedPassword;
 }
 
-class HostEditorPage extends StatefulWidget {
-  const HostEditorPage({
+/// Unified sculpted bottom sheet for Add Host, Edit Host, and Quick Connect.
+Future<HostEditorResult?> showHostEditorSheet(
+  BuildContext context, {
+  HostProfile? host,
+  bool hasSavedPrivateKey = false,
+  bool hasSavedPassword = false,
+  bool defaultUseTmux = true,
+  bool quickConnect = false,
+  List<StoredKeyProfile> vaultKeys = const [],
+}) => showTermxSheet<HostEditorResult>(
+  context,
+  builder: (_) => HostEditorSheet(
+    host: host,
+    hasSavedPrivateKey: hasSavedPrivateKey,
+    hasSavedPassword: hasSavedPassword,
+    defaultUseTmux: defaultUseTmux,
+    quickConnect: quickConnect,
+    vaultKeys: vaultKeys,
+  ),
+);
+
+class HostEditorSheet extends StatefulWidget {
+  const HostEditorSheet({
     super.key,
     this.host,
     this.hasSavedPrivateKey = false,
+    this.hasSavedPassword = false,
+    this.defaultUseTmux = true,
+    this.quickConnect = false,
+    this.vaultKeys = const [],
   });
 
   final HostProfile? host;
   final bool hasSavedPrivateKey;
+  final bool hasSavedPassword;
+  final bool defaultUseTmux;
+  final bool quickConnect;
+  final List<StoredKeyProfile> vaultKeys;
 
   @override
-  State<HostEditorPage> createState() => _HostEditorPageState();
+  State<HostEditorSheet> createState() => _HostEditorSheetState();
 }
 
-class _HostEditorPageState extends State<HostEditorPage> {
-  static const _maxKeyLength = 64 * 1024;
-
-  final _form = GlobalKey<FormState>();
-  late final _name = TextEditingController(text: widget.host?.name);
-  late final _host = TextEditingController(text: widget.host?.host);
-  late final _port = TextEditingController(text: '${widget.host?.port ?? 22}');
-  late final _username = TextEditingController(text: widget.host?.username);
-  late final _note = TextEditingController(text: widget.host?.note);
+class _HostEditorSheetState extends State<HostEditorSheet> {
+  late final _address = TextEditingController(text: widget.host?.address ?? '');
+  late final _name = TextEditingController(text: widget.host?.name ?? '');
   late final _tmuxSession = TextEditingController(
-    text: widget.host?.effectiveTmuxSession ?? 'termx',
+    text: widget.host != null ? widget.host!.effectiveTmuxSession : '',
   );
+  final _password = TextEditingController();
   final _privateKey = TextEditingController();
 
-  late AuthMethod _auth = widget.host?.authMethod ?? AuthMethod.privateKey;
-  late bool _useTmux = widget.host?.useTmuxByDefault ?? false;
+  late AuthMethod _auth = widget.host?.authMethod ?? AuthMethod.password;
+  late bool _useTmux = widget.host?.useTmuxByDefault ?? widget.defaultUseTmux;
   late bool _pinned = widget.host?.pinned ?? false;
   late bool _hasSavedKey = widget.hasSavedPrivateKey;
-  bool _showKeyInput = false;
-  bool _forgetSavedKey = false;
-  String? _keyHint;
-  bool _keyValid = false;
+  late bool _hasSavedPassword = widget.hasSavedPassword;
+  late bool _showKeyInput = !widget.hasSavedPrivateKey;
+  late String? _selectedVaultKeyId = _initialVaultKeyId();
+  late bool _useVaultKey =
+      _selectedVaultKeyId != null ||
+      (widget.host == null && widget.vaultKeys.isNotEmpty);
 
-  /// Smartly splits pasted `user@host:port` into fields when convenient.
-  void _onHostChanged(String raw) {
-    if (!raw.contains('@')) return;
-    final parsed = parseSshTarget(raw);
-    if (parsed == null) return;
+  String? _initialVaultKeyId() {
+    final existingId = widget.host?.keyId;
+    if (existingId != null &&
+        widget.vaultKeys.any((k) => k.id == existingId)) {
+      return existingId;
+    }
+    return null;
+  }
+
+  bool _forgetSavedKey = false;
+  bool _forgetSavedPassword = false;
+  bool _obscurePassword = true;
+  bool _keyValid = false;
+  bool _keyEncrypted = false;
+  bool _keyTooLong = false;
+
+  String? _addressError;
+  String? _tmuxError;
+  String? _keyError;
+
+  int _addressShake = 0;
+  int _keyShake = 0;
+  int _tmuxShake = 0;
+
+  bool get _isEdit => widget.host != null;
+  bool get _isQuick => !_isEdit && widget.quickConnect;
+
+  bool get _targetChanged {
+    final prev = widget.host;
+    if (prev == null) return false;
+    final parsed = parseSshTarget(_address.text);
+    if (parsed == null) return true;
+    return parsed.username != prev.username ||
+        parsed.host != prev.host ||
+        (parsed.port ?? 22) != prev.port ||
+        _auth != prev.authMethod;
+  }
+
+  void _onKeyChanged(String raw) {
+    final res = TermxPemKeyField.inspect(raw);
     setState(() {
-      _host.text = parsed.host;
-      if (_username.text.trim().isEmpty) {
-        _username.text = parsed.username;
-      }
-      if (parsed.port != null) {
-        _port.text = '${parsed.port}';
-      }
+      _keyError = null;
+      _keyValid = res.pem != null;
+      _keyEncrypted = res.encrypted;
+      _keyTooLong = res.tooLong;
     });
   }
 
-  void _inspectKey(String raw) {
-    if (raw.length > _maxKeyLength) {
-      setState(() {
-        _keyValid = false;
-        _keyHint = '私钥内容过长，请检查是否粘贴了多余文本';
-      });
-      return;
-    }
-    final pem = raw.trim().replaceAll('\r\n', '\n');
-    if (pem.isEmpty) {
-      setState(() {
-        _keyValid = false;
-        _keyHint = null;
-      });
-      return;
-    }
-    try {
-      final encrypted = SSHKeyPair.isEncryptedPem(pem);
-      setState(() {
-        _keyValid = true;
-        _keyHint = encrypted ? '已识别有效私钥 · 已加密（连接时需输入口令）' : '已识别有效私钥 · 无口令（支持直连）';
-      });
-    } catch (_) {
-      setState(() {
-        _keyValid = false;
-        _keyHint = '尚未识别为完整 PEM/OpenSSH 私钥';
-      });
-    }
-  }
-
-  Future<void> _pasteKeyFromClipboard() async {
-    final data = await Clipboard.getData(Clipboard.kTextPlain);
-    final text = data?.text;
-    if (text == null || text.trim().isEmpty) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('剪贴板中没有文本内容')));
-      return;
-    }
-    _privateKey.text = text.trim();
-    _inspectKey(text);
-  }
-
   void _submit() {
-    if (!_form.currentState!.validate()) return;
-    final host = normalizeHostAddress(_host.text)!;
-    final pem = _privateKey.text.trim().replaceAll('\r\n', '\n');
-    if (_auth == AuthMethod.privateKey && _showKeyInput && pem.isNotEmpty) {
-      if (!_keyValid) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('私钥格式不完整，请检查或清空后再保存')),
-        );
-        return;
-      }
-    }
+    final l10n = context.l10n;
+    final parsed = parseSshTarget(_address.text);
     final tmuxName = _tmuxSession.text.trim();
+    final tmuxErr = _useTmux
+        ? validateTmuxSessionName(tmuxName, l10n: l10n)
+        : null;
+    final pem = _privateKey.text.trim().replaceAll('\r\n', '\n');
+    final usingVaultKey =
+        _auth == AuthMethod.privateKey &&
+        widget.vaultKeys.isNotEmpty &&
+        _useVaultKey;
+    final badKey =
+        _auth == AuthMethod.privateKey &&
+        !usingVaultKey &&
+        (_showKeyInput || _targetChanged) &&
+        pem.isNotEmpty &&
+        !_keyValid;
+
+    if (parsed == null || tmuxErr != null || badKey) {
+      TermxFeedback.destructive(context);
+      setState(() {
+        _addressError = parsed == null ? l10n.quickConnectInvalid : null;
+        _tmuxError = tmuxErr;
+        _keyError = badKey
+            ? (_keyTooLong ? l10n.keyTooLong : l10n.keyIncompleteToast)
+            : null;
+        if (parsed == null) _addressShake++;
+        if (badKey) _keyShake++;
+        if (tmuxErr != null) _tmuxShake++;
+      });
+      return;
+    }
+
+    final save = !_isQuick;
+    final id = _isEdit
+        ? widget.host!.id
+        : (save ? HostProfile.newId() : 'quick-${HostProfile.newId()}');
+    final trimmedName = _name.text.trim();
+    final resolvedVaultKeyId = usingVaultKey
+        ? (_selectedVaultKeyId ?? widget.vaultKeys.first.id)
+        : null;
     final profile = HostProfile(
-      id: widget.host?.id ?? HostProfile.newId(),
-      name: _name.text.trim().isEmpty ? host : _name.text.trim(),
-      host: host,
-      port: int.parse(_port.text.trim()),
-      username: _username.text.trim(),
+      id: id,
+      name: trimmedName.isEmpty ? parsed.host : trimmedName,
+      host: parsed.host,
+      port: parsed.port ?? 22,
+      username: parsed.username,
       authMethod: _auth,
       useTmuxByDefault: _useTmux,
       defaultTmuxSession: tmuxName.isEmpty ? 'termx' : tmuxName,
       pinned: _pinned,
       lastConnectedAt: widget.host?.lastConnectedAt,
-      note: _note.text.trim().isEmpty ? null : _note.text.trim(),
+      note: widget.host?.note,
+      keyId: resolvedVaultKeyId,
     );
+
+    final pwd = _password.text;
     Navigator.pop(
       context,
       HostEditorResult(
         profile: profile,
+        saveToList: save,
+        connectAfterSave: _isQuick,
+        passwordToSave:
+            _auth == AuthMethod.password && pwd.isNotEmpty ? pwd : null,
         privateKeyToSave:
-            _auth == AuthMethod.privateKey && _showKeyInput && pem.isNotEmpty
+            _auth == AuthMethod.privateKey &&
+                !usingVaultKey &&
+                (_showKeyInput || _targetChanged) &&
+                pem.isNotEmpty
             ? pem
             : null,
         forgetSavedPrivateKey: _forgetSavedKey,
+        forgetSavedPassword: _forgetSavedPassword,
       ),
     );
   }
 
   @override
   void dispose() {
+    _address.dispose();
     _name.dispose();
-    _host.dispose();
-    _port.dispose();
-    _username.dispose();
-    _note.dispose();
     _tmuxSession.dispose();
+    _password.dispose();
     _privateKey.dispose();
     super.dispose();
   }
 
+  Widget _buildSavedCredActions({
+    required TermxPalette palette,
+    required TermxL10n l10n,
+    required VoidCallback onReplace,
+    required VoidCallback onRemove,
+  }) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      TermxPressable(
+        pressedScale: 0.93,
+        child: Material(
+          color: palette.accentSoft,
+          borderRadius: TermxRadius.brPill,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () {
+              TermxFeedback.tap(context);
+              onReplace();
+            },
+            child: Container(
+              height: TermxSizes.chip,
+              padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s3),
+              alignment: Alignment.center,
+              child: Text(
+                l10n.replace,
+                style: TermxTypography.caption(
+                  palette.accent,
+                  weight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      const SizedBox(width: TermxSpacing.s2),
+      TermxPressable(
+        pressedScale: 0.93,
+        child: Material(
+          color: palette.dangerSoft,
+          borderRadius: TermxRadius.brPill,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () {
+              TermxFeedback.destructive(context);
+              onRemove();
+            },
+            child: Container(
+              height: TermxSizes.chip,
+              padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s3),
+              alignment: Alignment.center,
+              child: Text(
+                l10n.remove,
+                style: TermxTypography.caption(
+                  palette.danger,
+                  weight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
-    final isEdit = widget.host != null;
+    final l10n = context.l10n;
+    final title = _isEdit
+        ? l10n.editHost
+        : (_isQuick ? l10n.quickConnect : l10n.addHost);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(isEdit ? '编辑主机' : '添加主机'),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: TextButton(
-              onPressed: _submit,
-              child: const Text('保存'),
-            ),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: Form(
-          key: _form,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 36),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-              _EditorSection(
-                title: '连接目标',
-                child: Column(
-                  children: [
-                    TextFormField(
-                      controller: _name,
-                      decoration: const InputDecoration(
-                        labelText: '名称（选填）',
-                        hintText: '如：生产节点 · 新加坡',
-                        prefixIcon: Icon(Icons.label_outline_rounded, size: 20),
-                      ),
-                      textInputAction: TextInputAction.next,
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          flex: 5,
-                          child: TextFormField(
-                            controller: _host,
-                            style: termxMonoStyle(
-                              fontSize: 14,
-                              color: palette.textPrimary,
-                            ),
-                            decoration: const InputDecoration(
-                              labelText: '主机名或 IP 地址',
-                              hintText: '10.0.0.1 或 user@host:22',
-                            ),
-                            keyboardType: TextInputType.url,
-                            autocorrect: false,
-                            textInputAction: TextInputAction.next,
-                            onChanged: _onHostChanged,
-                            validator: (value) =>
-                                normalizeHostAddress(value ?? '') == null
-                                ? '请输入有效的主机名或 IP 地址'
-                                : null,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          flex: 2,
-                          child: TextFormField(
-                            controller: _port,
-                            style: termxMonoStyle(
-                              fontSize: 14,
-                              color: palette.textPrimary,
-                            ),
-                            decoration: const InputDecoration(labelText: '端口'),
-                            keyboardType: TextInputType.number,
-                            textInputAction: TextInputAction.next,
-                            validator: (value) {
-                              final port = int.tryParse(
-                                value?.trim() ?? '',
-                                radix: 10,
-                              );
-                              return port == null || port < 1 || port > 65535
-                                  ? '1-65535'
-                                  : null;
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _username,
-                      style: termxMonoStyle(
-                        fontSize: 14,
-                        color: palette.textPrimary,
-                      ),
-                      decoration: const InputDecoration(
-                        labelText: '用户名',
-                        hintText: 'root / ubuntu',
-                        prefixIcon: Icon(
-                          Icons.person_outline_rounded,
-                          size: 20,
-                        ),
-                      ),
-                      textInputAction: TextInputAction.next,
-                      autocorrect: false,
-                      validator: validateSshUsername,
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _note,
-                      decoration: const InputDecoration(
-                        labelText: '备注（选填）',
-                        hintText: '环境、用途或集群说明',
-                        prefixIcon: Icon(Icons.notes_rounded, size: 20),
-                      ),
-                      textInputAction: TextInputAction.done,
-                    ),
-                  ],
-                ),
+    final rawKey = _privateKey.text.trim();
+    final String? keyStatus = _keyTooLong
+        ? l10n.keyTooLong
+        : rawKey.isEmpty
+        ? null
+        : _keyValid
+        ? (_keyEncrypted ? l10n.keyValidEncrypted : l10n.keyValidPlain)
+        : l10n.keyInvalid;
+
+    final targetChanged = _targetChanged;
+    final effectiveHasSavedKey =
+        _hasSavedKey && !_forgetSavedKey && !targetChanged;
+    final effectiveHasSavedPassword =
+        _hasSavedPassword && !_forgetSavedPassword && !targetChanged;
+    final showKeyBanner = effectiveHasSavedKey && !_showKeyInput;
+    final hasNextAfterName =
+        _auth == AuthMethod.password || !showKeyBanner || _useTmux;
+
+    final passwordToggle = Tooltip(
+      message: _obscurePassword ? l10n.showPassword : l10n.hidePassword,
+      child: TermxPressable(
+        pressedScale: 0.90,
+        child: Material(
+          color: Colors.transparent,
+          shape: const CircleBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () {
+              TermxFeedback.selection(context);
+              setState(() => _obscurePassword = !_obscurePassword);
+            },
+            child: SizedBox(
+              width: TermxSizes.touchMin,
+              height: TermxSizes.touchMin,
+              child: Icon(
+                _obscurePassword
+                    ? Icons.visibility_rounded
+                    : Icons.visibility_off_rounded,
+                size: TermxSizes.iconSm,
+                color: palette.ink3,
               ),
-              const SizedBox(height: 16),
-              _EditorSection(
-                title: '认证与凭据',
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SegmentedButton<AuthMethod>(
-                      showSelectedIcon: false,
-                      segments: const [
-                        ButtonSegment(
-                          value: AuthMethod.privateKey,
-                          icon: Icon(Icons.key_rounded, size: 17),
-                          label: Text('SSH 私钥'),
-                        ),
-                        ButtonSegment(
-                          value: AuthMethod.password,
-                          icon: Icon(Icons.password_rounded, size: 17),
-                          label: Text('密码'),
-                        ),
-                      ],
-                      selected: {_auth},
-                      onSelectionChanged: (selection) =>
-                          setState(() => _auth = selection.first),
-                    ),
-                    if (_auth == AuthMethod.privateKey) ...[
-                      const SizedBox(height: 12),
-                      if (_hasSavedKey && !_forgetSavedKey && !_showKeyInput)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 10,
-                          ),
-                          decoration: BoxDecoration(
-                            color: palette.lavenderSoft,
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.verified_user_outlined,
-                                size: 18,
-                                color: Theme.of(context).brightness ==
-                                        Brightness.dark
-                                    ? palette.lavender
-                                    : palette.obsidian,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  '本机已保存此主机的私钥',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: palette.textPrimary,
-                                  ),
-                                ),
-                              ),
-                              TextButton(
-                                onPressed: () => setState(() {
-                                  _showKeyInput = true;
-                                }),
-                                child: const Text('更换'),
-                              ),
-                              TextButton(
-                                onPressed: () => setState(() {
-                                  _forgetSavedKey = true;
-                                  _hasSavedKey = false;
-                                }),
-                                child: Text(
-                                  '移除',
-                                  style: TextStyle(
-                                    color: palette.disconnected,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        )
-                      else if (!_showKeyInput)
-                        OutlinedButton.icon(
-                          onPressed: () => setState(() => _showKeyInput = true),
-                          icon: const Icon(Icons.vpn_key_outlined, size: 18),
-                          label: const Text('现在配置私钥（可选，也可在连接时输入）'),
-                        )
-                      else ...[
-                        Row(
-                          children: [
-                            Text(
-                              '私钥内容（PEM / OpenSSH）',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                                color: palette.textSecondary,
-                              ),
-                            ),
-                            const Spacer(),
-                            TextButton.icon(
-                              onPressed: _pasteKeyFromClipboard,
-                              icon: const Icon(
-                                Icons.content_paste_rounded,
-                                size: 16,
-                              ),
-                              label: const Text('从剪贴板粘贴'),
-                            ),
-                          ],
-                        ),
-                        TextField(
-                          controller: _privateKey,
-                          minLines: 4,
-                          maxLines: 6,
-                          style: termxMonoStyle(
-                            fontSize: 12,
-                            color: palette.textPrimary,
-                          ),
-                          keyboardType: TextInputType.multiline,
-                          autocorrect: false,
-                          enableSuggestions: false,
-                          enableIMEPersonalizedLearning: false,
-                          decoration: const InputDecoration(
-                            hintText: '-----BEGIN OPENSSH PRIVATE KEY-----',
-                            alignLabelWithHint: true,
-                          ),
-                          onChanged: _inspectKey,
-                        ),
-                        if (_keyHint != null) ...[
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              Icon(
-                                _keyValid
-                                    ? Icons.check_circle_rounded
-                                    : Icons.info_outline_rounded,
-                                size: 15,
-                                color: _keyValid
-                                    ? palette.connected
-                                    : palette.connecting,
-                              ),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Text(
-                                  _keyHint!,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: _keyValid
-                                        ? palette.connected
-                                        : palette.textSecondary,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ],
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              _EditorSection(
-                title: '会话与标识',
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('默认开启 tmux'),
-                      subtitle: const Text('连接时自动附加或新建 tmux 持久会话'),
-                      value: _useTmux,
-                      onChanged: (value) => setState(() => _useTmux = value),
-                    ),
-                    if (_useTmux) ...[
-                      const SizedBox(height: 8),
-                      TextFormField(
-                        controller: _tmuxSession,
-                        style: termxMonoStyle(
-                          fontSize: 14,
-                          color: palette.textPrimary,
-                        ),
-                        autocorrect: false,
-                        decoration: const InputDecoration(
-                          labelText: '默认 tmux 会话名',
-                          hintText: 'termx',
-                          prefixIcon: Icon(Icons.layers_outlined, size: 20),
-                        ),
-                        validator: validateTmuxSessionName,
-                      ),
-                    ],
-                    const SizedBox(height: 8),
-                    const Divider(height: 1),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('置顶此主机'),
-                      subtitle: const Text('在主机列表顶部优先显示'),
-                      value: _pinned,
-                      onChanged: (value) => setState(() => _pinned = value),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 24),
-              FilledButton.icon(
-                onPressed: _submit,
-                icon: const Icon(Icons.check_rounded, size: 19),
-                label: const Text('保存主机'),
-              ),
-            ],
             ),
           ),
         ),
       ),
     );
+
+    final hasVaultKeys = widget.vaultKeys.isNotEmpty;
+    final usingVaultKey =
+        _auth == AuthMethod.privateKey && hasVaultKeys && _useVaultKey;
+    final linkedVaultKeyMissing =
+        _auth == AuthMethod.privateKey &&
+        widget.host?.keyId != null &&
+        _selectedVaultKeyId == null &&
+        !usingVaultKey;
+
+    final Widget authBody;
+    if (_auth == AuthMethod.password && effectiveHasSavedPassword) {
+      authBody = TermxSettingsRow(
+        key: const ValueKey('saved-pw'),
+        label: l10n.savedPasswordBanner,
+        trailing: _buildSavedCredActions(
+          palette: palette,
+          l10n: l10n,
+          onReplace: () => setState(() => _hasSavedPassword = false),
+          onRemove: () => setState(() {
+            _forgetSavedPassword = true;
+            _hasSavedPassword = false;
+          }),
+        ),
+      );
+    } else if (_auth == AuthMethod.password) {
+      authBody = TermxFormField(
+        key: const ValueKey('pw-input'),
+        label: l10n.authPassword,
+        controller: _password,
+        hintText: l10n.passwordOptionalHint,
+        obscureText: _obscurePassword,
+        trailing: passwordToggle,
+        textInputAction: _useTmux ? TextInputAction.next : TextInputAction.done,
+        onSubmitted: _useTmux ? null : (_) => _submit(),
+      );
+    } else if (usingVaultKey) {
+      final activeId =
+          _selectedVaultKeyId ?? widget.vaultKeys.first.id;
+      authBody = Padding(
+        key: const ValueKey('vault-key-picker'),
+        padding: const EdgeInsets.fromLTRB(
+          TermxSpacing.cardP,
+          TermxSpacing.s25,
+          TermxSpacing.cardP,
+          TermxSpacing.s3,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    l10n.selectVaultKey,
+                    style: TermxTypography.caption(
+                      palette.ink3,
+                      weight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                TermxPillSegmentedControl<bool>(
+                  width: TermxSizes.segCompactW,
+                  value: true,
+                  options: [
+                    (true, l10n.keySourceVault),
+                    (false, l10n.keySourceCustom),
+                  ],
+                  onChanged: (v) => setState(() => _useVaultKey = v),
+                ),
+              ],
+            ),
+            const SizedBox(height: TermxSpacing.s25),
+            Wrap(
+              spacing: TermxSpacing.s15,
+              runSpacing: TermxSpacing.s15,
+              children: [
+                for (final key in widget.vaultKeys)
+                  _VaultKeyChip(
+                    profile: key,
+                    selected: activeId == key.id,
+                    onTap: () {
+                      TermxFeedback.selection(context);
+                      setState(() => _selectedVaultKeyId = key.id);
+                    },
+                  ),
+              ],
+            ),
+          ],
+        ),
+      );
+    } else if (showKeyBanner) {
+      authBody = Column(
+        key: const ValueKey('saved-key'),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (hasVaultKeys)
+            TermxSettingsRow(
+              label: l10n.privateKeyLabel,
+              trailing: TermxPillSegmentedControl<bool>(
+                width: TermxSizes.segCompactW,
+                value: false,
+                options: [
+                  (true, l10n.keySourceVault),
+                  (false, l10n.keySourceCustom),
+                ],
+                onChanged: (v) => setState(() {
+                  _useVaultKey = v;
+                  if (v) {
+                    _selectedVaultKeyId ??= widget.vaultKeys.first.id;
+                  }
+                }),
+              ),
+            ),
+          TermxSettingsRow(
+            label: l10n.savedKeyBanner,
+            trailing: _buildSavedCredActions(
+              palette: palette,
+              l10n: l10n,
+              onReplace: () => setState(() => _showKeyInput = true),
+              onRemove: () => setState(() {
+                _forgetSavedKey = true;
+                _hasSavedKey = false;
+                _showKeyInput = true;
+              }),
+            ),
+          ),
+        ],
+      );
+    } else {
+      authBody = Column(
+        key: const ValueKey('key-input'),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (hasVaultKeys)
+            TermxSettingsRow(
+              label: l10n.privateKeyLabel,
+              trailing: TermxPillSegmentedControl<bool>(
+                width: TermxSizes.segCompactW,
+                value: false,
+                options: [
+                  (true, l10n.keySourceVault),
+                  (false, l10n.keySourceCustom),
+                ],
+                onChanged: (v) => setState(() {
+                  _useVaultKey = v;
+                  if (v) {
+                    _selectedVaultKeyId ??= widget.vaultKeys.first.id;
+                  }
+                }),
+              ),
+            ),
+          TermxShake(
+            trigger: _keyShake,
+            child: TermxPemKeyField(
+              controller: _privateKey,
+              onChanged: _onKeyChanged,
+              isValid: _keyValid,
+              statusMessage: keyStatus,
+              errorMessage: _keyError,
+            ),
+          ),
+        ],
+      );
+    }
+
+    return TermxSheetFrame(
+      title: title,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TermxSettingsGroup(
+            children: [
+              TermxShake(
+                trigger: _addressShake,
+                child: TermxFormField(
+                  label: l10n.quickConnectAddress,
+                  controller: _address,
+                  hintText: 'user@host:22',
+                  errorText: _addressError,
+                  mono: true,
+                  hero: true,
+                  autofocus: !_isEdit,
+                  keyboardType: TextInputType.url,
+                  textInputAction: (!_isQuick || hasNextAfterName)
+                      ? TextInputAction.next
+                      : TextInputAction.done,
+                  onChanged: (_) {
+                    if (_addressError != null || _isEdit) {
+                      setState(() => _addressError = null);
+                    }
+                  },
+                  onSubmitted: (!_isQuick || hasNextAfterName)
+                      ? null
+                      : (_) => _submit(),
+                ),
+              ),
+              if (!_isQuick)
+                TermxFormField(
+                  label: l10n.fieldName,
+                  controller: _name,
+                  hintText: l10n.fieldOptional,
+                  textInputAction: hasNextAfterName
+                      ? TextInputAction.next
+                      : TextInputAction.done,
+                  onSubmitted: hasNextAfterName ? null : (_) => _submit(),
+                ),
+              if (_isEdit)
+                TermxSettingsRow(
+                  label: l10n.pinHost,
+                  onTap: () {
+                    TermxFeedback.selection(context);
+                    setState(() => _pinned = !_pinned);
+                  },
+                  trailing: TermxSpringSwitch(
+                    value: _pinned,
+                    onChanged: (v) => setState(() => _pinned = v),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: TermxSpacing.stackGap),
+          TermxSettingsGroup(
+            children: [
+              TermxSettingsRow(
+                label: l10n.authMethod,
+                trailing: TermxPillSegmentedControl<AuthMethod>(
+                  width: TermxSizes.segCompactW,
+                  value: _auth,
+                  options: [
+                    (AuthMethod.password, l10n.authPassword),
+                    (AuthMethod.privateKey, l10n.authPrivateKey),
+                  ],
+                    onChanged: (v) => setState(() {
+                      _auth = v;
+                      _keyError = null;
+                      if (v == AuthMethod.privateKey &&
+                          widget.vaultKeys.isNotEmpty &&
+                          _useVaultKey &&
+                          _selectedVaultKeyId == null) {
+                        _selectedVaultKeyId = widget.vaultKeys.first.id;
+                      }
+                    }),
+                ),
+              ),
+              TermxAnimatedReveal(
+                visible: linkedVaultKeyMissing,
+                showTopDivider: true,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: TermxSpacing.cardP,
+                    vertical: TermxSpacing.s25,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        size: TermxSizes.iconSm,
+                        color: palette.warn,
+                      ),
+                      const SizedBox(width: TermxSpacing.s2),
+                      Expanded(
+                        child: Text(
+                          l10n.vaultKeyMissing,
+                          style: TermxTypography.caption(
+                            palette.warn,
+                            weight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              TermxAnimatedReveal(
+                visible:
+                    _isEdit &&
+                    targetChanged &&
+                    (_hasSavedKey || _hasSavedPassword),
+                showTopDivider: true,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: TermxSpacing.cardP,
+                    vertical: TermxSpacing.s25,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.info_outline_rounded,
+                        size: TermxSizes.iconSm,
+                        color: palette.warn,
+                      ),
+                      const SizedBox(width: TermxSpacing.s2),
+                      Expanded(
+                        child: Text(
+                          l10n.targetChangedCredNotice,
+                          style: TermxTypography.caption(
+                            palette.warn,
+                            weight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              AnimatedSize(
+                duration: TermxMotion.med,
+                curve: TermxMotion.ease,
+                alignment: Alignment.topCenter,
+                child: AnimatedSwitcher(
+                  duration: TermxMotion.fast,
+                  switchInCurve: TermxMotion.ease,
+                  switchOutCurve: TermxMotion.ease,
+                  child: authBody,
+                ),
+              ),
+              TermxSettingsRow(
+                label: l10n.defaultTmux,
+                onTap: () {
+                  TermxFeedback.selection(context);
+                  setState(() => _useTmux = !_useTmux);
+                },
+                trailing: TermxSpringSwitch(
+                  value: _useTmux,
+                  onChanged: (v) => setState(() => _useTmux = v),
+                ),
+              ),
+              TermxAnimatedReveal(
+                visible: _useTmux,
+                showTopDivider: true,
+                child: TermxShake(
+                  trigger: _tmuxShake,
+                  child: TermxFormField(
+                    label: _isQuick
+                        ? l10n.quickSessionName
+                        : l10n.defaultTmuxSession,
+                    controller: _tmuxSession,
+                    hintText: 'termx',
+                    errorText: _tmuxError,
+                    mono: true,
+                    textInputAction: TextInputAction.done,
+                    onChanged: (_) {
+                      if (_tmuxError != null) setState(() => _tmuxError = null);
+                    },
+                    onSubmitted: (_) => _submit(),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: TermxSpacing.s4),
+          TermxPrimaryButton(
+            label: _isQuick ? l10n.connectNow : l10n.saveHost,
+            onPressed: _submit,
+          ),
+        ],
+      ),
+    );
   }
 }
 
-class _EditorSection extends StatelessWidget {
-  const _EditorSection({required this.title, required this.child});
+class _VaultKeyChip extends StatelessWidget {
+  const _VaultKeyChip({
+    required this.profile,
+    required this.selected,
+    required this.onTap,
+  });
 
-  final String title;
-  final Widget child;
+  final StoredKeyProfile profile;
+  final bool selected;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
-        boxShadow: isDark ? null : palette.softShadow,
-      ),
+    return TermxPressable(
+      pressedScale: 0.94,
       child: Material(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(22),
+        color: selected ? null : palette.chipBg,
+        borderRadius: TermxRadius.brPill,
         clipBehavior: Clip.antiAlias,
-        child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: palette.textSecondary,
-                  letterSpacing: 0.2,
-                ),
+        child: Ink(
+          decoration: BoxDecoration(
+            color: selected ? null : palette.chipBg,
+            gradient: selected ? palette.accentGradient : null,
+            borderRadius: TermxRadius.brPill,
+            boxShadow: selected ? palette.accentGlowSm : null,
+          ),
+          child: InkWell(
+            onTap: onTap,
+            child: Container(
+              height: TermxSizes.ctrl,
+              padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s3),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.vpn_key_rounded,
+                    size: TermxSizes.iconXs,
+                    color: selected ? palette.btnPrimaryInk : palette.ink2,
+                  ),
+                  const SizedBox(width: TermxSpacing.s15),
+                  Text(
+                    profile.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TermxTypography.sub(
+                      selected ? palette.btnPrimaryInk : palette.ink,
+                      weight: FontWeight.w600,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 14),
-              child,
-            ],
+            ),
           ),
         ),
       ),

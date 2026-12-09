@@ -6,6 +6,7 @@ enum ModifierState { off, armed, locked }
 class VirtualKeyboardController extends ChangeNotifier {
   ModifierState _ctrl = ModifierState.off;
   ModifierState _alt = ModifierState.off;
+  bool _suppressTransform = false;
 
   ModifierState get ctrl => _ctrl;
   ModifierState get alt => _alt;
@@ -13,6 +14,17 @@ class VirtualKeyboardController extends ChangeNotifier {
   bool get isCtrlActive => _ctrl != ModifierState.off;
   bool get isAltActive => _alt != ModifierState.off;
   bool get hasActiveModifier => isCtrlActive || isAltActive;
+
+  /// Runs [action] (such as clipboard paste) without applying virtual Ctrl/Alt
+  /// transforms to emitted terminal output.
+  void runWithoutModifiers(VoidCallback action) {
+    _suppressTransform = true;
+    try {
+      action();
+    } finally {
+      _suppressTransform = false;
+    }
+  }
 
   void cycleCtrl() {
     _ctrl = switch (_ctrl) {
@@ -69,10 +81,16 @@ class VirtualKeyboardController extends ChangeNotifier {
   /// Transforms single-character IME text output when a virtual Ctrl or Alt
   /// modifier is active on mobile soft keyboards.
   String transformOutput(String data) {
-    if (!hasActiveModifier || data.length != 1) return data;
+    if (_suppressTransform || !hasActiveModifier || data.length != 1) {
+      return data;
+    }
     final code = data.codeUnitAt(0);
-    // Do not double-transform control characters already emitted by keyInput.
-    if (code < 0x20 || code == 0x7f) return data;
+    // Do not double-transform control characters already emitted by keyInput,
+    // but do release one-shot armed modifiers so they never stay stuck.
+    if (code < 0x20 || code == 0x7f) {
+      consumeTransientModifiers();
+      return data;
+    }
 
     final useCtrl = isCtrlActive;
     final useAlt = isAltActive;
@@ -87,7 +105,10 @@ class VirtualKeyboardController extends ChangeNotifier {
       transformed = data;
     }
 
-    if (transformed == null) return data;
+    if (transformed == null) {
+      consumeTransientModifiers();
+      return data;
+    }
 
     if (useAlt) {
       transformed = '\x1b$transformed';
@@ -102,12 +123,18 @@ class VirtualKeyboardController extends ChangeNotifier {
     if (code >= 0x61 && code <= 0x7a) return code - 0x60;
     // A-Z
     if (code >= 0x41 && code <= 0x5a) return code - 0x40;
-    // Space or @ -> NUL
-    if (code == 0x20 || code == 0x40) return 0x00;
+    // Space, @, or 2 -> NUL
+    if (code == 0x20 || code == 0x40 || code == 0x32) return 0x00;
     // [ \ ] ^ _ -> 0x1b..0x1f
     if (code >= 0x5b && code <= 0x5f) return code - 0x40;
-    // ? -> DEL
-    if (code == 0x3f) return 0x7f;
+    // 3..7 -> ESC, FS, GS, RS (vim Ctrl-6), US
+    if (code >= 0x33 && code <= 0x37) return code - 0x18;
+    // / -> US (0x1f, undo)
+    if (code == 0x2f) return 0x1f;
+    // ~ -> RS (0x1e)
+    if (code == 0x7e) return 0x1e;
+    // ? or 8 -> DEL
+    if (code == 0x3f || code == 0x38) return 0x7f;
     return null;
   }
 }
