@@ -110,6 +110,8 @@ internal class TerminalNotifications(private val context: Context) {
         text: String,
         publicText: String,
     ): Notification.Builder {
+        val smallIcon = if (channel == PROGRESS_CHANNEL) R.drawable.ic_terminal_progress
+        else R.mipmap.ic_launcher
         val intent = Intent(context, MainActivity::class.java).apply {
             action = OPEN_SESSION
             data = Uri.Builder().scheme("termx").authority("terminal").appendPath(tabId).build()
@@ -119,12 +121,12 @@ internal class TerminalNotifications(private val context: Context) {
             context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val publicVersion = builder(channel)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(smallIcon)
             .setContentTitle("TermX")
             .setContentText(publicText)
             .build()
         return builder(channel)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(smallIcon)
             .setContentTitle(title)
             .setContentText(text)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
