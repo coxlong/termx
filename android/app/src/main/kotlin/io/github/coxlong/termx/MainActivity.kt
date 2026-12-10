@@ -1,8 +1,10 @@
 package io.github.coxlong.termx
 
+import android.Manifest
 import android.app.Activity
 import android.content.ContentValues
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -21,14 +23,19 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "io.github.coxlong.termx/files"
         private const val KEEPALIVE_CHANNEL = "io.github.coxlong.termx/keepalive"
+        private const val TERMINAL_CHANNEL = "io.github.coxlong.termx/terminal"
         private const val REQ_PICK_FILE = 4109
+        private const val REQ_NOTIFICATIONS = 4110
     }
 
     private var pendingPickResult: MethodChannel.Result? = null
+    private var terminalChannel: MethodChannel? = null
+    private var terminalReady = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         cleanupUploadCache()
+        configureTerminalChannel(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -105,9 +112,86 @@ class MainActivity : FlutterActivity() {
             }
     }
 
+    private fun configureTerminalChannel(engine: FlutterEngine) {
+        val notifications = TerminalNotifications(applicationContext)
+        terminalReady = false
+        terminalChannel = MethodChannel(engine.dartExecutor.binaryMessenger, TERMINAL_CHANNEL)
+            .also { channel ->
+                channel.setMethodCallHandler { call, result ->
+                    when (call.method) {
+                        "requestNotificationPermission" -> {
+                            if (Build.VERSION.SDK_INT >= 33 &&
+                                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                            ) {
+                                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFICATIONS)
+                            }
+                            result.success(null)
+                        }
+                        "takeNotificationTab" -> {
+                            terminalReady = true
+                            result.success(takeNotificationTab())
+                        }
+                        "openLink" -> {
+                            val uri = call.arguments<String>()?.let(Uri::parse)
+                            val opened = if (uri != null && uri.scheme in setOf("http", "https") &&
+                                !uri.host.isNullOrEmpty()) {
+                                runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }.isSuccess
+                            } else false
+                            result.success(opened)
+                        }
+                        "showProgress", "showAlert" -> {
+                            val tabId = call.argument<String>("tabId")
+                            val title = call.argument<String>("title")
+                            val text = call.argument<String>("text")
+                            val publicText = call.argument<String>("publicText")
+                            if (tabId == null || title == null || text == null || publicText == null) {
+                                result.error("INVALID_ARGS", "Missing terminal notification data", null)
+                                return@setMethodCallHandler
+                            }
+                            if (call.method == "showProgress") {
+                                notifications.showProgress(
+                                    tabId, title, text, publicText,
+                                    call.argument<Number>("startedAt")?.toLong() ?: System.currentTimeMillis(),
+                                    call.argument<Number>("progress")?.toInt()?.coerceIn(0, 100),
+                                    call.argument<Boolean>("running") == true,
+                                )
+                            } else {
+                                notifications.showAlert(tabId, title, text, publicText)
+                            }
+                            result.success(null)
+                        }
+                        "clearProgress" -> {
+                            notifications.clearProgress()
+                            result.success(null)
+                        }
+                        else -> result.notImplemented()
+                    }
+                }
+            }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action != TerminalNotifications.OPEN_SESSION) return
+        setIntent(intent)
+        if (terminalReady) {
+            takeNotificationTab()?.let { terminalChannel?.invokeMethod("openTab", it) }
+        }
+    }
+
+    private fun takeNotificationTab(): String? {
+        val launch = intent ?: return null
+        if (launch.action != TerminalNotifications.OPEN_SESSION) return null
+        launch.action = null
+        val data = launch.data ?: return null
+        if (data.scheme != "termx" || data.authority != "terminal") return null
+        return data.pathSegments.singleOrNull()
+    }
+
     override fun onDestroy() {
         if (isFinishing) {
             TermxKeepAliveService.stop(this)
+            TerminalNotifications(applicationContext).clearProgress()
         }
         super.onDestroy()
     }

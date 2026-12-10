@@ -92,6 +92,7 @@ class HostProfile {
     this.lastConnectedAt,
     this.note,
     this.keyId,
+    this.remoteNotifications = false,
   });
 
   static String newId() {
@@ -121,6 +122,7 @@ class HostProfile {
           ? 'termx'
           : rawTmux,
       pinned: json['pinned'] == true,
+      remoteNotifications: json['remoteNotifications'] == true,
       lastConnectedAt: rawLast == null ? null : DateTime.tryParse(rawLast),
       note: (rawNote == null || rawNote.isEmpty) ? null : rawNote,
       keyId: (rawKeyId == null || rawKeyId.isEmpty) ? null : rawKeyId,
@@ -139,6 +141,7 @@ class HostProfile {
   final DateTime? lastConnectedAt;
   final String? note;
   final String? keyId;
+  final bool remoteNotifications;
 
   bool get isTemporary => id.startsWith('quick-');
   String get endpoint => host.contains(':') ? '[$host]:$port' : '$host:$port';
@@ -174,6 +177,7 @@ class HostProfile {
     bool clearNote = false,
     String? keyId,
     bool clearKeyId = false,
+    bool? remoteNotifications,
   }) => HostProfile(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -189,6 +193,7 @@ class HostProfile {
         : (lastConnectedAt ?? this.lastConnectedAt),
     note: clearNote ? null : (note ?? this.note),
     keyId: clearKeyId ? null : (keyId ?? this.keyId),
+    remoteNotifications: remoteNotifications ?? this.remoteNotifications,
   );
 
   Map<String, Object?> toJson() => {
@@ -201,6 +206,7 @@ class HostProfile {
     'useTmuxByDefault': useTmuxByDefault,
     'defaultTmuxSession': effectiveTmuxSession,
     'pinned': pinned,
+    if (remoteNotifications) 'remoteNotifications': true,
     if (lastConnectedAt != null)
       'lastConnectedAt': lastConnectedAt!.toIso8601String(),
     if (note != null && note!.trim().isNotEmpty) 'note': note!.trim(),

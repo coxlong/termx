@@ -21,6 +21,7 @@ import 'package:termx/main.dart';
 import 'package:termx/monitor/server_monitor_service.dart';
 import 'package:termx/monitor/server_monitor_sheet.dart';
 import 'package:termx/platform/session_keep_alive.dart';
+import 'package:termx/platform/terminal_platform.dart';
 import 'package:termx/settings_store.dart';
 import 'package:termx/sftp/file_preview_sheet.dart';
 import 'package:termx/sftp/log_tail_sheet.dart';
@@ -28,6 +29,8 @@ import 'package:termx/sftp/sftp_pane.dart';
 import 'package:termx/sftp/sftp_service.dart';
 import 'package:termx/ssh_connection.dart';
 import 'package:termx/terminal/extra_keys_bar.dart';
+import 'package:termx/terminal/terminal_osc.dart';
+import 'package:termx/terminal/terminal_pane.dart';
 import 'package:termx/terminal/terminal_sheets.dart';
 import 'package:termx/terminal/virtual_keyboard.dart';
 import 'package:termx/theme/terminal_palettes.dart';
@@ -143,11 +146,14 @@ class _FakeSftpBackend implements SftpBackend {
     this.tree, {
     Map<String, String>? contents,
     this.truncatedPaths = const {},
+    this.unavailableDirectories = const {},
   }) : contents = Map<String, String>.from(contents ?? const {});
 
   final Map<String, List<SftpEntry>> tree;
   final Map<String, String> contents;
   final Set<String> truncatedPaths;
+  final Set<String> unavailableDirectories;
+  final listedDirectories = <String>[];
   final renamed = <(String, String)>[];
   final removed = <String>[];
   final uploaded = <String>[];
@@ -156,8 +162,13 @@ class _FakeSftpBackend implements SftpBackend {
   Future<String> resolveInitialPath() async => '/srv/app';
 
   @override
-  Future<List<SftpEntry>> listDirectory(String path) async =>
-      List.of(tree[path] ?? const []);
+  Future<List<SftpEntry>> listDirectory(String path) async {
+    listedDirectories.add(path);
+    if (unavailableDirectories.contains(path)) {
+      throw SftpStatusError(SftpStatusCode.noSuchFile, 'missing directory');
+    }
+    return List.of(tree[path] ?? const []);
+  }
 
   @override
   Future<SftpReadResult> readFilePreview(
@@ -309,6 +320,160 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
+  test('OSC metadata accepts remote paths and web links only', () {
+    expect(terminalOscDirectory('file://server/srv/my%20app'), '/srv/my app');
+    expect(terminalOscDirectory('/srv/my app'), '/srv/my app');
+    expect(terminalOscDirectory('file://server/srv/%FF'), isNull);
+    expect(terminalOscDirectory('file://server/srv/%00'), isNull);
+    expect(terminalOscDirectory('https://server/srv/app'), isNull);
+    expect(terminalOscLink('https://example.org/docs')?.host, 'example.org');
+    expect(terminalOscLink('https://user@example.org/docs'), isNull);
+    expect(terminalOscLink('file:///etc/passwd'), isNull);
+    expect(terminalOscText('a\x00b\u202ec', limit: 4), 'a b ');
+    final host = _host('alpha').copyWith(remoteNotifications: true);
+    expect(HostProfile.fromJson(host.toJson()).remoteNotifications, isTrue);
+    expect(
+      HostProfile.fromJson(_host('beta').toJson()).remoteNotifications,
+      isFalse,
+    );
+  });
+
+  testWidgets(
+    'OSC drives scoped terminal status, notifications and tap routing',
+    (tester) async {
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(TerminalPlatform.channel, (
+        call,
+      ) async {
+        calls.add(call);
+        return call.method == 'openLink' ? true : null;
+      });
+      addTearDown(
+        () =>
+            messenger.setMockMethodCallHandler(TerminalPlatform.channel, null),
+      );
+
+      final store = _HostStore([
+        _host('alpha').copyWith(remoteNotifications: true),
+        _host('beta'),
+      ]);
+      await tester.pumpWidget(_app(HostList(store: store)));
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('连接').first);
+      await _tap(tester, find.text('取消'));
+      var view = tester.widget<TerminalView>(find.byType(TerminalView));
+      final alpha = view.terminal;
+      tester
+          .widget<TerminalPane>(find.byType(TerminalPane))
+          .onStatusChanged(TerminalPaneStatus.connected);
+      alpha.write('\x1b]2;Backup job\x07\x1b]133;C\x07');
+      alpha.write('\x1b]7;file://alpha/srv/my%20app\x07');
+      expect(
+        tester
+            .state<TerminalPaneState>(find.byType(TerminalPane))
+            .reportedDirectory,
+        '/srv/my app',
+      );
+      alpha.write('\x1b]10;#ff0000\x07');
+      expect(alpha.foregroundColorOverride, isNotNull);
+      alpha.write('\x1b]110\x07');
+      expect(alpha.foregroundColorOverride, isNull);
+      await tester.pump();
+      expect(find.text('Backup job'), findsOneWidget);
+      expect(find.byTooltip('命令运行中'), findsOneWidget);
+      alpha.write('\x1b]633;D;7\x07');
+      await tester.pump();
+      expect(find.byTooltip('上一条命令退出码 7'), findsOneWidget);
+
+      alpha.write('\x1b]9;4;1;');
+      alpha.write('65\x07');
+      alpha.write('\x1b]777;notify;Backup;Done\x07');
+      await tester.pump(const Duration(milliseconds: 600));
+      final progress = calls.singleWhere(
+        (call) => call.method == 'showProgress',
+      );
+      expect(progress.arguments['progress'], 65);
+      expect(progress.arguments['title'], 'Backup job');
+      final alert = calls.singleWhere((call) => call.method == 'showAlert');
+      expect(alert.arguments['text'], 'Done');
+      view.onHyperlinkTap!('file:///etc/passwd');
+      view.onHyperlinkTap!('https://example.org/docs');
+      await tester.pump();
+      expect(
+        calls.singleWhere((call) => call.method == 'openLink').arguments,
+        'https://example.org/docs',
+      );
+
+      await _tap(tester, find.byTooltip('返回主机'));
+      await _tap(tester, find.text('连接'));
+      await _tap(tester, find.text('取消'));
+      view = tester.widget<TerminalView>(find.byType(TerminalView));
+      tester
+          .widget<TerminalPane>(find.byType(TerminalPane))
+          .onStatusChanged(TerminalPaneStatus.connected);
+      view.terminal.write('\x1b]9;4;1;99\x07\x1b]9;Untrusted\x07');
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(
+        calls.where((call) => call.method == 'showProgress'),
+        hasLength(1),
+      );
+      expect(calls.where((call) => call.method == 'showAlert'), hasLength(1));
+
+      await messenger.handlePlatformMessage(
+        TerminalPlatform.channel.name,
+        const StandardMethodCodec().encodeMethodCall(
+          MethodCall('openTab', progress.arguments['tabId']),
+        ),
+        null,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TerminalView>(find.byType(TerminalView)).terminal,
+        same(alpha),
+      );
+      tester
+          .widget<TerminalPane>(find.byType(TerminalPane))
+          .onStatusChanged(TerminalPaneStatus.disconnected);
+      await tester.pump();
+      expect(
+        calls.where((call) => call.method == 'clearProgress'),
+        hasLength(1),
+      );
+      expect(find.text('Backup job'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'SFTP opens an OSC directory once and falls back if it vanished',
+    (tester) async {
+      final backend = _FakeSftpBackend({}, unavailableDirectories: {'/gone'});
+      final host = _host('alpha');
+      Future<void> open(String path, Object request) async {
+        await tester.pumpWidget(
+          _app(
+            SftpPane(
+              host: host,
+              lease: null,
+              onBackToTerminal: () {},
+              backendOverride: backend,
+              requestedDirectory: (path: path, requestId: request),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      final request = Object();
+      await open('/srv/project', request);
+      await open('/srv/project', request);
+      expect(backend.listedDirectories, ['/srv/project']);
+      await open('/gone', Object());
+      expect(backend.listedDirectories, ['/srv/project', '/gone', '/srv/app']);
+    },
+  );
+
   test('existing profiles default to SSH and new values round trip', () {
     final data = _host('alpha', useTmux: true, pinned: true, note: 'prod')
         .toJson();

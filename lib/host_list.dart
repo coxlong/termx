@@ -10,6 +10,7 @@ import 'host_store.dart';
 import 'key_vault.dart';
 import 'l10n/termx_l10n.dart';
 import 'platform/session_keep_alive.dart';
+import 'platform/terminal_platform.dart';
 import 'settings_sheet.dart';
 import 'settings_store.dart';
 import 'terminal_page.dart';
@@ -214,9 +215,27 @@ class _HostListState extends State<HostList>
   @override
   void initState() {
     super.initState();
+    TerminalPlatform.channel.setMethodCallHandler((call) async {
+      if (call.method == 'openTab' && call.arguments is String) {
+        _openNotificationTab(call.arguments as String);
+      }
+    });
+    unawaited(
+      TerminalPlatform.takeNotificationTab().then((tabId) {
+        if (tabId != null) _openNotificationTab(tabId);
+      }),
+    );
     _settings.addListener(_onSettingsChanged);
     _load();
     unawaited(_loadVaultKeys());
+  }
+
+  void _openNotificationTab(String tabId) {
+    if (!mounted || _workspace.currentState?.hasTab(tabId) != true) {
+      return;
+    }
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    _openTab(tabId);
   }
 
   @override
@@ -249,6 +268,7 @@ class _HostListState extends State<HostList>
 
   @override
   void dispose() {
+    TerminalPlatform.channel.setMethodCallHandler(null);
     _settings.removeListener(_onSettingsChanged);
     _workspaceAnim.dispose();
     unawaited(_keepAlive.dispose());

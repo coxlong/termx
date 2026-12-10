@@ -10,6 +10,7 @@ import '../connection_credentials.dart';
 import '../host_store.dart';
 import '../key_vault.dart';
 import '../l10n/termx_l10n.dart';
+import '../platform/terminal_platform.dart';
 import '../settings_store.dart';
 import '../ssh_connection.dart';
 import '../theme/terminal_palettes.dart';
@@ -17,6 +18,7 @@ import '../theme/termx_theme.dart';
 import '../ui/common_widgets.dart';
 import 'extra_keys_bar.dart';
 import 'terminal_overlays.dart';
+import 'terminal_osc.dart';
 import 'terminal_sheets.dart';
 import 'virtual_keyboard.dart';
 
@@ -43,6 +45,10 @@ class TerminalPane extends StatefulWidget {
     this.keyVault,
     this.consumePendingPrivateKey,
     this.onOpenPlainShell,
+    this.onTitleChanged,
+    this.onShellCommandChanged,
+    this.onTaskProgress,
+    this.onTaskAlert,
   });
 
   final HostProfile host;
@@ -64,6 +70,10 @@ class TerminalPane extends StatefulWidget {
   final VoidCallback clearSessionCredentials;
   final String? Function(HostProfile host)? consumePendingPrivateKey;
   final VoidCallback? onOpenPlainShell;
+  final ValueChanged<String>? onTitleChanged;
+  final void Function(bool running, int? exitCode)? onShellCommandChanged;
+  final ValueChanged<TerminalProgressReport>? onTaskProgress;
+  final void Function(String title, String body)? onTaskAlert;
 
   @override
   State<TerminalPane> createState() => TerminalPaneState();
@@ -95,6 +105,7 @@ class TerminalPaneState extends State<TerminalPane>
   bool _tmuxMissing = false;
   DateTime? _connectedAt;
   int _connectGeneration = 0;
+  String? _reportedDirectory;
 
   double? _scaleBaseFontSize;
   double? _zoomBadgeSize;
@@ -103,6 +114,7 @@ class TerminalPaneState extends State<TerminalPane>
   bool get hasSelection => _hasSelection;
   SshConnection? get connectedConnection =>
       _state == TerminalPaneStatus.connected ? _connection : null;
+  String? get reportedDirectory => _reportedDirectory;
 
   List<String> extractPreviewLines({int maxLines = 3}) {
     final result = <String>[];
@@ -267,21 +279,51 @@ class TerminalPaneState extends State<TerminalPane>
     );
   }
 
-  Terminal _createTerminal() => Terminal(
-    maxLines: 5000,
-    inputHandler: VirtualKeyboardInputHandler(_virtualKeyboard),
-    onClipboardStore: _storeRemoteClipboard,
-  )
-    ..onOutput = (data) {
-      final transformed = _virtualKeyboard.transformOutput(data);
-      _connection?.send(transformed);
+  Terminal _createTerminal() =>
+      Terminal(
+          maxLines: 5000,
+          inputHandler: VirtualKeyboardInputHandler(_virtualKeyboard),
+          onClipboardStore: _storeRemoteClipboard,
+          onTitleChange: (value) {
+            widget.onTitleChanged?.call(terminalOscText(value, limit: 120));
+          },
+          onCurrentDirectoryChange: (value) =>
+              _reportedDirectory = terminalOscDirectory(value),
+          onProgressReport: (report) => widget.onTaskProgress?.call(report),
+          onNotification: (title, body) => widget.onTaskAlert?.call(
+            terminalOscText(title, limit: 120),
+            terminalOscText(body, limit: 500),
+          ),
+          onPrivateOSC: (code, args) {
+            if ((code != '133' && code != '633') || args.isEmpty) return;
+            switch (args.first) {
+              case 'C':
+                widget.onShellCommandChanged?.call(true, null);
+              case 'D':
+                final exitCode = args.length > 1 ? int.tryParse(args[1]) : null;
+                widget.onShellCommandChanged?.call(false, exitCode);
+            }
+          },
+        )
+        ..onOutput = (data) {
+          final transformed = _virtualKeyboard.transformOutput(data);
+          _connection?.send(transformed);
+        }
+        ..onReply = (data) {
+          _connection?.send(data);
+        }
+        ..onResize = (columns, rows, width, height) {
+          _connection?.resize(columns, rows, width, height);
+        };
+
+  Future<void> _openTerminalLink(String value) async {
+    final uri = terminalOscLink(value);
+    if (uri == null) return;
+    final opened = await TerminalPlatform.openLink(uri);
+    if (!opened && mounted) {
+      showTermxToast(context, context.l10n.cannotOpenTerminalLink);
     }
-    ..onReply = (data) {
-      _connection?.send(data);
-    }
-    ..onResize = (columns, rows, width, height) {
-      _connection?.resize(columns, rows, width, height);
-    };
+  }
 
   void _setStateAndNotify(TerminalPaneStatus next, {String? message}) {
     if (next != TerminalPaneStatus.connecting) _stopConnectingTimer();
@@ -295,6 +337,7 @@ class TerminalPaneState extends State<TerminalPane>
   }
 
   SshConnection _beginAttempt(SshConnectStage initialStage) {
+    _reportedDirectory = null;
     final connection = SshConnection();
     _startConnectingTimer();
     setState(() {
@@ -759,6 +802,7 @@ class TerminalPaneState extends State<TerminalPane>
   }
 
   void _closeConnection() {
+    _reportedDirectory = null;
     final connection = _connection;
     _connection = null;
     if (connection != null) {
@@ -887,6 +931,7 @@ class TerminalPaneState extends State<TerminalPane>
                         onScaleEnd: (_) => _scaleBaseFontSize = null,
                         child: TerminalView(
                           _terminal,
+                          onHyperlinkTap: _openTerminalLink,
                           key: _terminalViewKey,
                           controller: _terminalController,
                           scrollController: _scrollController,
