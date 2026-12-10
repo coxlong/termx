@@ -571,6 +571,19 @@ void main() {
       buildTmuxCommand('termx', enableMouse: false),
       "exec tmux new-session -A -s 'termx'",
     );
+    expect(
+      buildTmuxCommand('termx', enableOscPassthrough: true),
+      "exec tmux new-session -A -s 'termx' ';' set-option -q mouse on "
+      "';' set-option -qw allow-passthrough on",
+    );
+    expect(
+      buildTmuxCommand(
+        "a'b;",
+        enableMouse: false,
+        enableOscPassthrough: true,
+      ),
+      contains('new-session -A -s "\$s" ";" set-option -qw allow-passthrough on'),
+    );
     final special = buildTmuxCommand("a'b;", enableMouse: true);
     expect(special, startsWith('exec sh -c '));
     expect(special, contains(base64Encode(utf8.encode("a'b\\;"))));

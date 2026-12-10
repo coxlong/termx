@@ -58,17 +58,23 @@ String buildShellSafeSingleArgCommand({
   return "exec sh -c '$script' _ $b64";
 }
 
-String buildTmuxCommand(String name, {bool enableMouse = true}) {
+String buildTmuxCommand(
+  String name, {
+  bool enableMouse = true,
+  bool enableOscPassthrough = false,
+}) {
   final argument = _escapeTmuxTrailingSemicolon(name);
-  final suffix = enableMouse ? ' ";" set-option -q mouse on' : '';
+  final commands = [
+    '',
+    if (enableMouse) 'set-option -q mouse on',
+    if (enableOscPassthrough) 'set-option -qw allow-passthrough on',
+  ];
   if (isUniversalShellLiteral(argument) && !argument.startsWith('-')) {
     final quoted = quotePosixShellArgument(argument);
-    if (!enableMouse) {
-      return 'exec tmux new-session -A -s $quoted';
-    }
-    return "exec tmux new-session -A -s $quoted ';' set-option -q mouse on";
+    return 'exec tmux new-session -A -s $quoted${commands.join(" ';' ")}';
   }
   final b64 = base64Encode(utf8.encode(argument));
+  final suffix = commands.join(' ";" ');
   final script =
       's=\$(printf %s "\$1" | (base64 -d 2>/dev/null || base64 -D)); exec tmux new-session -A -s "\$s"$suffix';
   return "exec sh -c '$script' _ $b64";
@@ -330,6 +336,7 @@ class SshConnection {
       pty: pty,
       tmuxSession: tmuxSession,
       enableTmuxMouse: enableTmuxMouse,
+      enableOscPassthrough: host.remoteNotifications,
       onStage: onStage,
     );
   }
@@ -340,6 +347,7 @@ class SshConnection {
     required SSHPtyConfig pty,
     String? tmuxSession,
     bool enableTmuxMouse = true,
+    bool enableOscPassthrough = false,
     void Function(SshConnectStage stage)? onStage,
   }) async {
     if (_closed) return;
@@ -364,6 +372,7 @@ class SshConnection {
         pty: pty,
         tmuxSession: tmuxSession,
         enableTmuxMouse: enableTmuxMouse,
+        enableOscPassthrough: enableOscPassthrough,
         onStage: onStage,
       );
     } on TimeoutException {
@@ -377,6 +386,7 @@ class SshConnection {
     required SSHPtyConfig pty,
     required String? tmuxSession,
     required bool enableTmuxMouse,
+    required bool enableOscPassthrough,
     void Function(SshConnectStage stage)? onStage,
   }) async {
     onStage?.call(SshConnectStage.openingSession);
@@ -384,7 +394,11 @@ class SshConnection {
     final opening = tmuxSession == null
         ? client.shell(pty: pty)
         : client.execute(
-            buildTmuxCommand(tmuxSession, enableMouse: enableTmuxMouse),
+            buildTmuxCommand(
+              tmuxSession,
+              enableMouse: enableTmuxMouse,
+              enableOscPassthrough: enableOscPassthrough,
+            ),
             pty: pty,
           );
     await opening

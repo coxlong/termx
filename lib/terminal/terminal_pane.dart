@@ -672,6 +672,7 @@ class TerminalPaneState extends State<TerminalPane>
         ),
         tmuxSession: widget.tmuxSession,
         enableTmuxMouse: true,
+        enableOscPassthrough: widget.host.remoteNotifications,
         onStage: (stage) {
           if (mounted && _connection == connection) {
             setState(() => _stage = stage);
