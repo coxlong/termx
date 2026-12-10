@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
   private static let keepAliveChannelName = "io.github.coxlong.termx/keepalive"
   private var filesChannel: FlutterMethodChannel?
   private var keepAliveChannel: FlutterMethodChannel?
+  private var terminalChannel: FlutterMethodChannel?
   private var pendingPickResult: FlutterResult?
 
   override func application(
@@ -38,6 +39,28 @@ import UniformTypeIdentifiers
         self?.handleKeepAliveMethodCall(call, result: result)
       }
       keepAliveChannel = keepAlive
+
+      let terminal = FlutterMethodChannel(
+        name: "io.github.coxlong.termx/terminal",
+        binaryMessenger: messenger
+      )
+      terminal.setMethodCallHandler { call, result in
+        guard call.method == "openLink" else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        guard let value = call.arguments as? String,
+              let url = URL(string: value),
+              let scheme = url.scheme, ["http", "https"].contains(scheme),
+              let host = url.host, !host.isEmpty else {
+          result(false)
+          return
+        }
+        DispatchQueue.main.async {
+          UIApplication.shared.open(url, options: [:]) { result($0) }
+        }
+      }
+      terminalChannel = terminal
     }
   }
 

@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'host_store.dart';
 import 'key_vault.dart';
 import 'l10n/termx_l10n.dart';
+import 'platform/terminal_platform.dart';
 import 'theme/termx_theme.dart';
 import 'ui/common_widgets.dart';
 
@@ -81,6 +83,7 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
   late AuthMethod _auth = widget.host?.authMethod ?? AuthMethod.password;
   late bool _useTmux = widget.host?.useTmuxByDefault ?? widget.defaultUseTmux;
   late bool _pinned = widget.host?.pinned ?? false;
+  late bool _remoteNotifications = widget.host?.remoteNotifications ?? false;
   late bool _hasSavedKey = widget.hasSavedPrivateKey;
   late bool _hasSavedPassword = widget.hasSavedPassword;
   late bool _showKeyInput = !widget.hasSavedPrivateKey;
@@ -115,6 +118,11 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
 
   bool get _isEdit => widget.host != null;
   bool get _isQuick => !_isEdit && widget.quickConnect;
+
+  void _setRemoteNotifications(bool enabled) {
+    setState(() => _remoteNotifications = enabled);
+    if (enabled) TerminalPlatform.requestNotificationPermission();
+  }
 
   bool get _targetChanged {
     final prev = widget.host;
@@ -192,6 +200,7 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
       lastConnectedAt: widget.host?.lastConnectedAt,
       note: widget.host?.note,
       keyId: resolvedVaultKeyId,
+      remoteNotifications: _remoteNotifications,
     );
 
     final pwd = _password.text;
@@ -535,7 +544,17 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
                       : TextInputAction.done,
                   onChanged: (_) {
                     if (_addressError != null || _isEdit) {
-                      setState(() => _addressError = null);
+                      setState(() {
+                        _addressError = null;
+                        final previous = widget.host;
+                        final next = parseSshTarget(_address.text);
+                        if (previous != null &&
+                            (next?.host != previous.host ||
+                                next?.username != previous.username ||
+                                (next?.port ?? 22) != previous.port)) {
+                          _remoteNotifications = false;
+                        }
+                      });
                     }
                   },
                   onSubmitted: (!_isQuick || hasNextAfterName)
@@ -663,6 +682,16 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
                   child: authBody,
                 ),
               ),
+              if (defaultTargetPlatform == TargetPlatform.android)
+                TermxSettingsRow(
+                  label: l10n.remoteTaskNotifications,
+                  subtitle: l10n.remoteTaskNotificationsHint,
+                  onTap: () => _setRemoteNotifications(!_remoteNotifications),
+                  trailing: TermxSpringSwitch(
+                    value: _remoteNotifications,
+                    onChanged: _setRemoteNotifications,
+                  ),
+                ),
               TermxSettingsRow(
                 label: l10n.defaultTmux,
                 onTap: () {

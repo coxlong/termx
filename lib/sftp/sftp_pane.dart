@@ -32,6 +32,7 @@ class SftpPane extends StatefulWidget {
     this.backendOverride,
     this.pickLocalFileOverride,
     this.saveDownloadedFileOverride,
+    this.requestedDirectory,
   });
 
   final HostProfile host;
@@ -41,6 +42,7 @@ class SftpPane extends StatefulWidget {
   final VoidCallback? onReconnect;
   final void Function(String remotePath)? onTailInTerminal;
   final SftpBackend? backendOverride;
+  final ({String path, Object requestId})? requestedDirectory;
   final Future<PickedLocalFile?> Function()? pickLocalFileOverride;
   final Future<String> Function(File tempFile, String fileName)?
   saveDownloadedFileOverride;
@@ -60,6 +62,7 @@ class SftpPaneState extends State<SftpPane> {
   bool _notConnected = false;
   bool _loadError = false;
   String? _resumePath;
+  Object? _handledDirectoryRequest;
 
   bool _showHidden = false;
   SftpSortMode _sortMode = SftpSortMode.name;
@@ -82,6 +85,11 @@ class SftpPaneState extends State<SftpPane> {
         oldWidget.host.id != widget.host.id ||
         !oldWidget.host.hasSameConnectionAs(widget.host)) {
       _bindBackend(previous: oldWidget);
+    } else {
+      final requestedPath = _takeRequestedDirectory();
+      if (requestedPath != null) {
+        unawaited(_loadDirectory(path: requestedPath, fallbackToInitial: true));
+      }
     }
   }
 
@@ -124,10 +132,32 @@ class SftpPaneState extends State<SftpPane> {
     }
     _entries = const [];
     _xferLabel = null;
-    unawaited(_loadDirectory(path: _resumePath, initial: true));
+    final requestedPath = _takeRequestedDirectory();
+    unawaited(
+      _loadDirectory(
+        path: requestedPath ?? _resumePath,
+        initial: true,
+        fallbackToInitial: requestedPath != null,
+      ),
+    );
   }
 
-  Future<void> _loadDirectory({String? path, bool initial = false}) async {
+  String? _takeRequestedDirectory() {
+    final request = widget.requestedDirectory;
+    if (request == null ||
+        identical(request.requestId, _handledDirectoryRequest) ||
+        _connectedBackend == null) {
+      return null;
+    }
+    _handledDirectoryRequest = request.requestId;
+    return request.path;
+  }
+
+  Future<void> _loadDirectory({
+    String? path,
+    bool initial = false,
+    bool fallbackToInitial = false,
+  }) async {
     final generation = ++_listGeneration;
     final backend = _connectedBackend;
     setState(() {
@@ -155,6 +185,14 @@ class SftpPaneState extends State<SftpPane> {
     } catch (error) {
       if (!mounted || generation != _listGeneration) return;
       final disconnected = _connectedBackend == null;
+      final isAccessError =
+          error is SftpStatusError &&
+          (error.code == SftpStatusCode.permissionDenied ||
+              error.code == SftpStatusCode.noSuchFile);
+      if (!disconnected && fallbackToInitial && isAccessError) {
+        await _loadDirectory(initial: true);
+        return;
+      }
       final showCardError = !disconnected && (initial || _entries.isEmpty);
       setState(() {
         _loading = false;
@@ -162,10 +200,6 @@ class SftpPaneState extends State<SftpPane> {
         _loadError = showCardError;
       });
       if (path != null && !initial && !disconnected) {
-        final isAccessError =
-            error is SftpStatusError &&
-            (error.code == SftpStatusCode.permissionDenied ||
-                error.code == SftpStatusCode.noSuchFile);
         showTermxToast(
           context,
           isAccessError

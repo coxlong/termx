@@ -2,12 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:xterm3/xterm.dart'
+    show TerminalProgressReport, TerminalProgressState;
 
 import 'connection_credentials.dart';
 import 'host_store.dart';
 import 'key_vault.dart';
 import 'l10n/termx_l10n.dart';
 import 'monitor/server_monitor_sheet.dart';
+import 'platform/terminal_platform.dart';
 import 'settings_sheet.dart';
 import 'settings_store.dart';
 import 'sftp/log_tail_sheet.dart';
@@ -33,6 +36,7 @@ class WorkspaceTabSnapshot {
     required this.isConnected,
     required this.isConnecting,
     required this.previewLines,
+    this.remoteTitle,
   });
 
   final String tabId;
@@ -42,8 +46,9 @@ class WorkspaceTabSnapshot {
   final bool isConnected;
   final bool isConnecting;
   final List<String> previewLines;
+  final String? remoteTitle;
 
-  String get sessionLabel => tmuxSession ?? 'SSH';
+  String get sessionLabel => remoteTitle ?? tmuxSession ?? 'SSH';
   String get latestLine =>
       previewLines.isNotEmpty ? previewLines.last : host.address;
 }
@@ -83,17 +88,18 @@ class TerminalWorkspace extends StatefulWidget {
 }
 
 class _TerminalTab {
-  _TerminalTab(this.host, this.tmuxSession) : id = 'tab-${++_nextId}';
-
-  static int _nextId = 0;
+  _TerminalTab(this.host, this.tmuxSession) : id = HostProfile.newId();
 
   final String id;
   HostProfile host;
   String? tmuxSession;
   final pane = GlobalKey<TerminalPaneState>();
   TerminalPaneStatus status = TerminalPaneStatus.preparing;
+  String? remoteTitle;
+  ({bool running, int? exitCode})? shellCommand;
+  DateTime? lastTaskAlert;
 
-  String get sessionLabel => tmuxSession ?? 'SSH';
+  String get sessionLabel => remoteTitle ?? tmuxSession ?? 'SSH';
 }
 
 class _SafeDragTracker {
@@ -166,6 +172,12 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
   final _termDrag = _SafeDragTracker();
   final _sftpDrag = _SafeDragTracker();
   final _activeTermPointers = <int>{};
+  final _taskProgress =
+      <_TerminalTab, ({TerminalProgressReport report, DateTime startedAt})>{};
+  Timer? _progressUpdate;
+  Timer? _progressRefresh;
+  bool _progressPosted = false;
+  ({String tabId, String path, Object requestId})? _sftpDirectory;
 
   _TerminalTab? _active;
   String? _pendingMonitorTabId;
@@ -200,6 +212,7 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
             tab.status == TerminalPaneStatus.connecting ||
             tab.status == TerminalPaneStatus.preparing,
         previewLines: tab.pane.currentState?.extractPreviewLines() ?? const [],
+        remoteTitle: tab.remoteTitle,
       ),
   ];
 
@@ -224,11 +237,13 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
         tab.status = TerminalPaneStatus.disconnected;
       }
       tab.host = updated;
+      if (!updated.remoteNotifications) _taskProgress.remove(tab);
       changed = true;
     }
     if (changed && mounted) {
       setState(() {});
       _notifyTabsChanged();
+      _scheduleTaskProgress();
     }
   }
 
@@ -283,6 +298,8 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
     if (!hadTabs) return;
     final activeRemoved = _active?.host.id == hostId;
     _tabs.removeWhere((tab) => tab.host.id == hostId);
+    _taskProgress.removeWhere((tab, _) => tab.host.id == hostId);
+    _scheduleTaskProgress();
     if (activeRemoved && _pane == _WorkspacePane.sftp) {
       _setPane(_WorkspacePane.term, animate: false);
     }
@@ -299,6 +316,9 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
 
   @override
   void dispose() {
+    _progressUpdate?.cancel();
+    _progressRefresh?.cancel();
+    if (_progressPosted) unawaited(TerminalPlatform.clearProgress());
     _sftpSlide.dispose();
     _hostCredentials.clear();
     _pendingPrivateKeys.clear();
@@ -307,6 +327,89 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
   }
 
   void _notifyTabsChanged() => widget.onTabsChanged?.call();
+
+  void _onTaskProgress(_TerminalTab tab, TerminalProgressReport report) {
+    if (!_tabs.contains(tab) ||
+        !tab.host.remoteNotifications ||
+        tab.status != TerminalPaneStatus.connected) {
+      return;
+    }
+    if (report.state == TerminalProgressState.remove) {
+      _taskProgress.remove(tab);
+    } else {
+      final startedAt = _taskProgress[tab]?.startedAt ?? DateTime.now();
+      _taskProgress[tab] = (report: report, startedAt: startedAt);
+    }
+    _scheduleTaskProgress();
+  }
+
+  void _scheduleTaskProgress() {
+    if (_taskProgress.isEmpty) {
+      _progressUpdate?.cancel();
+      _progressUpdate = null;
+      _progressRefresh?.cancel();
+      _progressRefresh = null;
+      if (_progressPosted) unawaited(TerminalPlatform.clearProgress());
+      _progressPosted = false;
+      return;
+    }
+    _progressUpdate ??= Timer(const Duration(milliseconds: 500), () {
+      _progressUpdate = null;
+      _publishTaskProgress();
+    });
+    _progressRefresh ??= Timer.periodic(
+      const Duration(minutes: 1),
+      (_) => _publishTaskProgress(),
+    );
+  }
+
+  void _publishTaskProgress() {
+    if (!mounted || _taskProgress.isEmpty) return;
+    final entry = _taskProgress.entries.last;
+    final l10n = context.l10n;
+    final state = entry.value.report.state;
+    final text = switch (state) {
+      TerminalProgressState.pause => l10n.remoteTaskPaused,
+      TerminalProgressState.error => l10n.remoteTaskError,
+      _ => l10n.remoteTaskRunning,
+    };
+    _progressPosted = true;
+    unawaited(
+      TerminalPlatform.showProgress(
+        tabId: entry.key.id,
+        title: entry.key.remoteTitle ?? entry.key.host.name,
+        text: text,
+        publicText: text,
+        startedAt: entry.value.startedAt,
+        progress: entry.value.report.progress,
+        running:
+            state == TerminalProgressState.set ||
+            state == TerminalProgressState.indeterminate,
+      ),
+    );
+  }
+
+  void _onTaskAlert(_TerminalTab tab, String title, String body) {
+    if (!_tabs.contains(tab) ||
+        !tab.host.remoteNotifications ||
+        tab.status != TerminalPaneStatus.connected ||
+        (title.isEmpty && body.isEmpty)) {
+      return;
+    }
+    final now = DateTime.now();
+    final last = tab.lastTaskAlert;
+    if (last != null && now.difference(last) < const Duration(seconds: 2))
+      return;
+    tab.lastTaskAlert = now;
+    unawaited(
+      TerminalPlatform.showAlert(
+        tabId: tab.id,
+        title: title.isEmpty ? tab.host.name : title,
+        text: body,
+        publicText: context.l10n.remoteTaskUpdate,
+      ),
+    );
+  }
 
   void openHost(HostProfile host) {
     _pendingMonitorTabId = null;
@@ -325,6 +428,8 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
     _setPane(_WorkspacePane.term, animate: false);
     _select(tab);
   }
+
+  bool hasTab(String tabId) => _tabs.any((tab) => tab.id == tabId);
 
   void openHostSession(HostProfile host, String? tmuxSession) {
     _pendingMonitorTabId = null;
@@ -499,6 +604,8 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
     if (_pendingMonitorTabId == tab.id) _pendingMonitorTabId = null;
     final wasActive = identical(_active, tab);
     _tabs.removeAt(index);
+    _taskProgress.remove(tab);
+    _scheduleTaskProgress();
     final hostStillOpen = _tabs.any((other) => other.host.id == tab.host.id);
     if (!hostStillOpen) {
       _hostCredentials.remove(tab.host.id);
@@ -522,6 +629,12 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
   void _onPaneStatusChanged(_TerminalTab tab, TerminalPaneStatus status) {
     if (tab.status == status) return;
     tab.status = status;
+    if (status != TerminalPaneStatus.connected) {
+      tab.remoteTitle = null;
+      tab.shellCommand = null;
+      tab.lastTaskAlert = null;
+      if (_taskProgress.remove(tab) != null) _scheduleTaskProgress();
+    }
     if (status == TerminalPaneStatus.connected) {
       widget.onHostConnected?.call(tab.host);
       if (_pendingMonitorTabId == tab.id &&
@@ -552,8 +665,16 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
 
   void _setPane(_WorkspacePane next, {bool animate = true}) {
     if (next == _WorkspacePane.sftp) {
-      _active?.pane.currentState?.closeSoftKeyboard();
-      if (_active != null) _sftpOpenedHostIds.add(_active!.host.id);
+      final active = _active;
+      if (active != null) {
+        final terminal = active.pane.currentState;
+        terminal?.closeSoftKeyboard();
+        _sftpOpenedHostIds.add(active.host.id);
+        final path = terminal?.reportedDirectory;
+        _sftpDirectory = path == null
+            ? null
+            : (tabId: active.id, path: path, requestId: Object());
+      }
     }
     setState(() => _pane = next);
     final target = next == _WorkspacePane.sftp ? 1.0 : 0.0;
@@ -1103,26 +1224,14 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                           brightness: null,
                           colorway: settings.colorway,
                           child: TickerMode(
-                          enabled: sftpVisible && widget.isVisible,
-                          child: Transform.translate(
-                            offset: Offset((1.0 - sftpP) * screenW, 0),
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                boxShadow: sftpP < 0.99
-                                    ? palette.sftpDragShadow
-                                    : null,
-                              ),
-                              child: Listener(
-                                behavior: HitTestBehavior.translucent,
-                                onPointerDown: (e) =>
-                                    _onSftpPointerDown(e, screenW, topSafe),
-                                onPointerMove: (e) =>
-                                    _onSftpPointerMove(e, screenW),
-                                onPointerUp: _onSftpPointerEnd,
-                                onPointerCancel: _onSftpPointerEnd,
-                                child: SftpPane(
-                                  key: ValueKey('sftp-${active.host.id}'),
-                                  host: active.host,
+                            enabled: sftpVisible && widget.isVisible,
+                            child: Transform.translate(
+                              offset: Offset((1.0 - sftpP) * screenW, 0),
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  boxShadow: sftpP < 0.99
+                                      ? palette.sftpDragShadow
+                                      : null,
                                   lease: _stableSftpLeaseFor(
                                     active.host,
                                     active,
@@ -1174,6 +1283,16 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
     final ring = active != null ? _swipeRingFor(active) : const <_TerminalTab>[];
     final activeIdx = active != null ? ring.indexOf(active) : -1;
     final isLive = active?.status == TerminalPaneStatus.connected;
+    final shellCommand = active?.shellCommand;
+    final shellLabel = switch (shellCommand) {
+      (running: true, exitCode: _) => l10n.shellCommandRunning,
+      (running: false, exitCode: null) => l10n.shellCommandFinished,
+      (running: false, exitCode: 0) => l10n.shellCommandSucceeded,
+      (running: false, exitCode: final int code) => l10n.shellCommandFailed(
+        code,
+      ),
+      null => null,
+    };
     final isConnecting =
         active?.status == TerminalPaneStatus.connecting ||
         active?.status == TerminalPaneStatus.preparing;
@@ -1251,36 +1370,71 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                             : TermxPressable(
                                 pressedScale: 0.96,
                                 child: Container(
-                                height: TermxSizes.ctrl,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: TermxSpacing.s3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: chrome.dock,
-                                  borderRadius: TermxRadius.brPill,
-                                  border: Border.all(color: chrome.line),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    TermxLiveDot(
-                                      color: isLive
-                                          ? chrome.user
-                                          : isConnecting
-                                          ? chrome.warn
-                                          : chrome.err,
-                                      size: TermxSizes.dotSm,
-                                    ),
-                                    const SizedBox(width: TermxSpacing.s15),
-                                    Flexible(
-                                      flex: 3,
-                                      child: Text(
-                                        active.host.name,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TermxTypography.sub(
-                                          chrome.chrome,
-                                          weight: FontWeight.w600,
+                                  height: TermxSizes.ctrl,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: TermxSpacing.s3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: chrome.dock,
+                                    borderRadius: TermxRadius.brPill,
+                                    border: Border.all(color: chrome.line),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      TermxLiveDot(
+                                        color: isLive
+                                            ? chrome.user
+                                            : isConnecting
+                                            ? chrome.warn
+                                            : chrome.err,
+                                        size: TermxSizes.dotSm,
+                                      ),
+                                      const SizedBox(width: TermxSpacing.s15),
+                                      if (shellLabel != null &&
+                                          shellCommand != null) ...[
+                                        Tooltip(
+                                          message: shellLabel,
+                                          child: Icon(
+                                            shellCommand.running
+                                                ? Icons.timelapse
+                                                : switch (shellCommand
+                                                      .exitCode) {
+                                                    0 => Icons.check,
+                                                    null => Icons.terminal,
+                                                    _ => Icons.error_outline,
+                                                  },
+                                            size: TermxSizes.iconSm,
+                                            color:
+                                                shellCommand.exitCode != null &&
+                                                    shellCommand.exitCode != 0
+                                                ? chrome.err
+                                                : chrome.chromeMuted,
+                                          ),
+                                        ),
+                                        const SizedBox(width: TermxSpacing.s15),
+                                      ],
+                                      Flexible(
+                                        flex: 3,
+                                        child: Text(
+                                          active.host.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TermxTypography.sub(
+                                            chrome.chrome,
+                                            weight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: TermxSpacing.s15,
+                                        ),
+                                        child: Text(
+                                          '/',
+                                          style: TermxTypography.meta(
+                                            chrome.chromeSubtle,
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -1474,6 +1628,24 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                         onOpenSftp: () => _setPane(_WorkspacePane.sftp),
                         onStatusChanged: (status) =>
                             _onPaneStatusChanged(tab, status),
+                        onTitleChanged: (title) {
+                          final next = title.isEmpty ? null : title;
+                          if (next == tab.remoteTitle) return;
+                          setState(() => tab.remoteTitle = next);
+                          _notifyTabsChanged();
+                          if (_taskProgress.containsKey(tab))
+                            _scheduleTaskProgress();
+                        },
+                        onShellCommandChanged: (running, exitCode) {
+                          final next = (running: running, exitCode: exitCode);
+                          if (next != tab.shellCommand) {
+                            setState(() => tab.shellCommand = next);
+                          }
+                        },
+                        onTaskProgress: (report) =>
+                            _onTaskProgress(tab, report),
+                        onTaskAlert: (title, body) =>
+                            _onTaskAlert(tab, title, body),
                         onCloseTab: () => _close(tab),
                         onOpenPlainShell: tab.tmuxSession == null
                             ? null

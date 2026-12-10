@@ -98,6 +98,20 @@ class TermxL10n {
   String get keepScreenOnSubtitle =>
       _t('在终端界面保持屏幕不自动熄灭', 'Prevent screen sleep in terminal');
   String get backgroundKeepAlive => _t('后台连接保活', 'Background Keep-Alive');
+  String get remoteTaskNotifications =>
+      _t('远端任务通知', 'Remote task notifications');
+  String get remoteTaskNotificationsHint =>
+      _t('允许此主机发送任务进度和提醒', 'Allow progress and alerts from this host');
+  String get remoteTaskRunning => _t('远端任务运行中', 'Remote task running');
+  String get remoteTaskPaused => _t('远端任务已暂停', 'Remote task paused');
+  String get remoteTaskError => _t('远端任务出错', 'Remote task error');
+  String get remoteTaskUpdate => _t('远端任务有更新', 'Remote task update');
+  String get shellCommandRunning => _t('命令运行中', 'Command running');
+  String get shellCommandFinished => _t('命令已结束', 'Command finished');
+  String get shellCommandSucceeded => _t('上一条命令成功', 'Last command succeeded');
+  String shellCommandFailed(int code) =>
+      _t('上一条命令退出码 $code', 'Last command exited with code $code');
+  String get cannotOpenTerminalLink => _t('无法打开链接', 'Could not open link');
   String get backgroundKeepAliveSubtitle => _t(
     '活跃连接期间常驻静默通知，降低后台断连风险',
     'Silent notification while connected to reduce drops',

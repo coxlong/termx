@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="terminal_progress_channel">远端任务进度</string>
+    <string name="terminal_alert_channel">远端任务提醒</string>
+</resources>
