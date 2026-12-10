@@ -398,8 +398,9 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
     }
     final now = DateTime.now();
     final last = tab.lastTaskAlert;
-    if (last != null && now.difference(last) < const Duration(seconds: 2))
+    if (last != null && now.difference(last) < const Duration(seconds: 2)) {
       return;
+    }
     tab.lastTaskAlert = now;
     unawaited(
       TerminalPlatform.showAlert(
@@ -1224,13 +1225,32 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                           brightness: null,
                           colorway: settings.colorway,
                           child: TickerMode(
-                            enabled: sftpVisible && widget.isVisible,
-                            child: Transform.translate(
-                              offset: Offset((1.0 - sftpP) * screenW, 0),
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  boxShadow: sftpP < 0.99
-                                      ? palette.sftpDragShadow
+                          enabled: sftpVisible && widget.isVisible,
+                          child: Transform.translate(
+                            offset: Offset((1.0 - sftpP) * screenW, 0),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                boxShadow: sftpP < 0.99
+                                    ? palette.sftpDragShadow
+                                    : null,
+                              ),
+                              child: Listener(
+                                behavior: HitTestBehavior.translucent,
+                                onPointerDown: (e) =>
+                                    _onSftpPointerDown(e, screenW, topSafe),
+                                onPointerMove: (e) =>
+                                    _onSftpPointerMove(e, screenW),
+                                onPointerUp: _onSftpPointerEnd,
+                                onPointerCancel: _onSftpPointerEnd,
+                                child: SftpPane(
+                                  key: ValueKey('sftp-${active.host.id}'),
+                                  host: active.host,
+                                  requestedDirectory:
+                                      _sftpDirectory?.tabId == active.id
+                                      ? (
+                                          path: _sftpDirectory!.path,
+                                          requestId: _sftpDirectory!.requestId,
+                                        )
                                       : null,
                                   lease: _stableSftpLeaseFor(
                                     active.host,
@@ -1288,9 +1308,7 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
       (running: true, exitCode: _) => l10n.shellCommandRunning,
       (running: false, exitCode: null) => l10n.shellCommandFinished,
       (running: false, exitCode: 0) => l10n.shellCommandSucceeded,
-      (running: false, exitCode: final int code) => l10n.shellCommandFailed(
-        code,
-      ),
+      (running: false, exitCode: final int code) => l10n.shellCommandFailed(code),
       null => null,
     };
     final isConnecting =
@@ -1370,71 +1388,55 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                             : TermxPressable(
                                 pressedScale: 0.96,
                                 child: Container(
-                                  height: TermxSizes.ctrl,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: TermxSpacing.s3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: chrome.dock,
-                                    borderRadius: TermxRadius.brPill,
-                                    border: Border.all(color: chrome.line),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      TermxLiveDot(
-                                        color: isLive
-                                            ? chrome.user
-                                            : isConnecting
-                                            ? chrome.warn
-                                            : chrome.err,
-                                        size: TermxSizes.dotSm,
+                                height: TermxSizes.ctrl,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: TermxSpacing.s3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: chrome.dock,
+                                  borderRadius: TermxRadius.brPill,
+                                  border: Border.all(color: chrome.line),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    TermxLiveDot(
+                                      color: isLive
+                                          ? chrome.user
+                                          : isConnecting
+                                          ? chrome.warn
+                                          : chrome.err,
+                                      size: TermxSizes.dotSm,
+                                    ),
+                                    const SizedBox(width: TermxSpacing.s15),
+                                    if (shellLabel != null && shellCommand != null) ...[
+                                      Tooltip(
+                                        message: shellLabel,
+                                        child: Icon(
+                                          shellCommand.running
+                                              ? Icons.timelapse
+                                              : switch (shellCommand.exitCode) {
+                                                  0 => Icons.check,
+                                                  null => Icons.terminal,
+                                                  _ => Icons.error_outline,
+                                                },
+                                          size: TermxSizes.iconSm,
+                                          color: (shellCommand.exitCode ?? 0) != 0
+                                              ? chrome.err
+                                              : chrome.chromeMuted,
+                                        ),
                                       ),
                                       const SizedBox(width: TermxSpacing.s15),
-                                      if (shellLabel != null &&
-                                          shellCommand != null) ...[
-                                        Tooltip(
-                                          message: shellLabel,
-                                          child: Icon(
-                                            shellCommand.running
-                                                ? Icons.timelapse
-                                                : switch (shellCommand
-                                                      .exitCode) {
-                                                    0 => Icons.check,
-                                                    null => Icons.terminal,
-                                                    _ => Icons.error_outline,
-                                                  },
-                                            size: TermxSizes.iconSm,
-                                            color:
-                                                shellCommand.exitCode != null &&
-                                                    shellCommand.exitCode != 0
-                                                ? chrome.err
-                                                : chrome.chromeMuted,
-                                          ),
-                                        ),
-                                        const SizedBox(width: TermxSpacing.s15),
-                                      ],
-                                      Flexible(
-                                        flex: 3,
-                                        child: Text(
-                                          active.host.name,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TermxTypography.sub(
-                                            chrome.chrome,
-                                            weight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ),
-                                      Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: TermxSpacing.s15,
-                                        ),
-                                        child: Text(
-                                          '/',
-                                          style: TermxTypography.meta(
-                                            chrome.chromeSubtle,
-                                          ),
+                                    ],
+                                    Flexible(
+                                      flex: 3,
+                                      child: Text(
+                                        active.host.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TermxTypography.sub(
+                                          chrome.chrome,
+                                          weight: FontWeight.w600,
                                         ),
                                       ),
                                     ),
@@ -1633,8 +1635,9 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                           if (next == tab.remoteTitle) return;
                           setState(() => tab.remoteTitle = next);
                           _notifyTabsChanged();
-                          if (_taskProgress.containsKey(tab))
+                          if (_taskProgress.containsKey(tab)) {
                             _scheduleTaskProgress();
+                          }
                         },
                         onShellCommandChanged: (running, exitCode) {
                           final next = (running: running, exitCode: exitCode);
