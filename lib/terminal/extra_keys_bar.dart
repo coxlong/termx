@@ -382,10 +382,6 @@ class _KeyCap extends StatelessWidget {
                       ? TermxSpacing.s15
                       : TermxSpacing.s25,
                 ),
-                decoration: BoxDecoration(
-                  borderRadius: TermxRadius.brXs,
-                  border: Border.all(color: chrome.line),
-                ),
                 alignment: Alignment.center,
                 child: icon != null
                     ? Icon(icon, size: iconSize ?? TermxSizes.iconBar, color: fg)
@@ -393,7 +389,7 @@ class _KeyCap extends StatelessWidget {
                         label!,
                         style: TermxTypography.mono(
                           fontSize: TermxTypography.codeSize,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w600,
                           color: fg,
                         ),
                       ),
@@ -465,7 +461,7 @@ class _ModifierKeyCap extends StatelessWidget {
                   color: bg,
                   borderRadius: TermxRadius.brXs,
                   border: Border.all(
-                    color: isArmed ? chrome.accent : chrome.line,
+                    color: isArmed ? chrome.accent : Colors.transparent,
                     width: isArmed ? 1.5 : 1,
                   ),
                 ),
@@ -477,7 +473,7 @@ class _ModifierKeyCap extends StatelessWidget {
                       label,
                       style: TermxTypography.mono(
                         fontSize: TermxTypography.codeSize,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w600,
                         color: fg,
                       ),
                     ),

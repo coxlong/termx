@@ -237,8 +237,7 @@ class MainActivity : FlutterActivity() {
     private fun copyUriToCache(uri: Uri): Map<String, Any> {
         val displayName = resolveDisplayName(uri)
         val dir = File(cacheDir, "termx-uploads").apply { mkdirs() }
-        val safeName = displayName.replace(Regex("[/\\\\]"), "_")
-        val outFile = File(dir, "${System.currentTimeMillis()}_$safeName")
+        val outFile = File.createTempFile("upload-", ".tmp", dir)
         try {
             contentResolver.openInputStream(uri)?.use { input ->
                 FileOutputStream(outFile).use { output -> input.copyTo(output, 64 * 1024) }

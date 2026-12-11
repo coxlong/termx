@@ -190,7 +190,6 @@ class _SwitcherHostCard extends StatelessWidget {
                             ? palette.accentSoft
                             : palette.card,
                         borderRadius: TermxRadius.brPill,
-                        boxShadow: palette.isDark ? null : palette.cardShadow,
                       ),
                       alignment: Alignment.center,
                       child: Text(

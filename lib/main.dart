@@ -86,6 +86,7 @@ class _MainAppState extends State<MainApp> {
           theme: TermxTheme.light(colorway),
           darkTheme: TermxTheme.dark(colorway),
           themeMode: settings.themeMode,
+          themeAnimationDuration: TermxMotion.of(context, TermxMotion.fast),
           builder: (context, child) {
             final brightness = Theme.of(context).brightness;
             return TermxHapticsScope(

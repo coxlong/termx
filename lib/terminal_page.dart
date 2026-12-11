@@ -26,7 +26,7 @@ import 'ui/common_widgets.dart';
 
 enum _WorkspacePane { term, sftp }
 
-/// Live snapshot of an open tab for Home's Living Terminal Hero & chips.
+/// Session details displayed in the workspace.
 class WorkspaceTabSnapshot {
   const WorkspaceTabSnapshot({
     required this.tabId,
@@ -167,7 +167,7 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
   final _hostCredentials =
       <String, ({HostProfile host, ConnectionCredentials credentials})>{};
   final _pendingPrivateKeys = <String, ({HostProfile host, String pem})>{};
-  final _sftpOpenedHostIds = <String>{};
+  final _filePanes = <String, GlobalKey<SftpPaneState>>{};
   final _sftpLeaseByHost = <String, SshClientLease>{};
   final _termDrag = _SafeDragTracker();
   final _sftpDrag = _SafeDragTracker();
@@ -194,6 +194,11 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
   /// Handles Android/system Back inside the workspace before exiting to Home.
   bool handleBack() {
     if (_pane == _WorkspacePane.sftp) {
+      if (_filePanes[_active?.host.id]?.currentState
+              ?.backInDirectoryHistory() ==
+          true) {
+        return true;
+      }
       _setPane(_WorkspacePane.term);
       return true;
     }
@@ -292,7 +297,7 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
   void closeHostTabs(String hostId) {
     _hostCredentials.remove(hostId);
     _pendingPrivateKeys.remove(hostId);
-    _sftpOpenedHostIds.remove(hostId);
+    _filePanes.remove(hostId);
     _sftpLeaseByHost.remove(hostId);
     final hadTabs = _tabs.any((tab) => tab.host.id == hostId);
     if (!hadTabs) return;
@@ -497,7 +502,6 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
         reuseSshTab: true,
       );
     }
-    _sftpOpenedHostIds.add(host.id);
     _setPane(_WorkspacePane.sftp);
   }
 
@@ -611,7 +615,7 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
     if (!hostStillOpen) {
       _hostCredentials.remove(tab.host.id);
       _pendingPrivateKeys.remove(tab.host.id);
-      _sftpOpenedHostIds.remove(tab.host.id);
+      _filePanes.remove(tab.host.id);
       _sftpLeaseByHost.remove(tab.host.id);
       if (wasActive && _pane == _WorkspacePane.sftp) {
         _setPane(_WorkspacePane.term, animate: false);
@@ -665,16 +669,18 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
   }
 
   void _setPane(_WorkspacePane next, {bool animate = true}) {
-    if (next == _WorkspacePane.sftp) {
+    if (next == _WorkspacePane.sftp && _pane != next) {
       final active = _active;
       if (active != null) {
         final terminal = active.pane.currentState;
         terminal?.closeSoftKeyboard();
-        _sftpOpenedHostIds.add(active.host.id);
+        _filePanes.putIfAbsent(active.host.id, GlobalKey<SftpPaneState>.new);
         final path = terminal?.reportedDirectory;
-        _sftpDirectory = path == null
-            ? null
-            : (tabId: active.id, path: path, requestId: Object());
+        if (path != null &&
+            (_sftpDirectory?.path != path ||
+                _sftpDirectory?.tabId != active.id)) {
+          _sftpDirectory = (tabId: active.id, path: path, requestId: Object());
+        }
       }
     }
     setState(() => _pane = next);
@@ -685,11 +691,7 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
     if (dur == Duration.zero) {
       _sftpSlide.value = target;
     } else {
-      _sftpSlide.animateTo(
-        target,
-        duration: dur,
-        curve: TermxMotion.ease,
-      );
+      _sftpSlide.animateTo(target, duration: dur, curve: TermxMotion.ease);
     }
   }
 
@@ -870,7 +872,8 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
         builder: (sheetCtx, _) {
           final l10n = sheetCtx.l10n;
           final palette = TermxPalette.of(sheetCtx);
-          final showExtraKeys = widget.settingsController.settings.showExtraKeys;
+          final showExtraKeys =
+              widget.settingsController.settings.showExtraKeys;
           final isConnected = active.status == TerminalPaneStatus.connected;
           final hasTmux = active.tmuxSession != null;
           return TermxSheetFrame(
@@ -885,8 +888,8 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                       child: TermxQuickActionTile(
                         icon: Icons.add_rounded,
                         label: l10n.newSession,
-                        iconBg: palette.accentSoft,
-                        iconColor: palette.accent,
+                        iconBg: palette.chipBg,
+                        iconColor: palette.ink2,
                         onTap: () {
                           Navigator.pop(sheetCtx);
                           unawaited(openNewSessionForHost(active.host));
@@ -898,8 +901,8 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                       child: TermxQuickActionTile(
                         icon: Icons.monitor_heart_rounded,
                         label: l10n.serverMonitor,
-                        iconBg: palette.liveSoft,
-                        iconColor: palette.okInk,
+                        iconBg: palette.chipBg,
+                        iconColor: palette.ink2,
                         onTap: () {
                           Navigator.pop(sheetCtx);
                           _openMonitorSheet();
@@ -911,8 +914,8 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                       child: TermxQuickActionTile(
                         icon: Icons.folder_rounded,
                         label: l10n.fileManager,
-                        iconBg: palette.accentSoft,
-                        iconColor: palette.accent,
+                        iconBg: palette.chipBg,
+                        iconColor: palette.ink2,
                         onTap: () {
                           Navigator.pop(sheetCtx);
                           _setPane(_WorkspacePane.sftp);
@@ -973,8 +976,9 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                         size: TermxSizes.iconMd,
                         color: palette.ink2,
                       ),
-                      onTap: () => widget.settingsController
-                          .setShowExtraKeys(!showExtraKeys),
+                      onTap: () => widget.settingsController.setShowExtraKeys(
+                        !showExtraKeys,
+                      ),
                       trailing: TermxSpringSwitch(
                         value: showExtraKeys,
                         onChanged: widget.settingsController.setShowExtraKeys,
@@ -987,22 +991,22 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                         size: TermxSizes.iconMd,
                         color: palette.ink2,
                       ),
-                        onTap: () {
-                          Navigator.pop(sheetCtx);
-                          unawaited(
-                            showSettingsSheet(
-                              context,
-                              controller: widget.settingsController,
-                              adaptToTerminal: true,
-                              keyVault: widget.keyVault,
-                              vaultKeyCount: widget.vaultKeyCount,
-                              onVaultChanged: widget.onVaultChanged,
-                              getHosts: () => widget.hosts,
-                              onImportHosts: widget.onImportHosts,
-                              brightnessOverride: _terminalSheetBrightness(),
-                            ),
-                          );
-                        },
+                      onTap: () {
+                        Navigator.pop(sheetCtx);
+                        unawaited(
+                          showSettingsSheet(
+                            context,
+                            controller: widget.settingsController,
+                            adaptToTerminal: true,
+                            keyVault: widget.keyVault,
+                            vaultKeyCount: widget.vaultKeyCount,
+                            onVaultChanged: widget.onVaultChanged,
+                            getHosts: () => widget.hosts,
+                            onImportHosts: widget.onImportHosts,
+                            brightnessOverride: _terminalSheetBrightness(),
+                          ),
+                        );
+                      },
                     ),
                   ],
                 ),
@@ -1110,7 +1114,6 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
     // rightwards never dismisses the SFTP pane.
     if (e.localPosition.dy < topSafe + TermxSizes.topBar + 68) return;
     _sftpDrag.start(e.pointer, e.position, screenW);
-    if (_sftpDrag.tracking) _sftpSlide.stop();
   }
 
   void _onSftpPointerMove(PointerMoveEvent e, double screenW) {
@@ -1125,7 +1128,9 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
     _sftpDrag.reset();
     if (wasLocked) {
       _setPane(
-        _sftpSlide.value < 0.72 ? _WorkspacePane.term : _WorkspacePane.sftp,
+        e is! PointerCancelEvent && _sftpSlide.value < 0.72
+            ? _WorkspacePane.term
+            : _WorkspacePane.sftp,
       );
     }
   }
@@ -1136,7 +1141,6 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
       listenable: widget.settingsController,
       builder: (context, _) {
         final settings = widget.settingsController.settings;
-        final palette = TermxPalette.of(context);
         final appBrightness = Theme.of(context).brightness;
         final chrome = settings.terminalPalette.resolveChrome(
           appBrightness,
@@ -1146,12 +1150,15 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
         final activeConnected = active?.status == TerminalPaneStatus.connected;
         final screenW = MediaQuery.sizeOf(context).width;
         final topSafe = MediaQuery.paddingOf(context).top;
-        final showSftpMounted =
-            active != null && _sftpOpenedHostIds.contains(active.host.id);
-        final activeConnecting =
-            active != null &&
-            (active.status == TerminalPaneStatus.connecting ||
-                active.status == TerminalPaneStatus.preparing);
+        final fileTabs = <String, _TerminalTab>{};
+        for (final tab in _tabs) {
+          if (_filePanes.containsKey(tab.host.id)) {
+            fileTabs.putIfAbsent(tab.host.id, () => tab);
+          }
+        }
+        if (active != null && _filePanes.containsKey(active.host.id)) {
+          fileTabs[active.host.id] = active;
+        }
 
         return AnnotatedRegion<SystemUiOverlayStyle>(
           value: _pane == _WorkspacePane.sftp
@@ -1175,122 +1182,101 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
           child: Scaffold(
             backgroundColor: chrome.bg,
             resizeToAvoidBottomInset: true,
-            body: AnimatedBuilder(
-              animation: _sftpSlide,
-              builder: (context, _) {
-                final sftpP = _sftpSlide.value.clamp(0.0, 1.0);
-                final sftpVisible = sftpP > 0.001;
-                final termScale = 1.0 - sftpP * 0.04;
-                final termShiftX = -sftpP * 18.0;
-                final termOpacity = 1.0 - sftpP * 0.35;
-
-                return Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    IgnorePointer(
-                      ignoring: sftpP > 0.2,
+            body: Stack(
+              fit: StackFit.expand,
+              children: [
+                ExcludeFocus(
+                  excluding: _pane == _WorkspacePane.sftp,
+                  child: ExcludeSemantics(
+                    excluding: _pane == _WorkspacePane.sftp,
+                    child: IgnorePointer(
+                      ignoring: _pane == _WorkspacePane.sftp,
                       child: TermxSheetBrightnessScope(
                         brightness: chrome.brightness,
                         colorway: settings.colorway,
-                        child: Opacity(
-                          opacity: termOpacity,
-                          child: Transform.translate(
-                            offset: Offset(termShiftX, 0),
-                            child: Transform.scale(
-                              scale: termScale,
-                              child: SafeArea(
-                                bottom: false,
-                                child: Column(
-                                  children: [
-                                    _buildSlimTopBar(chrome, active),
-                                    Expanded(
-                                      child: _buildTerminalStage(
-                                        chrome,
-                                        active,
-                                        screenW,
-                                      ),
-                                    ),
-                                  ],
+                        child: SafeArea(
+                          bottom: false,
+                          child: Column(
+                            children: [
+                              _buildSlimTopBar(chrome, active),
+                              Expanded(
+                                child: _buildTerminalStage(
+                                  chrome,
+                                  active,
+                                  screenW,
                                 ),
                               ),
-                            ),
+                            ],
                           ),
                         ),
                       ),
                     ),
-                    if (showSftpMounted)
-                      Offstage(
-                        offstage: !sftpVisible,
-                        child: TermxSheetBrightnessScope(
-                          brightness: null,
-                          colorway: settings.colorway,
-                          child: TickerMode(
-                          enabled: sftpVisible && widget.isVisible,
-                          child: Transform.translate(
-                            offset: Offset((1.0 - sftpP) * screenW, 0),
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                boxShadow: sftpP < 0.99
-                                    ? palette.sftpDragShadow
-                                    : null,
+                  ),
+                ),
+                for (final tab in fileTabs.values)
+                  AnimatedBuilder(
+                    key: ValueKey(tab.host.id),
+                    animation: _sftpSlide,
+                    child: TermxSheetBrightnessScope(
+                      brightness: null,
+                      colorway: settings.colorway,
+                      child: Listener(
+                        behavior: HitTestBehavior.translucent,
+                        onPointerDown: (e) =>
+                            _onSftpPointerDown(e, screenW, topSafe),
+                        onPointerMove: (e) => _onSftpPointerMove(e, screenW),
+                        onPointerUp: _onSftpPointerEnd,
+                        onPointerCancel: _onSftpPointerEnd,
+                        child: SftpPane(
+                          key: _filePanes[tab.host.id],
+                          host: tab.host,
+                          requestedDirectory: _sftpDirectory?.tabId == tab.id
+                              ? (
+                                  path: _sftpDirectory!.path,
+                                  requestId: _sftpDirectory!.requestId,
+                                )
+                              : null,
+                          lease: _stableSftpLeaseFor(tab.host, tab),
+                          isConnecting:
+                              tab.status == TerminalPaneStatus.connecting ||
+                              tab.status == TerminalPaneStatus.preparing,
+                          onBackToTerminal: () => _setPane(_WorkspacePane.term),
+                          onReconnect: () => tab.pane.currentState?.reconnect(),
+                          onTailInTerminal: (remotePath) {
+                            final lease = _stableSftpLeaseFor(tab.host, tab);
+                            if (lease == null || !lease.isAlive) {
+                              showTermxToast(
+                                context,
+                                context.l10n.sftpOfflineCannotTail,
+                              );
+                              return;
+                            }
+                            unawaited(
+                              showLogTailSheet(
+                                context,
+                                lease: lease,
+                                path: remotePath,
                               ),
-                              child: Listener(
-                                behavior: HitTestBehavior.translucent,
-                                onPointerDown: (e) =>
-                                    _onSftpPointerDown(e, screenW, topSafe),
-                                onPointerMove: (e) =>
-                                    _onSftpPointerMove(e, screenW),
-                                onPointerUp: _onSftpPointerEnd,
-                                onPointerCancel: _onSftpPointerEnd,
-                                child: SftpPane(
-                                  key: ValueKey('sftp-${active.host.id}'),
-                                  host: active.host,
-                                  requestedDirectory:
-                                      _sftpDirectory?.tabId == active.id
-                                      ? (
-                                          path: _sftpDirectory!.path,
-                                          requestId: _sftpDirectory!.requestId,
-                                        )
-                                      : null,
-                                  lease: _stableSftpLeaseFor(
-                                    active.host,
-                                    active,
-                                  ),
-                                  isConnecting: activeConnecting,
-                                  onBackToTerminal: () =>
-                                      _setPane(_WorkspacePane.term),
-                                  onReconnect: () =>
-                                      active.pane.currentState?.reconnect(),
-                                  onTailInTerminal: (remotePath) {
-                                    final lease = _stableSftpLeaseFor(
-                                      active.host,
-                                      active,
-                                    );
-                                    if (lease == null || !lease.isAlive) {
-                                      showTermxToast(
-                                        context,
-                                        context.l10n.sftpOfflineCannotTail,
-                                      );
-                                      return;
-                                    }
-                                    unawaited(
-                                      showLogTailSheet(
-                                        context,
-                                        lease: lease,
-                                        path: remotePath,
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ),
-                            ),
-                          ),
+                            );
+                          },
                         ),
                       ),
-                      ),
-                  ],
-                );
-              },
+                    ),
+                    builder: (context, child) {
+                      final visible =
+                          active?.host.id == tab.host.id &&
+                          _sftpSlide.value > 0;
+                      return Visibility(
+                        visible: visible,
+                        maintainState: true,
+                        child: Transform.translate(
+                          offset: Offset((1 - _sftpSlide.value) * screenW, 0),
+                          child: child,
+                        ),
+                      );
+                    },
+                  ),
+              ],
             ),
           ),
         );
@@ -1300,258 +1286,189 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
 
   Widget _buildSlimTopBar(TermxTerminalChrome chrome, _TerminalTab? active) {
     final l10n = context.l10n;
-    final ring = active != null ? _swipeRingFor(active) : const <_TerminalTab>[];
-    final activeIdx = active != null ? ring.indexOf(active) : -1;
-    final isLive = active?.status == TerminalPaneStatus.connected;
     final shellCommand = active?.shellCommand;
     final shellLabel = switch (shellCommand) {
       (running: true, exitCode: _) => l10n.shellCommandRunning,
       (running: false, exitCode: null) => l10n.shellCommandFinished,
       (running: false, exitCode: 0) => l10n.shellCommandSucceeded,
-      (running: false, exitCode: final int code) => l10n.shellCommandFailed(code),
+      (running: false, exitCode: final int code) => l10n.shellCommandFailed(
+        code,
+      ),
       null => null,
     };
-    final isConnecting =
-        active?.status == TerminalPaneStatus.connecting ||
-        active?.status == TerminalPaneStatus.preparing;
 
-    return Theme(
-      data: Theme.of(context).copyWith(brightness: chrome.brightness),
-      child: Material(
-        color: chrome.bg,
+    Widget action(IconData icon, String label, VoidCallback? onTap) => Tooltip(
+      message: label,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: TermxRadius.brSm,
+        focusColor: chrome.dockActive,
+        child: SizedBox.square(
+          dimension: TermxSizes.topBar,
+          child: Icon(
+            icon,
+            size: TermxSizes.iconBar,
+            color: onTap == null ? chrome.chromeSubtle : chrome.chromeMuted,
+          ),
+        ),
+      ),
+    );
+
+    return Material(
+      color: chrome.dock,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: chrome.line)),
+        ),
         child: SizedBox(
           height: TermxSizes.topBar,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s2),
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Tooltip(
-                    message: l10n.backToHosts,
-                    child: InkWell(
-                      onTap: () {
-                        _active?.pane.currentState?.closeSoftKeyboard();
-                        widget.onShowHosts();
+          child: Row(
+            children: [
+              action(Icons.arrow_back_rounded, l10n.backToHosts, () {
+                _active?.pane.currentState?.closeSoftKeyboard();
+                widget.onShowHosts();
+              }),
+              Expanded(
+                child: active == null
+                    ? const SizedBox.shrink()
+                    : _buildSessionSelector(chrome, active, shellLabel),
+              ),
+              if (!widget.settingsController.settings.showExtraKeys)
+                action(
+                  Icons.folder_outlined,
+                  l10n.fileManager,
+                  active == null ? null : () => _setPane(_WorkspacePane.sftp),
+                ),
+              action(
+                Icons.add_rounded,
+                l10n.newSession,
+                active == null
+                    ? null
+                    : () {
+                        TermxFeedback.tap(context);
+                        active.pane.currentState?.closeSoftKeyboard();
+                        unawaited(openNewSessionForHost(active.host));
                       },
-                      borderRadius: TermxRadius.brPill,
-                      child: SizedBox(
-                        width: TermxSizes.circleBtn,
-                        height: TermxSizes.circleBtn,
-                        child: Icon(
-                          Icons.chevron_left_rounded,
-                          size: TermxSizes.iconLg,
-                          color: chrome.chromeMuted,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: TermxSizes.circleBtn * 2 + TermxSpacing.s2,
-                  ),
-                  child: Semantics(
-                    button: active != null,
-                    label: l10n.switchWorkspace,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: active == null
-                          ? null
-                          : () {
-                              TermxFeedback.tap(context);
-                              _openSwitcherSheet();
-                            },
-                      onLongPress: active == null
-                          ? null
-                          : () {
-                              TermxFeedback.confirm(context);
-                              _openSessionActionsSheet();
-                            },
-                      onHorizontalDragStart: (_) => _topbarSwipeDx = 0,
-                      onHorizontalDragUpdate: (d) => _topbarSwipeDx += d.delta.dx,
-                      onHorizontalDragEnd: (d) {
-                        final vx = d.velocity.pixelsPerSecond.dx;
-                        if (vx.abs() >= 280) {
-                          TermxFeedback.selection(context);
-                          _cycleSession(vx < 0 ? 1 : -1);
-                        } else if (_topbarSwipeDx.abs() >= 36) {
-                          TermxFeedback.selection(context);
-                          _cycleSession(_topbarSwipeDx < 0 ? 1 : -1);
-                        }
-                        _topbarSwipeDx = 0;
+              ),
+              action(
+                Icons.more_horiz_rounded,
+                l10n.terminalMenu,
+                active == null
+                    ? null
+                    : () {
+                        TermxFeedback.tap(context);
+                        _openWorkspaceMoreSheet();
                       },
-                      child: Center(
-                        child: active == null
-                            ? const SizedBox.shrink()
-                            : TermxPressable(
-                                pressedScale: 0.96,
-                                child: Container(
-                                height: TermxSizes.ctrl,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: TermxSpacing.s3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: chrome.dock,
-                                  borderRadius: TermxRadius.brPill,
-                                  border: Border.all(color: chrome.line),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    TermxLiveDot(
-                                      color: isLive
-                                          ? chrome.user
-                                          : isConnecting
-                                          ? chrome.warn
-                                          : chrome.err,
-                                      size: TermxSizes.dotSm,
-                                    ),
-                                    const SizedBox(width: TermxSpacing.s15),
-                                    if (shellLabel != null && shellCommand != null) ...[
-                                      Tooltip(
-                                        message: shellLabel,
-                                        child: Icon(
-                                          shellCommand.running
-                                              ? Icons.timelapse
-                                              : switch (shellCommand.exitCode) {
-                                                  0 => Icons.check,
-                                                  null => Icons.terminal,
-                                                  _ => Icons.error_outline,
-                                                },
-                                          size: TermxSizes.iconSm,
-                                          color: (shellCommand.exitCode ?? 0) != 0
-                                              ? chrome.err
-                                              : chrome.chromeMuted,
-                                        ),
-                                      ),
-                                      const SizedBox(width: TermxSpacing.s15),
-                                    ],
-                                    Flexible(
-                                      flex: 3,
-                                      child: Text(
-                                        active.host.name,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TermxTypography.sub(
-                                          chrome.chrome,
-                                          weight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ),
-                                    Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: TermxSpacing.s15,
-                                      ),
-                                      child: Text(
-                                        '/',
-                                        style: TermxTypography.meta(
-                                          chrome.chromeSubtle,
-                                        ),
-                                      ),
-                                    ),
-                                    Flexible(
-                                      flex: 2,
-                                      child: Text(
-                                        active.sessionLabel,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TermxTypography.mono(
-                                          fontWeight: FontWeight.w600,
-                                          color: chrome.chromeMuted,
-                                        ),
-                                      ),
-                                    ),
-                                    if (ring.length > 1) ...[
-                                      const SizedBox(width: TermxSpacing.s15),
-                                      SessionMicroDots(
-                                        count: ring.length,
-                                        activeIndex: activeIdx.clamp(
-                                          0,
-                                          ring.length - 1,
-                                        ),
-                                        chrome: chrome,
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                              ),
-                      ),
-                    ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSessionSelector(
+    TermxTerminalChrome chrome,
+    _TerminalTab active,
+    String? shellLabel,
+  ) {
+    final l10n = context.l10n;
+    final (status, icon, statusColor) = switch (active.status) {
+      TerminalPaneStatus.connected => (
+        l10n.connected,
+        Icons.link_rounded,
+        chrome.user,
+      ),
+      TerminalPaneStatus.connecting || TerminalPaneStatus.preparing => (
+        l10n.sshStageConnecting,
+        Icons.schedule_rounded,
+        chrome.warn,
+      ),
+      _ => (l10n.disconnected, Icons.link_off_rounded, chrome.chromeMuted),
+    };
+    final shellCommand = active.shellCommand;
+
+    return Semantics(
+      button: true,
+      label: l10n.switchWorkspace,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragStart: (_) => _topbarSwipeDx = 0,
+        onHorizontalDragUpdate: (event) => _topbarSwipeDx += event.delta.dx,
+        onHorizontalDragEnd: (event) {
+          final velocity = event.velocity.pixelsPerSecond.dx;
+          final direction = velocity.abs() >= 280 ? velocity : _topbarSwipeDx;
+          if (direction.abs() >= 36) {
+            TermxFeedback.selection(context);
+            _cycleSession(direction < 0 ? 1 : -1);
+          }
+          _topbarSwipeDx = 0;
+        },
+        child: InkWell(
+          borderRadius: TermxRadius.brSm,
+          focusColor: chrome.dockActive,
+          onTap: () {
+            TermxFeedback.tap(context);
+            _openSwitcherSheet();
+          },
+          onLongPress: () {
+            TermxFeedback.confirm(context);
+            _openSessionActionsSheet();
+          },
+          child: Row(
+            children: [
+              Tooltip(
+                message: status,
+                child: Icon(icon, size: TermxSizes.iconSm, color: statusColor),
+              ),
+              const SizedBox(width: TermxSpacing.s15),
+              if (shellLabel != null && shellCommand != null) ...[
+                Tooltip(
+                  message: shellLabel,
+                  child: Icon(
+                    shellCommand.running
+                        ? Icons.timelapse
+                        : switch (shellCommand.exitCode) {
+                            0 => Icons.check,
+                            null => Icons.terminal,
+                            _ => Icons.error_outline,
+                          },
+                    size: TermxSizes.iconSm,
+                    color: (shellCommand.exitCode ?? 0) != 0
+                        ? chrome.err
+                        : chrome.chromeMuted,
                   ),
                 ),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      TermxPressable(
-                        enabled: active != null,
-                        pressedScale: 0.90,
-                        child: Opacity(
-                          opacity: active != null ? 1.0 : TermxOpacity.disabled,
-                          child: Tooltip(
-                            message: l10n.newSession,
-                            child: InkWell(
-                              onTap: active == null
-                                  ? null
-                                  : () {
-                                      TermxFeedback.tap(context);
-                                      active.pane.currentState
-                                          ?.closeSoftKeyboard();
-                                      unawaited(
-                                        openNewSessionForHost(active.host),
-                                      );
-                                    },
-                              borderRadius: TermxRadius.brPill,
-                              child: SizedBox(
-                                width: TermxSizes.circleBtn,
-                                height: TermxSizes.circleBtn,
-                                child: Icon(
-                                  Icons.add_rounded,
-                                  size: TermxSizes.iconBar,
-                                  color: chrome.chromeMuted,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      TermxPressable(
-                        enabled: active != null,
-                        pressedScale: 0.90,
-                        child: Opacity(
-                          opacity: active != null ? 1.0 : TermxOpacity.disabled,
-                          child: Tooltip(
-                            message: l10n.terminalMenu,
-                            child: InkWell(
-                              onTap: active == null
-                                  ? null
-                                  : () {
-                                      TermxFeedback.tap(context);
-                                      _openWorkspaceMoreSheet();
-                                    },
-                              borderRadius: TermxRadius.brPill,
-                              child: SizedBox(
-                                width: TermxSizes.circleBtn,
-                                height: TermxSizes.circleBtn,
-                                child: Icon(
-                                  Icons.more_horiz_rounded,
-                                  size: TermxSizes.iconMd,
-                                  color: chrome.chromeMuted,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                const SizedBox(width: TermxSpacing.s15),
               ],
-            ),
+              Flexible(
+                flex: 3,
+                child: Text(
+                  active.host.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TermxTypography.body(
+                    chrome.chrome,
+                    weight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(width: TermxSpacing.s2),
+              Flexible(
+                flex: 2,
+                child: Text(
+                  active.sessionLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TermxTypography.mono(color: chrome.chromeMuted),
+                ),
+              ),
+              Icon(
+                Icons.expand_more_rounded,
+                size: TermxSizes.iconSm,
+                color: chrome.chromeMuted,
+              ),
+            ],
           ),
         ),
       ),

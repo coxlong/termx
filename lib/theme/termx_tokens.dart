@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Curated brand colorways matching TermX Soft Sculpted & Lively v0.4.0.
+/// Accent options for the shared light and dark surfaces.
 enum TermxColorway { iris, sky, mint }
 
 /// 4px spatial rhythm & global alignment spine.
@@ -49,13 +49,13 @@ abstract final class TermxSpacing {
   );
 }
 
-/// Organic soft corner radius scale.
+/// Shared radius scale for controls, panels, and sheets.
 abstract final class TermxRadius {
-  static const double xs = 10;
+  static const double xs = 8;
   static const double sm = 12;
-  static const double md = 16;
+  static const double md = 14;
   static const double lg = 20;
-  static const double sheet = 28;
+  static const double sheet = 22;
   static const double pill = 999;
 
   static const BorderRadius brXs = BorderRadius.all(Radius.circular(xs));
@@ -75,7 +75,7 @@ abstract final class TermxSizes {
   static const double ctrl = 32;
   static const double compactBtn = 34;
   static const double circleBtn = 38;
-  static const double topBar = 42;
+  static const double topBar = 48;
   static const double row = 44;
   static const double ruler = 46;
   static const double cta = 48;
@@ -87,8 +87,8 @@ abstract final class TermxSizes {
   // Component geometry
   static const double touchMin = 36;
   static const double dockKey = 34;
-  static const double extraKeyH = 38;
-  static const double extraKeyMinW = 38;
+  static const double extraKeyH = 44;
+  static const double extraKeyMinW = 42;
   static const double switchW = 46;
   static const double switchH = 28;
   static const double switchThumb = 22;
@@ -119,7 +119,6 @@ abstract final class TermxSizes {
   static const double spinnerSm = 24;
   static const double spinnerLg = 40;
   static const double spinnerStroke = 2.5;
-  static const double blurSigma = 10;
   static const double progressTrackH = 6;
   static const double meterTrackH = 7;
   static const double sparklineH = 34;
@@ -140,9 +139,7 @@ abstract final class TermxOpacity {
   static const double selectLight = 0.28;
   static const double subtle = 0.32;
   static const double selectDark = 0.34;
-  static const double glow = 0.45;
   static const double disabled = 0.48;
-  static const double glowStrong = 0.55;
   static const double muted = 0.60;
   static const double soft = 0.72;
   static const double dim = 0.80;
@@ -197,6 +194,14 @@ abstract final class TermxTypography {
     'Roboto',
     'sans-serif',
   ];
+
+  static TextStyle pageTitle(Color color) => TextStyle(
+    fontSize: 32,
+    fontWeight: FontWeight.w700,
+    height: 1.15,
+    letterSpacing: -0.6,
+    color: color,
+  );
 
   static TextStyle title(Color color, {FontWeight weight = FontWeight.w700}) =>
       TextStyle(

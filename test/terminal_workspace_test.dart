@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -32,12 +34,15 @@ import 'package:termx/terminal/extra_keys_bar.dart';
 import 'package:termx/terminal/terminal_osc.dart';
 import 'package:termx/terminal/terminal_pane.dart';
 import 'package:termx/terminal/terminal_sheets.dart';
+import 'package:termx/terminal/terminal_overlays.dart';
 import 'package:termx/terminal/virtual_keyboard.dart';
 import 'package:termx/theme/terminal_palettes.dart';
 import 'package:termx/theme/termx_theme.dart';
 import 'package:termx/tmux_session_dialog.dart';
 import 'package:termx/ui/common_widgets.dart';
 import 'package:xterm3/xterm.dart';
+
+part 'page_review.dart';
 
 class _HostStore implements HostStore {
   _HostStore(this.hosts);
@@ -320,6 +325,7 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
+  _pageReviewTests();
   test('OSC metadata accepts remote paths and web links only', () {
     expect(terminalOscDirectory('file://server/srv/my%20app'), '/srv/my app');
     expect(terminalOscDirectory('/srv/my app'), '/srv/my app');
@@ -618,8 +624,13 @@ void main() {
     );
     expect(lightIris.background.computeLuminance(), greaterThan(0.8));
     expect(darkIris.background.computeLuminance(), lessThan(0.1));
-    expect(lightSky.accent, const Color(0xFF1B6EC6));
-    expect(darkMint.accent, const Color(0xFF7CE4B6));
+    expect(lightSky.accent, TermxPalette.lightSky.accent);
+    expect(darkMint.accent, const Color(0xFF22C55E));
+    expect(const AppSettings().colorway, TermxColorway.mint);
+    final light = TerminalPaletteId.adaptive.resolve(Brightness.light);
+    final dark = TerminalPaletteId.adaptive.resolve(Brightness.dark);
+    expect(light.cursor, const Color(0xFF13743E));
+    expect(dark.cursor, const Color(0xFF22C55E));
   });
 
   testWidgets('the host editor persists the tmux default', (tester) async {
@@ -675,12 +686,14 @@ void main() {
 
     // Close alpha / termx-2 from Switcher; alpha / termx and beta / SSH remain.
     await _tap(tester, find.text('termx'));
-    final closeIcons = find.byIcon(Icons.close_rounded);
-    // index 0 = sheet close button; indices 1..3 = 3 session chips
-    await _tap(tester, closeIcons.at(2));
+    final chip = find.widgetWithText(TermxSessionChip, 'termx-2');
+    await _tap(tester, find.descendant(of: chip, matching: find.byIcon(Icons.close_rounded)));
     expect(find.text('termx-2'), findsNothing);
     expect(find.text('SSH'), findsOneWidget);
-    await _tap(tester, find.byTooltip('关闭'));
+    await _tap(tester, find.descendant(
+      of: find.byType(WorkspaceSwitcherSheet),
+      matching: find.byTooltip('关闭'),
+    ));
     expect(
       tester.widget<TerminalView>(find.byType(TerminalView)).terminal,
       first,
@@ -707,7 +720,7 @@ void main() {
       expect(find.text('语言'), findsOneWidget);
       expect(find.text('薰衣草'), findsOneWidget);
       expect(find.text('晴空'), findsOneWidget);
-      expect(find.text('青柠'), findsOneWidget);
+      expect(find.text('翠绿'), findsOneWidget);
 
       // Switch to Light + Sky
       await _tap(tester, find.text('浅色'));
@@ -722,7 +735,7 @@ void main() {
 
       // Switch to Dark + Mint
       await _tap(tester, find.text('深色'));
-      await _tap(tester, find.text('青柠'));
+      await _tap(tester, find.text('翠绿'));
       expect(settings.settings.themeMode, ThemeMode.dark);
       expect(settings.settings.colorway, TermxColorway.mint);
       scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
@@ -738,7 +751,7 @@ void main() {
       expect(find.text('Appearance'), findsOneWidget);
       expect(find.text('Iris'), findsOneWidget);
       expect(find.text('Sky'), findsOneWidget);
-      expect(find.text('Mint'), findsOneWidget);
+      expect(find.text('Green'), findsOneWidget);
       expect(find.text('Terminal Theme'), findsOneWidget);
 
       await _tap(tester, find.byTooltip('Close'));
@@ -793,7 +806,7 @@ void main() {
   });
 
   testWidgets(
-    'home renders sculpted host sheet, quick pill, and 1:1 left-swipe actions',
+    'workspace renders host rows, Quick Connect, and 1:1 left-swipe actions',
     (tester) async {
       final store = _HostStore([
         _host('prod-api-01', useTmux: true, pinned: true),
@@ -1080,9 +1093,7 @@ Darwin 24.1.0
       expect(find.text('.git'), findsOneWidget);
       expect(find.text('.env'), findsOneWidget);
 
-      // Upload local file via + menu
-      await _tap(tester, find.byTooltip('上传 / 新建'));
-      await _tap(tester, find.text('上传本地文件'));
+      await _tap(tester, find.byTooltip('上传本地文件'));
       expect(backend.uploaded, contains('/srv/app/local.txt'));
       expect(find.text('local.txt'), findsOneWidget);
 
@@ -1116,6 +1127,158 @@ Darwin 24.1.0
       expect(find.text('renamed.txt'), findsNothing);
     },
   );
+
+  testWidgets('SFTP download preserves a long remote file name', (
+    tester,
+  ) async {
+    final name = '${List.filled(82, '数').join()}.txt';
+    final entry = SftpEntry(
+      name: name,
+      fullPath: '/srv/app/$name',
+      kind: SftpEntryKind.code,
+      sizeBytes: 4,
+      permissions: '-rw-------',
+    );
+    final backend = _FakeSftpBackend(
+      {
+        '/srv/app': [entry],
+      },
+      contents: {entry.fullPath: 'data'},
+    );
+    String? savedName;
+    await tester.pumpWidget(
+      _app(
+        Scaffold(
+          body: SftpPane(
+            host: _host('prod'),
+            lease: null,
+            backendOverride: backend,
+            onBackToTerminal: () {},
+            saveDownloadedFileOverride: (file, suggestedName) async {
+              expect(file.readAsStringSync(), 'data');
+              savedName = suggestedName;
+              return 'Downloads/TermX';
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text(name));
+    await _tap(tester, find.text('下载到本地'));
+    expect(savedName, name);
+  });
+
+  testWidgets('host form can scroll its save action above the keyboard', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 640);
+    addTearDown(tester.view.reset);
+    HostEditorResult? saved;
+    await tester.pumpWidget(
+      _app(
+        Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async => saved = await showHostEditorSheet(context),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await _tap(tester, find.text('Open'));
+    await tester.enterText(find.byType(TextField).first, 'ops@build.example');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+    await tester.pumpAndSettle();
+    final save = find.text('保存');
+    await tester.ensureVisible(save);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(save).bottom, lessThanOrEqualTo(360));
+    await _tap(tester, save);
+    expect(saved?.profile.host, 'build.example');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('SFTP confirms before discarding a new text file draft', (
+    tester,
+  ) async {
+    final backend = _FakeSftpBackend({});
+    await tester.pumpWidget(
+      _app(
+        Scaffold(
+          body: SftpPane(
+            host: _host('prod'),
+            lease: null,
+            backendOverride: backend,
+            onBackToTerminal: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _tap(tester, find.byTooltip('新建'));
+    await _tap(tester, find.text('新建文本文件'));
+    await tester.enterText(find.byType(TextField).first, 'notes.txt');
+    await tester.enterText(find.byType(TextField).last, 'release notes');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('放弃未保存的修改？'), findsOneWidget);
+    await _tap(tester, find.text('取消'));
+    expect(
+      tester.widget<TextField>(find.byType(TextField).last).controller!.text,
+      'release notes',
+    );
+    await _tap(tester, find.byTooltip('关闭'));
+    await _tap(tester, find.text('放弃'));
+    expect(find.byType(TextField), findsNothing);
+    expect(backend.contents, isEmpty);
+  });
+
+  testWidgets('SFTP path entry, back and failed navigation keep the last directory usable', (tester) async {
+    const item = SftpEntry(name: 'visible.txt', fullPath: '/srv/app/visible.txt',
+      kind: SftpEntryKind.file, sizeBytes: 1, permissions: '');
+    final backend = _FakeSftpBackend({'/srv/app':[item]}, unavailableDirectories: {'/missing'});
+    final key = GlobalKey<SftpPaneState>();
+    await tester.pumpWidget(_app(Scaffold(body: SftpPane(key: key, host: _host('alpha'), lease:null,
+      onBackToTerminal: () {}, backendOverride: backend))));
+    await tester.pumpAndSettle();
+    Future<void> go(String path) async {
+      await _tap(tester, find.byTooltip('前往目录'));
+      await tester.enterText(find.byType(TextField), path);
+      await tester.testTextInput.receiveAction(TextInputAction.go);
+      await tester.pumpAndSettle();
+    }
+    await go('../logs/');
+    expect(backend.listedDirectories.last, '/srv/logs');
+    expect(key.currentState!.backInDirectoryHistory(), isTrue);
+    await tester.pumpAndSettle();
+    expect(find.text('visible.txt'), findsOneWidget);
+    await go('/missing');
+    expect(find.text('visible.txt'), findsOneWidget);
+    expect(key.currentState!.backInDirectoryHistory(), isTrue); // close the path editor
+    await tester.pumpAndSettle();
+    expect(key.currentState!.backInDirectoryHistory(), isFalse);
+  });
+
+  testWidgets('SFTP keeps new file contents after a name collision and retries in place', (tester) async {
+    final backend = _FakeSftpBackend({}, contents: {'/srv/app/old.txt':'original'});
+    await tester.pumpWidget(_app(Scaffold(body: SftpPane(host: _host('alpha'), lease: null,
+      onBackToTerminal: () {}, backendOverride: backend))));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.byTooltip('新建'));
+    await _tap(tester, find.text('新建文本文件'));
+    await tester.enterText(find.byType(TextField).first, 'old.txt');
+    await tester.enterText(find.byType(TextField).last, 'draft');
+    await _tap(tester, find.text('创建'));
+    expect(find.textContaining('已存在同名项目'), findsOneWidget);
+    expect(tester.widget<TextField>(find.byType(TextField).last).controller!.text, 'draft');
+    await tester.enterText(find.byType(TextField).first, 'new.txt');
+    await _tap(tester, find.text('创建'));
+    expect(backend.contents['/srv/app/old.txt'], 'original');
+    expect(backend.contents['/srv/app/new.txt'], 'draft');
+  });
 
   testWidgets('SFTP preview keeps its draft when a save fails', (tester) async {
     const entry = SftpEntry(
@@ -1654,7 +1817,7 @@ Darwin 24.1.0
       expect(find.text('Monitor'), findsOneWidget);
       expect(find.text('Files'), findsOneWidget);
       expect(find.text('Rename Session'), findsOneWidget);
-      expect(find.text('Reconnect'), findsOneWidget);
+      expect(find.descendant(of: find.byType(TermxSheetFrame), matching: find.text('Reconnect')), findsOneWidget);
       expect(find.text('Extra Keys'), findsOneWidget);
       expect(find.text('Close Session'), findsOneWidget);
       expect(find.text('Paste'), findsNothing);
@@ -1662,6 +1825,50 @@ Darwin 24.1.0
       await _tap(tester, find.text('Extra Keys'));
     },
   );
+
+  testWidgets('terminal viewport stays full-width and uses one bar on narrow and landscape screens', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 560);
+    tester.view.padding = const FakeViewPadding(top: 24, bottom: 16);
+    addTearDown(tester.view.reset);
+
+    final settings = SettingsController(
+      initial: const AppSettings(
+        language: TermxLanguage.en,
+        themeMode: ThemeMode.dark,
+      ),
+      persist: false,
+    );
+    addTearDown(settings.dispose);
+    final host = _host('with-a-long-hostname-for-compact-terminal', useTmux: true);
+    await tester.pumpWidget(MainApp(
+      store: _HostStore([host]),
+      settingsController: settings,
+    ));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('Connect'));
+    await _tap(tester, find.text('Cancel'));
+    final console = find.byType(TerminalView);
+    final terminal = tester.widget<TerminalView>(console).terminal;
+
+    for (final size in [const Size(320, 560), const Size(640, 320)]) {
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      expect(tester.widget<TerminalView>(console).terminal, same(terminal));
+      expect(tester.getRect(console), Rect.fromLTRB(
+        0,
+        24 + TermxSizes.topBar,
+        size.width,
+        size.height,
+      ));
+      final padding = tester.widget<TerminalView>(console).padding as EdgeInsets;
+      expect(padding.left + padding.right, 16);
+      expect(find.byTooltip('More').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+  });
 
   testWidgets(
     'unified HostEditorSheet separates Add Host (Save only, single Name field) and Quick Connect with zero overflow on 375x812',
@@ -1737,6 +1944,7 @@ Darwin 24.1.0
       expect(captured!.saveToList, isFalse);
       expect(captured!.connectAfterSave, isTrue);
       expect(captured!.profile.isTemporary, isTrue);
+      expect(captured!.profile.useTmuxByDefault, isFalse);
     },
   );
 
@@ -1984,17 +2192,29 @@ docker0 99999999 99999999
     final gruvbox = TerminalPaletteId.gruvboxDark.resolveChrome(Brightness.dark);
     expect(gruvbox.onAccent, gruvbox.bg);
 
-    // Distinct neutral color temperatures across Iris / Sky / Mint and AA placeholders
-    expect(TermxPalette.darkSky.ink2, isNot(TermxPalette.darkIris.ink2));
-    expect(TermxPalette.darkMint.ink2, isNot(TermxPalette.darkIris.ink2));
+    // Accent choices share the same neutral surfaces and readable text.
+    expect(TermxPalette.darkSky.bg, TermxPalette.darkIris.bg);
+    expect(TermxPalette.darkMint.ink2, TermxPalette.darkIris.ink2);
     for (final b in Brightness.values) {
       for (final c in TermxColorway.values) {
         final p = TermxPalette.resolve(b, c);
-        expect(
-          contrast(p.placeholder, p.sheetGroup),
-          greaterThanOrEqualTo(4.5),
-          reason: '$b / $c placeholder on sheetGroup contrast',
-        );
+        final textPairs = [
+          (p.ink, p.bg),
+          (p.ink2, p.chipBg),
+          (p.placeholder, p.sheetInput),
+          (p.accent, p.accentSoft),
+          (p.accent, p.bg),
+          (p.btnPrimaryInk, p.btnPrimaryBg),
+          (p.onDanger, p.danger),
+          (p.toastAct, p.ink),
+        ];
+        for (final (foreground, background) in textPairs) {
+          expect(
+            contrast(foreground, background),
+            greaterThanOrEqualTo(4.5),
+            reason: '$b / $c / $foreground on $background',
+          );
+        }
       }
     }
   });

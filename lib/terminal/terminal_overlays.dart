@@ -6,55 +6,6 @@ import '../theme/terminal_palettes.dart';
 import '../theme/termx_theme.dart';
 import '../ui/common_widgets.dart';
 
-/// Inline micro-dots (2–4 sessions) or compact `1/N` counter (5+ sessions).
-class SessionMicroDots extends StatelessWidget {
-  const SessionMicroDots({
-    super.key,
-    required this.count,
-    required this.activeIndex,
-    required this.chrome,
-  });
-
-  final int count;
-  final int activeIndex;
-  final TermxTerminalChrome chrome;
-
-  @override
-  Widget build(BuildContext context) {
-    if (count >= 5) {
-      return Text(
-        '${activeIndex + 1}/$count',
-        style: TermxTypography.mono(
-          fontSize: TermxTypography.metaSize,
-          fontWeight: FontWeight.w600,
-          color: chrome.chromeMuted,
-          tabular: true,
-        ),
-      );
-    }
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (var i = 0; i < count; i++) ...[
-          if (i > 0) const SizedBox(width: TermxSpacing.s075),
-          AnimatedContainer(
-            duration: TermxMotion.med,
-            curve: TermxMotion.spring,
-            width: i == activeIndex ? TermxSpacing.s25 : TermxSpacing.s1,
-            height: TermxSpacing.s1,
-            decoration: BoxDecoration(
-              color: i == activeIndex
-                  ? chrome.accent
-                  : chrome.chromeMuted.withValues(alpha: TermxOpacity.subtle),
-              borderRadius: TermxRadius.brPill,
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
 /// 1:1 peeking edge badge revealed during horizontal session swipe.
 class SessionPeekPill extends StatelessWidget {
   const SessionPeekPill({
@@ -98,11 +49,10 @@ class SessionPeekPill extends StatelessWidget {
             height: TermxSizes.peekPillH,
             padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s35),
             decoration: BoxDecoration(
-              color: ready ? c?.accent : idleBg,
-              gradient: ready && c == null ? palette.accentGradient : null,
+              color: ready ? (c?.accent ?? palette.btnPrimaryBg) : idleBg,
               borderRadius: TermxRadius.brPill,
               border: ready ? null : idleBorder,
-              boxShadow: ready ? palette.accentShadow : idleShadow,
+              boxShadow: ready ? null : idleShadow,
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,

@@ -70,7 +70,7 @@ class TermxL10n {
   String colorwayLabel(TermxColorway c) => switch (c) {
     TermxColorway.iris => _t('薰衣草', 'Iris'),
     TermxColorway.sky => _t('晴空', 'Sky'),
-    TermxColorway.mint => _t('青柠', 'Mint'),
+    TermxColorway.mint => _t('翠绿', 'Green'),
   };
   String get language => _t('语言', 'Language');
   String get languageSystem => _t('跟随系统', 'System');
@@ -79,7 +79,7 @@ class TermxL10n {
   String get terminalPalette => _t('终端配色', 'Terminal Theme');
   String paletteLabel(TerminalPaletteId id) => switch (id) {
     TerminalPaletteId.adaptive => _t('跟随外观', 'Auto'),
-    TerminalPaletteId.termxDark => _t('夜紫', 'Obsidian'),
+    TerminalPaletteId.termxDark => _t('石墨', 'Graphite'),
     TerminalPaletteId.tokyoNight => 'Tokyo',
     TerminalPaletteId.catppuccinMocha => 'Mocha',
     TerminalPaletteId.gruvboxDark => 'Gruvbox',
@@ -223,6 +223,9 @@ class TermxL10n {
 
   // Home
   String get addHost => _t('添加主机', 'Add Host');
+  String get workspace => _t('工作区', 'Workspace');
+  String get savedHosts => _t('已保存的主机', 'Saved hosts');
+  String get connected => _t('已连接', 'Connected');
   String get quickConnect => _t('临时连接', 'Quick Connect');
   String get openSession => _t('新建会话', 'New Session');
   String get emptyTitle => _t('从第一台主机开始', 'Start with your first host');
@@ -394,13 +397,15 @@ class TermxL10n {
   String get sftpLoadFailed => _t('无法打开 SFTP', 'Failed to open SFTP');
   String get sftpNetworkError => _t('连接异常，无法读取目录', 'Network error reading folder');
   String sftpAccessDenied(String path) => _t('无法访问 $path', 'Cannot open $path');
+  String get onlyHiddenFiles => _t('此目录仅包含隐藏文件', 'This folder contains only hidden files');
   String get sftpEmptyDir => _t('目录为空', 'Empty folder');
   String sftpItemCount(int count) =>
       _t('$count 项', count == 1 ? '1 item' : '$count items');
   String get sortByName => _t('按名称', 'Name');
   String get sortBySize => _t('按大小', 'Size');
+  String get goToDirectory => _t('前往目录', 'Go to folder');
   String get toggleHiddenFiles => _t('隐藏文件', 'Hidden Files');
-  String get sftpCreateOrUpload => _t('上传 / 新建', 'Upload / New');
+  String get newItem => _t('新建', 'New');
   String get uploadLocalFile => _t('上传本地文件', 'Upload Local File');
   String get newFolder => _t('新建目录', 'New Folder');
   String get newTextFile => _t('新建文本文件', 'New Text File');
@@ -426,7 +431,7 @@ class TermxL10n {
   String downloaded(String name, String location) => _t('已保存 $name 至 $location', 'Saved $name to $location');
   String downloadFailed(String name) => _t('下载 $name 失败', 'Failed to download $name');
   String uploadFailed(String name) => _t('上传 $name 失败', 'Failed to upload $name');
-  String folderCreated(String name) => _t('已创建 $name', 'Created $name');
+  String itemCreated(String name) => _t('已创建 $name', 'Created $name');
   String folderCreateFailed(String name) => _t('创建 $name 失败', 'Failed to create $name');
   String get renameItem => _t('重命名', 'Rename');
   String renamed(String name) => _t('已重命名为 $name', 'Renamed to $name');

@@ -449,7 +449,7 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet>
                   subLabel: data.memSubLabel,
                   visual: _ProgressBar(
                     fraction: data.hasMem ? data.memPercent / 100.0 : 0,
-                    gradient: palette.liveGradient,
+                    color: palette.live,
                   ),
                 ),
               ),
@@ -468,7 +468,7 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet>
                   subLabel: data.diskSubLabel,
                   visual: _ProgressBar(
                     fraction: data.hasDisk ? data.diskPercent / 100.0 : 0,
-                    gradient: palette.accentGradient,
+                    color: palette.accent,
                   ),
                 ),
               ),
@@ -576,10 +576,10 @@ class _MonitorCard extends StatelessWidget {
 }
 
 class _ProgressBar extends StatelessWidget {
-  const _ProgressBar({required this.fraction, required this.gradient});
+  const _ProgressBar({required this.fraction, required this.color});
 
   final double fraction;
-  final Gradient gradient;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
@@ -599,7 +599,7 @@ class _ProgressBar extends StatelessWidget {
           widthFactor: fraction.clamp(0.0, 1.0),
           child: DecoratedBox(
             decoration: BoxDecoration(
-              gradient: gradient,
+              color: color,
               borderRadius: TermxRadius.brPill,
             ),
             child: const SizedBox.expand(),

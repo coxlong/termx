@@ -23,6 +23,7 @@ Future<void> showSftpFilePreviewSheet(
   void Function(SftpEntry entry)? onTailInTerminal,
 }) => showTermxSheet<void>(
   context,
+  enableDrag: false,
   builder: (_) => _FilePreviewSheet(
     entry: entry,
     backend: backend,
@@ -194,24 +195,27 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
 
   Future<void> _saveEdit() async {
     if (_saving || _truncated || _nonUtf8ReadOnly) return;
+    if (!_hasUnsavedChanges) {
+      setState(() => _editing = false);
+      return;
+    }
     setState(() => _saving = true);
     try {
       final text = _editor.text;
-      final bytes = Uint8List.fromList(utf8.encode(text));
-      await widget.onSaveEdited(
-        widget.entry,
-        bytes,
-        expectedVersion: _version,
-      );
+      final original = _bytes;
+      final hadBom =
+          original != null &&
+          original.length >= 3 &&
+          original[0] == 0xef &&
+          original[1] == 0xbb &&
+          original[2] == 0xbf;
+      final bytes = Uint8List.fromList([
+        if (hadBom) ...[0xef, 0xbb, 0xbf],
+        ...utf8.encode(text),
+      ]);
+      await widget.onSaveEdited(widget.entry, bytes, expectedVersion: _version);
       if (!mounted) return;
-      setState(() {
-        _text = text;
-        _bytes = bytes;
-        _version = null;
-        _currentSizeBytes = bytes.length;
-        _editing = false;
-        _saving = false;
-      });
+      Navigator.pop(context);
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -233,7 +237,7 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
     final mtime = entry.modifiedLabel(l10n);
 
     return PopScope(
-      canPop: !_saving && !_hasUnsavedChanges,
+      canPop: !_saving && !_editing,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && !_saving) unawaited(_requestClose());
       },
@@ -449,7 +453,7 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
         return Container(
           padding: TermxSpacing.compactCardPadding,
           decoration: BoxDecoration(
-            color: palette.heroBgStart,
+            color: palette.heroBg,
             borderRadius: TermxRadius.brMd,
             border: Border.all(color: palette.heroRing),
           ),
@@ -494,9 +498,11 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            constraints: const BoxConstraints(maxHeight: TermxSizes.previewMaxH),
+            constraints: const BoxConstraints(
+              maxHeight: TermxSizes.previewMaxH,
+            ),
             decoration: BoxDecoration(
-              color: palette.heroBgStart,
+              color: palette.heroBg,
               borderRadius: TermxRadius.brMd,
               border: Border.all(color: palette.heroRing),
             ),
@@ -637,11 +643,7 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
 }
 
 class _MetaChip extends StatelessWidget {
-  const _MetaChip({
-    required this.label,
-    this.mono = true,
-    this.warn = false,
-  });
+  const _MetaChip({required this.label, this.mono = true, this.warn = false});
 
   final String label;
   final bool mono;
@@ -660,8 +662,14 @@ class _MetaChip extends StatelessWidget {
       child: Text(
         label,
         style: mono
-            ? TermxTypography.mono(fontSize: TermxTypography.metaSize, color: fg)
-            : TermxTypography.meta(fg, weight: warn ? FontWeight.w600 : FontWeight.w500),
+            ? TermxTypography.mono(
+                fontSize: TermxTypography.metaSize,
+                color: fg,
+              )
+            : TermxTypography.meta(
+                fg,
+                weight: warn ? FontWeight.w600 : FontWeight.w500,
+              ),
       ),
     );
   }

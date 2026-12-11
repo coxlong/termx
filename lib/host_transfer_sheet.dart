@@ -80,6 +80,7 @@ class _HostTransferSheetState extends State<_HostTransferSheet> {
   Future<void> _pasteInput() async {
     TermxFeedback.tap(context);
     final data = await Clipboard.getData(Clipboard.kTextPlain);
+    if (!mounted) return;
     final text = data?.text;
     if (text == null || text.trim().isEmpty) {
       if (mounted) showTermxToast(context, context.l10n.clipboardEmpty);
@@ -93,6 +94,7 @@ class _HostTransferSheetState extends State<_HostTransferSheet> {
     TermxFeedback.tap(context);
     final picker =
         widget.pickLocalFileOverride ?? DeviceFileTransfer.pickLocalFile;
+    final ownsPickedFile = widget.pickLocalFileOverride == null;
     PickedLocalFile? picked;
     try {
       picked = await picker();
@@ -110,7 +112,7 @@ class _HostTransferSheetState extends State<_HostTransferSheet> {
     } catch (_) {
       if (mounted) showTermxToast(context, context.l10n.sftpPickFailed);
     } finally {
-      if (picked != null && widget.pickLocalFileOverride == null) {
+      if (picked != null && ownsPickedFile) {
         try {
           if (await picked.file.exists()) await picked.file.delete();
         } catch (_) {}
@@ -238,8 +240,8 @@ class _HostTransferSheetState extends State<_HostTransferSheet> {
                   const SizedBox(width: TermxSpacing.s15),
                   _MiniPillButton(
                     label: l10n.paste,
-                    bg: palette.accentSoft,
-                    fg: palette.accent,
+                    bg: palette.chipBg,
+                    fg: palette.ink2,
                     onTap: _busy ? null : _pasteInput,
                   ),
                 ],
@@ -335,21 +337,13 @@ class _HostTransferSheetState extends State<_HostTransferSheet> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        TermxSettingsGroup(
-          children: [
-            TermxSettingsRow(
-              label: l10n.tabExport,
-              trailing: TermxPillSegmentedControl<_ExportFormat>(
-                width: TermxSizes.segCompactW,
-                value: _format,
-                options: [
-                  (_ExportFormat.sshConfig, l10n.formatSshConfig),
-                  (_ExportFormat.json, l10n.formatJson),
-                ],
-                onChanged: (next) => setState(() => _format = next),
-              ),
-            ),
+        TermxPillSegmentedControl<_ExportFormat>(
+          value: _format,
+          options: [
+            (_ExportFormat.sshConfig, l10n.formatSshConfig),
+            (_ExportFormat.json, l10n.formatJson),
           ],
+          onChanged: (next) => setState(() => _format = next),
         ),
         const SizedBox(height: TermxSpacing.stackGap),
         Container(

@@ -53,7 +53,8 @@ class _LogTailSheetState extends State<LogTailSheet> {
   final List<String> _lines = [];
   String _partialLine = '';
   Timer? _refresh;
-  bool _paused = false;
+  String? _pausedText;
+  bool get _paused => _pausedText != null;
   bool _started = false;
   bool _ended = false;
   bool _failed = false;
@@ -99,6 +100,7 @@ class _LogTailSheetState extends State<LogTailSheet> {
     if (mounted && identical(_command, cmd)) {
       setState(() {
         _ended = true;
+        _pausedText = null;
         _failed = failed;
       });
     }
@@ -151,7 +153,7 @@ class _LogTailSheetState extends State<LogTailSheet> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final palette = TermxPalette.of(context);
-    final text = _displayText;
+    final text = _pausedText ?? _displayText;
 
     return TermxSheetFrame(
       titleLeading: TermxLiveDot(
@@ -178,7 +180,7 @@ class _LogTailSheetState extends State<LogTailSheet> {
                   child: InkWell(
                     onTap: () {
                       TermxFeedback.selection(context);
-                      setState(() => _paused = !_paused);
+                      setState(() => _pausedText = _paused ? null : _displayText);
                     },
                     child: SizedBox(
                       width: TermxSizes.touchMin,
@@ -234,7 +236,7 @@ class _LogTailSheetState extends State<LogTailSheet> {
           Container(
             height: TermxSizes.previewMaxH,
             decoration: BoxDecoration(
-              color: palette.heroBgStart,
+              color: palette.heroBg,
               borderRadius: TermxRadius.brMd,
               border: Border.all(color: palette.heroRing),
             ),

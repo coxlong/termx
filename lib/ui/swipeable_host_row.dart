@@ -217,8 +217,8 @@ class _SwipeableHostRowState extends State<SwipeableHostRow>
                       ),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: TermxSpacing.cardP,
-                          vertical: TermxSpacing.s25,
+                          horizontal: TermxSpacing.s1,
+                          vertical: TermxSpacing.s15,
                         ),
                         child: Row(
                           children: [
@@ -280,9 +280,9 @@ class _SwipeableHostRowState extends State<SwipeableHostRow>
                                   begin: Alignment.centerLeft,
                                   end: Alignment.centerRight,
                                   colors: [
-                                    palette.card.withValues(alpha: 0),
-                                    palette.card,
-                                    palette.card,
+                                    palette.bg.withValues(alpha: 0),
+                                    palette.bg,
+                                    palette.bg,
                                   ],
                                   stops: const [0.0, 0.14, 1.0],
                                 ),
@@ -295,8 +295,8 @@ class _SwipeableHostRowState extends State<SwipeableHostRow>
                                       child: _SwipeActionTile(
                                         icon: Icons.monitor_heart_rounded,
                                         label: l10n.swipeMonitor,
-                                        background: palette.liveSoft,
-                                        foreground: palette.okInk,
+                                        background: palette.chipBg,
+                                        foreground: palette.ink2,
                                         onTap: () {
                                           widget.onSwipeChanged(false);
                                           _animateTo(0);
@@ -312,8 +312,8 @@ class _SwipeableHostRowState extends State<SwipeableHostRow>
                                       child: _SwipeActionTile(
                                         icon: Icons.folder_rounded,
                                         label: l10n.swipeFiles,
-                                        background: palette.accentSoft,
-                                        foreground: palette.accent,
+                                        background: palette.chipBg,
+                                        foreground: palette.ink2,
                                         onTap: () {
                                           widget.onSwipeChanged(false);
                                           _animateTo(0);

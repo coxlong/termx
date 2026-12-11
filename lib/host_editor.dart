@@ -34,7 +34,7 @@ Future<HostEditorResult?> showHostEditorSheet(
   HostProfile? host,
   bool hasSavedPrivateKey = false,
   bool hasSavedPassword = false,
-  bool defaultUseTmux = true,
+  bool defaultUseTmux = false,
   bool quickConnect = false,
   List<StoredKeyProfile> vaultKeys = const [],
 }) => showTermxSheet<HostEditorResult>(
@@ -55,7 +55,7 @@ class HostEditorSheet extends StatefulWidget {
     this.host,
     this.hasSavedPrivateKey = false,
     this.hasSavedPassword = false,
-    this.defaultUseTmux = true,
+    this.defaultUseTmux = false,
     this.quickConnect = false,
     this.vaultKeys = const [],
   });
@@ -246,7 +246,7 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
       TermxPressable(
         pressedScale: 0.93,
         child: Material(
-          color: palette.accentSoft,
+          color: palette.chipBg,
           borderRadius: TermxRadius.brPill,
           clipBehavior: Clip.antiAlias,
           child: InkWell(
@@ -261,7 +261,7 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
               child: Text(
                 l10n.replace,
                 style: TermxTypography.caption(
-                  palette.accent,
+                  palette.ink2,
                   weight: FontWeight.w600,
                 ),
               ),
@@ -754,15 +754,13 @@ class _VaultKeyChip extends StatelessWidget {
     return TermxPressable(
       pressedScale: 0.94,
       child: Material(
-        color: selected ? null : palette.chipBg,
+        color: selected ? palette.btnPrimaryBg : palette.chipBg,
         borderRadius: TermxRadius.brPill,
         clipBehavior: Clip.antiAlias,
         child: Ink(
           decoration: BoxDecoration(
-            color: selected ? null : palette.chipBg,
-            gradient: selected ? palette.accentGradient : null,
+            color: selected ? palette.btnPrimaryBg : palette.chipBg,
             borderRadius: TermxRadius.brPill,
-            boxShadow: selected ? palette.accentGlowSm : null,
           ),
           child: InkWell(
             onTap: onTap,

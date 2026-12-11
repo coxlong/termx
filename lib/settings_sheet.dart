@@ -248,7 +248,7 @@ class _SettingsSheet extends StatelessWidget {
                                 vertical: TermxSpacing.s05,
                               ),
                               decoration: BoxDecoration(
-                                color: palette.accentSoft,
+                                color: palette.chipBg,
                                 borderRadius: TermxRadius.brPill,
                               ),
                               child: Text(
@@ -256,7 +256,7 @@ class _SettingsSheet extends StatelessWidget {
                                 style: TermxTypography.mono(
                                   fontSize: TermxTypography.subSize,
                                   fontWeight: FontWeight.w600,
-                                  color: palette.accent,
+                                  color: palette.ink2,
                                   tabular: true,
                                 ),
                               ),
@@ -435,7 +435,7 @@ class _KeyVaultSettingsRowState extends State<_KeyVaultSettingsRow> {
       leading: Icon(
         Icons.vpn_key_rounded,
         size: TermxSizes.iconMd,
-        color: palette.accent,
+        color: palette.ink2,
       ),
       trailing: Icon(
         Icons.chevron_right_rounded,

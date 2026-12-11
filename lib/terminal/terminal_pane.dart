@@ -102,6 +102,7 @@ class TerminalPaneState extends State<TerminalPane>
   bool _autoReconnectEligible = false;
   bool _verifyingAfterResume = false;
   bool _hasEverConnected = false;
+  bool _initialConnectionFailed = false;
   bool _tmuxMissing = false;
   DateTime? _connectedAt;
   int _connectGeneration = 0;
@@ -119,7 +120,7 @@ class TerminalPaneState extends State<TerminalPane>
   List<String> extractPreviewLines({int maxLines = 3}) {
     final result = <String>[];
     final buf = _terminal.buffer;
-    for (var i = buf.lines.length - 1; i >= 0 && result.length < maxLines; i--) {
+    for (var i = buf.lines.length - 1; i >= 0 && i >= buf.lines.length - _terminal.viewHeight - maxLines && result.length < maxLines; i--) {
       final line = buf.lines[i].getText().trimRight();
       if (line.trim().isNotEmpty) result.add(line);
     }
@@ -226,7 +227,7 @@ class TerminalPaneState extends State<TerminalPane>
           unawaited(_autoReconnect());
         } else {
           _autoReconnectEligible = true;
-          _finish(context.l10n.disconnectedInBackground);
+          _finish(context.l10n.disconnectedInBackground, expected: true);
         }
       }
     } finally {
@@ -364,6 +365,7 @@ class TerminalPaneState extends State<TerminalPane>
   void invalidateConnection() {
     _autoReconnectEligible = false;
     _hasEverConnected = false;
+    _initialConnectionFailed = false;
     _tmuxMissing = false;
     _connectGeneration++;
     _closeConnection();
@@ -494,7 +496,7 @@ class TerminalPaneState extends State<TerminalPane>
 
     if (credentials == null && !allowPrompt) {
       _autoReconnectEligible = false;
-      _finish(context.l10n.disconnectedInBackground);
+      _finish(context.l10n.disconnectedInBackground, expected: true);
       return;
     }
 
@@ -512,7 +514,7 @@ class TerminalPaneState extends State<TerminalPane>
     if (!mounted || generation != _connectGeneration) return;
     if (credentials == null) {
       _autoReconnectEligible = false;
-      _finish(context.l10n.disconnected);
+      _finish(context.l10n.disconnected, expected: true);
       return;
     }
 
@@ -636,7 +638,7 @@ class TerminalPaneState extends State<TerminalPane>
         if (!mounted || generation != _connectGeneration) return;
         if (_appInBackground || !widget.keepConnectionActive) {
           _autoReconnectEligible = true;
-          _finish(context.l10n.disconnectedInBackground);
+          _finish(context.l10n.disconnectedInBackground, expected: true);
           return;
         }
         await _connect(
@@ -733,10 +735,10 @@ class TerminalPaneState extends State<TerminalPane>
         }
         if (_appInBackground || !widget.keepConnectionActive) {
           _autoReconnectEligible = true;
-          _finish(l10n.disconnectedInBackground);
+          _finish(l10n.disconnectedInBackground, expected: true);
         } else {
           _autoReconnectEligible = false;
-          _finish(l10n.disconnected);
+          _finish(l10n.disconnected, expected: true);
         }
         return;
       }
@@ -797,7 +799,8 @@ class TerminalPaneState extends State<TerminalPane>
     };
   }
 
-  void _finish(String message) {
+  void _finish(String message, {bool expected = false}) {
+    _initialConnectionFailed = !_hasEverConnected && !expected;
     _closeConnection();
     _setStateAndNotify(TerminalPaneStatus.disconnected, message: message);
   }
@@ -908,8 +911,9 @@ class TerminalPaneState extends State<TerminalPane>
         final disconnectedBottom = bottomInset > 0
             ? bottomInset + TermxSpacing.s2
             : TermxSpacing.s3;
-        final showDisconnectedPill =
-            _state == TerminalPaneStatus.disconnected && _hasEverConnected;
+        final disconnected = _state == TerminalPaneStatus.disconnected;
+        final showFailure = disconnected && _initialConnectionFailed;
+        final showDisconnectedPill = disconnected && !_initialConnectionFailed;
         final overlayBottom = showDisconnectedPill
             ? disconnectedBottom + TermxSizes.row + TermxSpacing.s2
             : (showExtraKeysBar || kbUp
@@ -922,43 +926,40 @@ class TerminalPaneState extends State<TerminalPane>
             Expanded(
               child: Stack(
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.only(top: TermxSpacing.s1),
-                    child: ClipRect(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.translucent,
-                        onScaleStart: _handleScaleStart,
-                        onScaleUpdate: _handleScaleUpdate,
-                        onScaleEnd: (_) => _scaleBaseFontSize = null,
-                        child: TerminalView(
-                          _terminal,
-                          onHyperlinkTap: _openTerminalLink,
-                          key: _terminalViewKey,
-                          controller: _terminalController,
-                          scrollController: _scrollController,
-                          focusNode: _focusNode,
-                          theme: termTheme,
-                          textStyle: TerminalStyle(
-                            fontSize: settings.fontSize,
-                            height: TermxTypography.lhTight,
-                            fontFamily: TermxTypography.monoPrimary,
-                            fontFamilyFallback: TermxTypography.monoFallback,
-                          ),
-                          cursorType: TerminalCursorType.block,
-                          keyboardType: TextInputType.text,
-                          keyboardAppearance: chrome.brightness,
-                          padding: EdgeInsets.fromLTRB(
-                            TermxSpacing.s3,
-                            0,
-                            TermxSpacing.s3,
-                            showExtraKeysBar || kbUp
-                                ? TermxSpacing.s2
-                                : bottomInset + TermxSpacing.s3,
-                          ),
-                          readOnly: !connected,
-                          deleteDetection: true,
-                          simulateScroll: true,
+                  ClipRect(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onScaleStart: _handleScaleStart,
+                      onScaleUpdate: _handleScaleUpdate,
+                      onScaleEnd: (_) => _scaleBaseFontSize = null,
+                      child: TerminalView(
+                        _terminal,
+                        onHyperlinkTap: _openTerminalLink,
+                        key: _terminalViewKey,
+                        controller: _terminalController,
+                        scrollController: _scrollController,
+                        focusNode: _focusNode,
+                        theme: termTheme,
+                        textStyle: TerminalStyle(
+                          fontSize: settings.fontSize,
+                          height: TermxTypography.lhTight,
+                          fontFamily: TermxTypography.monoPrimary,
+                          fontFamilyFallback: TermxTypography.monoFallback,
                         ),
+                        cursorType: TerminalCursorType.block,
+                        keyboardType: TextInputType.text,
+                        keyboardAppearance: chrome.brightness,
+                        padding: EdgeInsets.fromLTRB(
+                          TermxSpacing.s2,
+                          TermxSpacing.s05,
+                          TermxSpacing.s2,
+                          showExtraKeysBar || kbUp
+                              ? TermxSpacing.s05
+                              : bottomInset + TermxSpacing.s05,
+                        ),
+                        readOnly: !connected,
+                        deleteDetection: true,
+                        simulateScroll: true,
                       ),
                     ),
                   ),
@@ -966,8 +967,7 @@ class TerminalPaneState extends State<TerminalPane>
                     child: IgnorePointer(
                       ignoring:
                           _state != TerminalPaneStatus.connecting &&
-                          !(_state == TerminalPaneStatus.disconnected &&
-                              !_hasEverConnected),
+                          !showFailure,
                       child: AnimatedSwitcher(
                       duration: TermxMotion.of(context, TermxMotion.fast),
                       switchInCurve: TermxMotion.ease,
@@ -983,11 +983,10 @@ class TerminalPaneState extends State<TerminalPane>
                               onCancel: () {
                                 _autoReconnectEligible = false;
                                 _connectGeneration++;
-                                _finish(l10n.disconnected);
+                                _finish(l10n.disconnected, expected: true);
                               },
                             )
-                          : (_state == TerminalPaneStatus.disconnected &&
-                                !_hasEverConnected)
+                          : showFailure
                           ? ConnectionFailedOverlay(
                               key: const ValueKey('failed'),
                               message: _message ?? l10n.disconnected,

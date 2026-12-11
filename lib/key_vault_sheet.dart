@@ -32,6 +32,7 @@ class _KeyVaultSheet extends StatefulWidget {
 class _KeyVaultSheetState extends State<_KeyVaultSheet> {
   List<StoredKeyProfile>? _keys;
   bool _busy = false;
+  bool _loadFailed = false;
 
   @override
   void initState() {
@@ -40,11 +41,12 @@ class _KeyVaultSheetState extends State<_KeyVaultSheet> {
   }
 
   Future<void> _load() async {
+    setState(() => _loadFailed = false);
     try {
       final list = await widget.vault.loadKeys();
       if (mounted) setState(() => _keys = list);
     } catch (_) {
-      if (mounted) setState(() => _keys = const []);
+      if (mounted) setState(() => _loadFailed = true);
     }
   }
 
@@ -129,7 +131,9 @@ class _KeyVaultSheetState extends State<_KeyVaultSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (keys == null)
+          if (_loadFailed)
+            TermxSecondaryButton(label: l10n.retry, icon: Icons.refresh_rounded, onPressed: _load)
+          else if (keys == null)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: TermxSpacing.s6),
               child: Center(
@@ -138,7 +142,7 @@ class _KeyVaultSheetState extends State<_KeyVaultSheet> {
                   height: TermxSizes.spinnerSm,
                   child: CircularProgressIndicator(
                     strokeWidth: TermxSizes.spinnerStroke,
-                    color: palette.accent,
+                    color: palette.ink2,
                   ),
                 ),
               ),
@@ -165,14 +169,14 @@ class _KeyVaultSheetState extends State<_KeyVaultSheet> {
                       width: TermxSizes.compactBtn,
                       height: TermxSizes.compactBtn,
                       decoration: BoxDecoration(
-                        color: palette.accentSoft,
+                        color: palette.chipBg,
                         borderRadius: TermxRadius.brXs,
                       ),
                       alignment: Alignment.center,
                       child: Icon(
                         Icons.vpn_key_rounded,
                         size: TermxSizes.iconSm,
-                        color: palette.accent,
+                        color: palette.ink2,
                       ),
                     ),
                     onTap: _busy ? null : () => _renameKey(item),
@@ -212,7 +216,7 @@ class _KeyVaultSheetState extends State<_KeyVaultSheet> {
           TermxPrimaryButton(
             label: l10n.addKey,
             icon: Icons.add_rounded,
-            onPressed: _busy ? null : _addKey,
+            onPressed: _busy || keys == null ? null : _addKey,
           ),
         ],
       ),

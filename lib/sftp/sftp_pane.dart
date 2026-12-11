@@ -14,7 +14,7 @@ import '../ui/common_widgets.dart';
 import 'file_preview_sheet.dart';
 import 'sftp_service.dart';
 
-enum _SftpCreateChoice { uploadLocal, newFolder, newFile }
+enum _RemoteItemAction { folder, file, rename }
 
 enum _SftpItemAction { download, rename, copyPath, delete }
 
@@ -64,6 +64,23 @@ class SftpPaneState extends State<SftpPane> {
   String? _resumePath;
   Object? _handledDirectoryRequest;
 
+  final _history = <({String path, double offset})>[];
+  final _directoryScroll = ScrollController();
+  bool _editingPath = false;
+  bool _hasListing = false;
+  final _pathInput = TextEditingController();
+  List<SftpEntry>? _visibleEntries;
+
+  bool backInDirectoryHistory() {
+    if (_editingPath) {
+      setState(() => _editingPath = false);
+      return true;
+    }
+    if (_history.isEmpty || _connectedBackend == null) return false;
+    unawaited(_loadDirectory(path: _history.last.path, back: true));
+    return true;
+  }
+
   bool _showHidden = false;
   SftpSortMode _sortMode = SftpSortMode.name;
 
@@ -97,6 +114,8 @@ class SftpPaneState extends State<SftpPane> {
   void dispose() {
     _activeCancelToken?.cancel();
     _breadcrumbScroll.dispose();
+    _pathInput.dispose();
+    _directoryScroll.dispose();
     if (widget.backendOverride == null) unawaited(_backend?.close());
     super.dispose();
   }
@@ -121,23 +140,29 @@ class SftpPaneState extends State<SftpPane> {
     _activeCancelToken = null;
     if (previous?.backendOverride == null) unawaited(_backend?.close());
     final lease = widget.lease;
-    _backend = widget.backendOverride ??
+    _backend =
+        widget.backendOverride ??
         (lease != null && lease.isAlive ? SshSftpBackend(lease) : null);
-    final sameHost = previous != null &&
+    final sameHost =
+        previous != null &&
         previous.host.id == widget.host.id &&
         previous.host.hasSameConnectionAs(widget.host);
     if (!sameHost) {
       _currentPath = '/';
       _resumePath = null;
+      _history.clear();
     }
     _entries = const [];
+    _visibleEntries = null;
+    _hasListing = false;
+    _editingPath = false;
     _xferLabel = null;
     final requestedPath = _takeRequestedDirectory();
     unawaited(
       _loadDirectory(
         path: requestedPath ?? _resumePath,
         initial: true,
-        fallbackToInitial: requestedPath != null,
+        fallbackToInitial: requestedPath != null || _resumePath != null,
       ),
     );
   }
@@ -157,6 +182,8 @@ class SftpPaneState extends State<SftpPane> {
     String? path,
     bool initial = false,
     bool fallbackToInitial = false,
+    bool remember = false,
+    bool back = false,
   }) async {
     final generation = ++_listGeneration;
     final backend = _connectedBackend;
@@ -168,20 +195,48 @@ class SftpPaneState extends State<SftpPane> {
     });
     if (backend == null) return;
     bool isCurrent() =>
-        mounted && generation == _listGeneration &&
+        mounted &&
+        generation == _listGeneration &&
         identical(backend, _connectedBackend);
     try {
       final target = path ?? await backend.resolveInitialPath();
       if (!isCurrent()) return;
       final entries = await backend.listDirectory(target);
       if (!isCurrent()) return;
+      final changedDirectory = _currentPath != target;
+      var scrollOffset = 0.0;
       setState(() {
+        if (back && _history.isNotEmpty && target == _history.last.path) {
+          scrollOffset = _history.removeLast().offset;
+        } else if (remember && _hasListing && target != _currentPath) {
+          _history.add((
+            path: _currentPath,
+            offset: _directoryScroll.hasClients ? _directoryScroll.offset : 0.0,
+          ));
+        } else if (fallbackToInitial) {
+          _history.clear();
+        }
         _currentPath = normalizeRemotePath(target);
+        _hasListing = true;
+        _visibleEntries = null;
+        _editingPath = false;
         _resumePath = _currentPath;
         _entries = entries;
         _loading = false;
       });
       _scrollBreadcrumbsToEnd();
+      if (changedDirectory) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (isCurrent() && _directoryScroll.hasClients) {
+            _directoryScroll.jumpTo(
+              scrollOffset.clamp(
+                0.0,
+                _directoryScroll.position.maxScrollExtent,
+              ),
+            );
+          }
+        });
+      }
     } catch (error) {
       if (!mounted || generation != _listGeneration) return;
       final disconnected = _connectedBackend == null;
@@ -189,11 +244,18 @@ class SftpPaneState extends State<SftpPane> {
           error is SftpStatusError &&
           (error.code == SftpStatusCode.permissionDenied ||
               error.code == SftpStatusCode.noSuchFile);
+      if (back &&
+          isAccessError &&
+          _history.isNotEmpty &&
+          _history.last.path == path) {
+        _history.removeLast();
+      }
       if (!disconnected && fallbackToInitial && isAccessError) {
+        _history.clear();
         await _loadDirectory(initial: true);
         return;
       }
-      final showCardError = !disconnected && (initial || _entries.isEmpty);
+      final showCardError = !disconnected && !_hasListing;
       setState(() {
         _loading = false;
         _notConnected = disconnected;
@@ -211,13 +273,31 @@ class SftpPaneState extends State<SftpPane> {
   }
 
   Future<void> _navigateTo(String path) async {
-    if (_connectedBackend == null) widget.onReconnect?.call();
-    await _loadDirectory(path: path);
+    if (_connectedBackend == null) {
+      widget.onReconnect?.call();
+      return;
+    }
+    await _loadDirectory(path: path, remember: true);
+  }
+
+  void _reportProgress(double progress) {
+    if ((progress * 100).floor() != (_xferProgress * 100).floor()) {
+      setState(() => _xferProgress = progress);
+    }
+  }
+
+  Future<void> _refreshIfViewing(String directory) async {
+    if (!_loading && _currentPath == directory) {
+      await _loadDirectory(path: directory);
+    }
   }
 
   Future<void> _downloadEntry(SftpEntry entry) async {
     final backend = _connectedBackend;
-    if (backend == null || !mounted || entry.isDirectory || entry.isSpecialFile) {
+    if (backend == null ||
+        !mounted ||
+        entry.isDirectory ||
+        entry.isSpecialFile) {
       return;
     }
     final l10n = context.l10n;
@@ -229,13 +309,12 @@ class SftpPaneState extends State<SftpPane> {
     setState(() {
       _activeCancelToken = cancelToken;
       _xferLabel = l10n.downloading(entry.name);
-      _xferProgress = 0.08;
+      _xferProgress = 0;
     });
-    final safeName = entry.name.replaceAll(RegExp(r'[/\\]'), '_');
-    final tempFile = File(
-      '${Directory.systemTemp.path}/termx_dl_${DateTime.now().microsecondsSinceEpoch}_$safeName',
-    );
+    Directory? staging;
     try {
+      staging = Directory.systemTemp.createTempSync('termx_dl_');
+      final tempFile = File('${staging.path}/content');
       await backend.downloadToFile(
         entry.fullPath,
         tempFile,
@@ -244,7 +323,7 @@ class SftpPaneState extends State<SftpPane> {
           if (mounted &&
               identical(backend, _connectedBackend) &&
               identical(_activeCancelToken, cancelToken)) {
-            setState(() => _xferProgress = p);
+            _reportProgress(p);
           }
         },
       );
@@ -255,6 +334,7 @@ class SftpPaneState extends State<SftpPane> {
       final saver =
           widget.saveDownloadedFileOverride ??
           DeviceFileTransfer.saveDownloadedFile;
+      setState(() => _activeCancelToken = null);
       final location = await saver(tempFile, entry.name);
       if (!mounted || !identical(backend, _connectedBackend)) return;
       setState(() {
@@ -265,9 +345,6 @@ class SftpPaneState extends State<SftpPane> {
       });
       showTermxToast(context, l10n.downloaded(entry.name, location));
     } catch (error) {
-      try {
-        if (await tempFile.exists()) await tempFile.delete();
-      } catch (_) {}
       if (!mounted || !identical(backend, _connectedBackend)) return;
       setState(() {
         _xferLabel = null;
@@ -281,6 +358,12 @@ class SftpPaneState extends State<SftpPane> {
             ? l10n.transferCancelled
             : l10n.downloadFailed(entry.name),
       );
+    } finally {
+      try {
+        await staging?.delete(recursive: true);
+      } on FileSystemException {
+        // A platform cleanup may already have removed the staging directory.
+      }
     }
   }
 
@@ -295,30 +378,34 @@ class SftpPaneState extends State<SftpPane> {
     final picker =
         widget.pickLocalFileOverride ?? DeviceFileTransfer.pickLocalFile;
     final directory = _currentPath;
+    final ownsPickedFile = widget.pickLocalFileOverride == null;
+    setState(() {
+      _xferLabel = l10n.uploadLocalFile;
+      _xferProgress = 0;
+    });
     PickedLocalFile? picked;
-    SftpCancelToken? activeToken;
-    Future<void> runUpload(PickedLocalFile file, String remotePath, {required bool allowOverwrite}) async {
-      final cancelToken = SftpCancelToken();
-      activeToken = cancelToken;
+    final token = SftpCancelToken();
+    Future<void> upload(
+      PickedLocalFile file,
+      String target, {
+      bool overwrite = false,
+    }) async {
       setState(() {
-        _activeCancelToken = cancelToken;
+        _activeCancelToken = token;
         _xferLabel = l10n.uploading(file.name);
-        _xferProgress = 0.08;
+        _xferProgress = 0;
       });
       await backend.uploadFromFile(
         file.file,
-        remotePath,
-        allowOverwrite: allowOverwrite,
-        cancelToken: cancelToken,
-        onProgress: (p) {
-          if (mounted &&
-              identical(backend, _connectedBackend) &&
-              identical(_activeCancelToken, cancelToken)) {
-            setState(() => _xferProgress = p);
+        target,
+        allowOverwrite: overwrite,
+        cancelToken: token,
+        onProgress: (value) {
+          if (mounted && identical(token, _activeCancelToken)) {
+            _reportProgress(value);
           }
         },
       );
-      if (cancelToken.isCancelled) throw const SftpTransferCancelled();
     }
 
     try {
@@ -333,15 +420,11 @@ class SftpPaneState extends State<SftpPane> {
       }
       final remotePath = joinRemotePath(directory, picked.name);
       try {
-        await runUpload(picked, remotePath, allowOverwrite: false);
+        await upload(picked, remotePath);
       } on SftpDestinationExists {
         if (!mounted || !identical(backend, _connectedBackend)) return;
-        setState(() {
-          _xferLabel = null;
-          if (identical(_activeCancelToken, activeToken)) {
-            _activeCancelToken = null;
-          }
-        });
+        if (token.isCancelled) throw const SftpTransferCancelled();
+        setState(() => _activeCancelToken = null);
         final confirmed = await showTermxConfirmSheet(
           context,
           title: l10n.sftpOverwriteTitle(picked.name),
@@ -352,34 +435,29 @@ class SftpPaneState extends State<SftpPane> {
         if (!confirmed || !mounted || !identical(backend, _connectedBackend)) {
           return;
         }
-        await runUpload(picked, remotePath, allowOverwrite: true);
+        await upload(picked, remotePath, overwrite: true);
       }
       if (!mounted || !identical(backend, _connectedBackend)) return;
-      setState(() {
-        _xferLabel = null;
-        if (identical(_activeCancelToken, activeToken)) {
-          _activeCancelToken = null;
-        }
-      });
       showTermxToast(context, l10n.uploaded(picked.name));
-      await _navigateTo(_currentPath);
+      unawaited(_refreshIfViewing(directory));
     } catch (error) {
       if (!mounted || !identical(backend, _connectedBackend)) return;
-      setState(() {
-        _xferLabel = null;
-        if (identical(_activeCancelToken, activeToken)) {
-          _activeCancelToken = null;
-        }
-      });
       final name = picked?.name;
       showTermxToast(context, switch (error) {
         SftpTransferCancelled() => l10n.transferCancelled,
+        SftpSafeReplaceUnavailable() => l10n.sftpSafeReplaceUnavailable,
         SftpDestinationExists() when name != null => l10n.sftpNameExists(name),
         _ when name != null => l10n.uploadFailed(name),
         _ => l10n.sftpPickFailed,
       });
     } finally {
-      if (picked != null && widget.pickLocalFileOverride == null) {
+      if (mounted && identical(backend, _connectedBackend)) {
+        setState(() {
+          _xferLabel = null;
+          _activeCancelToken = null;
+        });
+      }
+      if (picked != null && ownsPickedFile) {
         try {
           if (await picked.file.exists()) await picked.file.delete();
         } catch (_) {}
@@ -403,7 +481,7 @@ class SftpPaneState extends State<SftpPane> {
     }
     setState(() {
       _xferLabel = l10n.uploading(entry.name);
-      _xferProgress = 0.15;
+      _xferProgress = 0;
     });
     try {
       await backend.writeFileBytes(
@@ -412,7 +490,7 @@ class SftpPaneState extends State<SftpPane> {
         expectedVersion: expectedVersion,
         onProgress: (p) {
           if (mounted && identical(backend, _connectedBackend)) {
-            setState(() => _xferProgress = p);
+            _reportProgress(p);
           }
         },
       );
@@ -421,7 +499,7 @@ class SftpPaneState extends State<SftpPane> {
       }
       setState(() => _xferLabel = null);
       showTermxToast(context, l10n.savedAndUploaded(entry.name));
-      unawaited(_navigateTo(_currentPath));
+      unawaited(_refreshIfViewing(parentRemotePath(entry.fullPath)));
     } catch (_) {
       if (mounted && identical(backend, _connectedBackend)) {
         setState(() => _xferLabel = null);
@@ -430,120 +508,54 @@ class SftpPaneState extends State<SftpPane> {
     }
   }
 
-  Future<void> _openCreateOrUploadMenu() async {
+  Future<void> _editRemoteItem(
+    _RemoteItemAction action, {
+    SftpEntry? entry,
+  }) async {
     final backend = _connectedBackend;
-    if (backend == null || !mounted) return;
+    if (backend == null) return;
+    final directory = entry == null
+        ? _currentPath
+        : parentRemotePath(entry.fullPath);
     final l10n = context.l10n;
-    final choice = await showTermxSheet<_SftpCreateChoice>(
+    final result = await showTermxSheet<String>(
       context,
-      builder: (sheetCtx) => TermxSheetFrame(
-        title: l10n.sftpCreateOrUpload,
-        subtitle: _currentPath,
-        child: TermxSettingsGroup(
-          children: [
-            TermxSettingsRow(
-              label: l10n.uploadLocalFile,
-              leading: Icon(
-                Icons.upload_file_rounded,
-                size: TermxSizes.iconMd,
-                color: TermxPalette.of(sheetCtx).accent,
-              ),
-              onTap: () =>
-                  Navigator.pop(sheetCtx, _SftpCreateChoice.uploadLocal),
-            ),
-            TermxSettingsRow(
-              label: l10n.newFolder,
-              leading: Icon(
-                Icons.create_new_folder_rounded,
-                size: TermxSizes.iconMd,
-                color: TermxPalette.of(sheetCtx).ink2,
-              ),
-              onTap: () => Navigator.pop(sheetCtx, _SftpCreateChoice.newFolder),
-            ),
-            TermxSettingsRow(
-              label: l10n.newTextFile,
-              leading: Icon(
-                Icons.note_add_rounded,
-                size: TermxSizes.iconMd,
-                color: TermxPalette.of(sheetCtx).ink2,
-              ),
-              onTap: () => Navigator.pop(sheetCtx, _SftpCreateChoice.newFile),
-            ),
-          ],
-        ),
+      enableDrag: false,
+      builder: (_) => _RemoteItemSheet(
+        action: action,
+        directory: directory,
+        initialName: entry?.name,
+        submit: (name, content) async {
+          if (!mounted || !identical(backend, _connectedBackend)) {
+            throw StateError('SFTP session changed');
+          }
+          final target = joinRemotePath(directory, name);
+          switch (action) {
+            case _RemoteItemAction.file:
+              await backend.createFileBytes(
+                target,
+                Uint8List.fromList(utf8.encode(content)),
+              );
+            case _RemoteItemAction.folder:
+              await backend.makeDirectory(target);
+            case _RemoteItemAction.rename:
+              if (entry!.fullPath != target) {
+                await backend.rename(entry.fullPath, target);
+              }
+          }
+        },
       ),
-    );
-    if (choice == null || !mounted || !identical(backend, _connectedBackend)) {
-      return;
-    }
-    if (choice == _SftpCreateChoice.uploadLocal) {
-      await _uploadLocalFile();
-      return;
-    }
-    await _promptCreateItem(isDir: choice == _SftpCreateChoice.newFolder);
-  }
-
-  Future<void> _promptCreateItem({required bool isDir}) async {
-    final backend = _connectedBackend;
-    if (backend == null || !mounted) return;
-    final l10n = context.l10n;
-    if (!isDir && _xferLabel != null) {
-      showTermxToast(context, l10n.sftpTransferBusy);
-      return;
-    }
-    final path = _currentPath;
-    final result = await showTermxSheet<({String name, String content})>(
-      context,
-      builder: (_) =>
-          _CreateRemoteItemSheet(currentPath: path, isDir: isDir),
     );
     if (result == null || !mounted || !identical(backend, _connectedBackend)) {
       return;
     }
-    final targetPath = joinRemotePath(path, result.name);
-    if (isDir) {
-      try {
-        await backend.makeDirectory(targetPath);
-        if (!mounted || !identical(backend, _connectedBackend)) return;
-        showTermxToast(context, l10n.folderCreated(result.name));
-        await _navigateTo(_currentPath);
-      } catch (error) {
-        if (mounted && identical(backend, _connectedBackend)) {
-          showTermxToast(
-            context,
-            error is SftpDestinationExists
-                ? l10n.sftpNameExists(result.name)
-                : l10n.folderCreateFailed(result.name),
-          );
-        }
-      }
-      return;
-    }
-    setState(() {
-      _xferLabel = l10n.uploading(result.name);
-      _xferProgress = 0.2;
-    });
-    try {
-      await backend.createFileBytes(
-        targetPath,
-        Uint8List.fromList(utf8.encode(result.content)),
-        onProgress: (p) {
-          if (mounted && identical(backend, _connectedBackend)) {
-            setState(() => _xferProgress = p);
-          }
-        },
-      );
-      if (!mounted || !identical(backend, _connectedBackend)) return;
-      setState(() => _xferLabel = null);
-      showTermxToast(context, l10n.uploaded(result.name));
-      await _navigateTo(_currentPath);
-    } catch (error) {
-      if (!mounted || !identical(backend, _connectedBackend)) return;
-      setState(() => _xferLabel = null);
-      showTermxToast(context, error is SftpDestinationExists
-          ? l10n.sftpNameExists(result.name)
-          : l10n.uploadFailed(result.name));
-    }
+    showTermxToast(
+      context,
+      action == _RemoteItemAction.rename
+          ? l10n.renamed(result)
+          : l10n.itemCreated(result),
+    );
+    await _refreshIfViewing(directory);
   }
 
   Future<void> _showEntryActions(SftpEntry entry) async {
@@ -616,38 +628,9 @@ class SftpPaneState extends State<SftpPane> {
         await Clipboard.setData(ClipboardData(text: entry.fullPath));
         if (mounted) showTermxToast(context, l10n.pathCopied);
       case _SftpItemAction.rename:
-        await _renameEntry(entry);
+        await _editRemoteItem(_RemoteItemAction.rename, entry: entry);
       case _SftpItemAction.delete:
         await _deleteEntry(entry);
-    }
-  }
-
-  Future<void> _renameEntry(SftpEntry entry) async {
-    final backend = _connectedBackend;
-    if (backend == null || !mounted) return;
-    final l10n = context.l10n;
-    final nextName = await showTermxSheet<String>(
-      context,
-      builder: (_) => _RenameItemSheet(initialName: entry.name),
-    );
-    if (nextName == null || nextName == entry.name || !mounted ||
-        !identical(backend, _connectedBackend)) {
-      return;
-    }
-    final target = joinRemotePath(parentRemotePath(entry.fullPath), nextName);
-    try {
-      await backend.rename(entry.fullPath, target);
-      if (!mounted || !identical(backend, _connectedBackend)) return;
-      showTermxToast(context, l10n.renamed(nextName));
-      await _navigateTo(_currentPath);
-    } catch (error) {
-      if (!mounted || !identical(backend, _connectedBackend)) return;
-      showTermxToast(
-        context,
-        error is SftpDestinationExists
-            ? l10n.sftpNameExists(nextName)
-            : l10n.renameFailed(entry.name),
-      );
     }
   }
 
@@ -670,7 +653,7 @@ class SftpPaneState extends State<SftpPane> {
       );
       if (!mounted || !identical(backend, _connectedBackend)) return;
       showTermxToast(context, l10n.deleted(entry.name));
-      await _navigateTo(_currentPath);
+      await _refreshIfViewing(parentRemotePath(entry.fullPath));
     } catch (error) {
       if (!mounted || !identical(backend, _connectedBackend)) return;
       showTermxToast(
@@ -695,7 +678,9 @@ class SftpPaneState extends State<SftpPane> {
         entry: entry,
         backend: backend,
         onDownload: (entry) async {
-          if (identical(backend, _connectedBackend)) await _downloadEntry(entry);
+          if (identical(backend, _connectedBackend)) {
+            await _downloadEntry(entry);
+          }
         },
         onSaveEdited: (entry, bytes, {expectedVersion}) => _saveEditedEntry(
           backend,
@@ -717,14 +702,15 @@ class SftpPaneState extends State<SftpPane> {
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
-    final visible = sortAndFilterSftpEntries(
+    final visible = _visibleEntries ??= sortAndFilterSftpEntries(
       _entries,
       showHidden: _showHidden,
       sortMode: _sortMode,
     );
 
     final connecting = widget.isConnecting && _connectedBackend == null;
-    final showUtility = !_loading && !connecting && !_notConnected && !_loadError;
+    final showUtility =
+        _hasListing && !connecting && !_notConnected && !_loadError;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     final extraBottom = _xferLabel != null
         ? TermxSizes.cta + TermxSpacing.s8
@@ -759,6 +745,7 @@ class SftpPaneState extends State<SftpPane> {
                         onRefresh: () => _navigateTo(_currentPath),
                         color: palette.accent,
                         child: CustomScrollView(
+                          controller: _directoryScroll,
                           physics: const AlwaysScrollableScrollPhysics(),
                           slivers: [
                             SliverPadding(
@@ -774,12 +761,12 @@ class SftpPaneState extends State<SftpPane> {
                                       CrossAxisAlignment.stretch,
                                   children: [
                                     _buildPathBar(palette),
-                                    if (showUtility) ...[
-                                      const SizedBox(
-                                        height: TermxSpacing.stackGap,
-                                      ),
+                                    if (showUtility)
                                       _buildUtilityBar(palette, visible.length),
-                                    ],
+                                    if (_loading && _hasListing)
+                                      const LinearProgressIndicator(
+                                        minHeight: 2,
+                                      ),
                                     const SizedBox(
                                       height: TermxSpacing.stackGap,
                                     ),
@@ -818,16 +805,17 @@ class SftpPaneState extends State<SftpPane> {
                     transitionBuilder: (child, anim) => FadeTransition(
                       opacity: anim,
                       child: SlideTransition(
-                        position: Tween<Offset>(
-                          begin: const Offset(0, 0.35),
-                          end: Offset.zero,
-                        ).animate(
-                          CurvedAnimation(
-                            parent: anim,
-                            curve: TermxMotion.spring,
-                            reverseCurve: TermxMotion.ease,
-                          ),
-                        ),
+                        position:
+                            Tween<Offset>(
+                              begin: const Offset(0, 0.35),
+                              end: Offset.zero,
+                            ).animate(
+                              CurvedAnimation(
+                                parent: anim,
+                                curve: TermxMotion.spring,
+                                reverseCurve: TermxMotion.ease,
+                              ),
+                            ),
                         child: child,
                       ),
                     ),
@@ -856,136 +844,44 @@ class SftpPaneState extends State<SftpPane> {
 
   Widget _buildTopBar(TermxPalette palette, {required bool connecting}) {
     final l10n = context.l10n;
-    final canCreate = !_notConnected && !connecting;
-    return Container(
+    final ready = _hasListing && !connecting && !_notConnected && !_loading;
+    return SizedBox(
       height: TermxSizes.topBar,
-      padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s2),
-      child: Stack(
-        alignment: Alignment.center,
+      child: Row(
         children: [
-          Row(
-            children: [
-              Tooltip(
-                message: l10n.backToTerminal,
-                child: TermxPressable(
-                  pressedScale: 0.90,
-                  child: Material(
-                    color: Colors.transparent,
-                    shape: const CircleBorder(),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      onTap: () {
-                        TermxFeedback.tap(context);
-                        widget.onBackToTerminal();
-                      },
-                      child: SizedBox(
-                        width: TermxSizes.circleBtn,
-                        height: TermxSizes.circleBtn,
-                        child: Icon(
-                          Icons.chevron_left_rounded,
-                          size: TermxSizes.iconLg,
-                          color: palette.ink,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+          IconButton(
+            tooltip: l10n.backToTerminal,
+            icon: const Icon(Icons.arrow_back_rounded),
+            onPressed: widget.onBackToTerminal,
+          ),
+          Expanded(
+            child: Text(
+              '${widget.host.name} / SFTP',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TermxTypography.body(palette.ink, weight: FontWeight.w600),
+            ),
+          ),
+          IconButton(
+            tooltip: l10n.uploadLocalFile,
+            icon: const Icon(Icons.file_upload_outlined),
+            onPressed: ready && _xferLabel == null ? _uploadLocalFile : null,
+          ),
+          PopupMenuButton<_RemoteItemAction>(
+            enabled: ready && _xferLabel == null,
+            tooltip: l10n.newItem,
+            icon: const Icon(Icons.add_rounded),
+            onSelected: _editRemoteItem,
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: _RemoteItemAction.folder,
+                child: Text(l10n.newFolder),
               ),
-              const Spacer(),
-              Tooltip(
-                message: l10n.sftpCreateOrUpload,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: TermxSpacing.s075,
-                  ),
-                  child: TermxPressable(
-                    enabled: canCreate,
-                    pressedScale: 0.90,
-                    child: Opacity(
-                      opacity: canCreate ? 1.0 : TermxOpacity.disabled,
-                      child: Material(
-                        color: palette.accentSoft,
-                        shape: const CircleBorder(),
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          onTap: canCreate
-                              ? () {
-                                  TermxFeedback.tap(context);
-                                  _openCreateOrUploadMenu();
-                                }
-                              : null,
-                          child: SizedBox(
-                            width: TermxSizes.compactBtn,
-                            height: TermxSizes.compactBtn,
-                            child: Icon(
-                              Icons.add_rounded,
-                              size: TermxSizes.iconMd,
-                              color: palette.accent,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+              PopupMenuItem(
+                value: _RemoteItemAction.file,
+                child: Text(l10n.newTextFile),
               ),
             ],
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: TermxSizes.circleBtn + TermxSpacing.s2,
-            ),
-            child: Container(
-              height: TermxSizes.ctrl,
-              padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s3),
-              decoration: BoxDecoration(
-                color: palette.card,
-                borderRadius: TermxRadius.brPill,
-                border: palette.cardBorder,
-                boxShadow: palette.cardShadow,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TermxLiveDot(
-                    tone: _connectedBackend != null
-                        ? TermxDotTone.live
-                        : TermxDotTone.warn,
-                    size: TermxSizes.dotSm,
-                  ),
-                  const SizedBox(width: TermxSpacing.s15),
-                  Flexible(
-                    child: Text(
-                      widget.host.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TermxTypography.sub(
-                        palette.ink,
-                        weight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: TermxSpacing.s15,
-                    ),
-                    child: Text(
-                      '/',
-                      style: TermxTypography.meta(
-                        palette.ink3.withValues(alpha: TermxOpacity.subtle),
-                      ),
-                    ),
-                  ),
-                  Text(
-                    'sftp',
-                    style: TermxTypography.mono(
-                      fontWeight: FontWeight.w600,
-                      color: palette.ink3,
-                    ),
-                  ),
-                ],
-              ),
-            ),
           ),
         ],
       ),
@@ -993,149 +889,126 @@ class SftpPaneState extends State<SftpPane> {
   }
 
   Widget _buildPathBar(TermxPalette palette) {
-    final crumbs = buildBreadcrumbs(_currentPath);
-    return TermxCard(
-      radius: TermxRadius.brLg,
-      padding: const EdgeInsets.symmetric(
-        horizontal: TermxSpacing.s35,
-        vertical: TermxSpacing.s2,
-      ),
-      child: Row(
-        children: [
-          Icon(
-            Icons.folder_open_rounded,
-            size: TermxSizes.iconSm,
-            color: palette.accent,
+    final l10n = context.l10n;
+    if (_editingPath) {
+      return TextField(
+        controller: _pathInput,
+        autofocus: true,
+        autocorrect: false,
+        enableSuggestions: false,
+        style: TermxTypography.mono(color: palette.ink),
+        textInputAction: TextInputAction.go,
+        decoration: InputDecoration(
+          labelText: l10n.goToDirectory,
+          suffixIcon: IconButton(
+            tooltip: l10n.cancel,
+            icon: const Icon(Icons.close),
+            onPressed: () => setState(() => _editingPath = false),
           ),
-          const SizedBox(width: TermxSpacing.s2),
-          Expanded(
-            child: SingleChildScrollView(
-              controller: _breadcrumbScroll,
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (var i = 0; i < crumbs.length; i++) ...[
-                    if (i > 1)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: TermxSpacing.s05,
-                        ),
-                        child: Text(
-                          '/',
-                          style: TermxTypography.mono(
-                            fontSize: TermxTypography.metaSize,
-                            color: palette.ink3.withValues(
-                              alpha: TermxOpacity.disabled,
-                            ),
+        ),
+        onSubmitted: (value) {
+          if (value.isEmpty || value.contains('\x00')) return;
+          final target = value.startsWith('/')
+              ? value
+              : joinRemotePath(_currentPath, value);
+          unawaited(_navigateTo(normalizeRemotePath(target)));
+        },
+      );
+    }
+    final crumbs = buildBreadcrumbs(_currentPath);
+    return Row(
+      children: [
+        IconButton(
+          tooltip: l10n.goToDirectory,
+          icon: Icon(
+            Icons.drive_file_move_outline,
+            size: TermxSizes.iconMd,
+            color: palette.ink2,
+          ),
+          onPressed: _hasListing
+              ? () {
+                  _pathInput.value = TextEditingValue(
+                    text: _currentPath,
+                    selection: TextSelection(
+                      baseOffset: 0,
+                      extentOffset: _currentPath.length,
+                    ),
+                  );
+                  setState(() => _editingPath = true);
+                }
+              : null,
+        ),
+        Expanded(
+          child: SingleChildScrollView(
+            controller: _breadcrumbScroll,
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var i = 0; i < crumbs.length; i++) ...[
+                  if (i > 1)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: TermxSpacing.s05,
+                      ),
+                      child: Text(
+                        '/',
+                        style: TermxTypography.mono(
+                          fontSize: TermxTypography.metaSize,
+                          color: palette.ink3.withValues(
+                            alpha: TermxOpacity.disabled,
                           ),
                         ),
                       ),
-                    _PathCrumb(
-                      label: crumbs[i].label,
-                      isCurrent: i == crumbs.length - 1,
-                      onTap: () => _navigateTo(crumbs[i].path),
                     ),
-                  ],
+                  _PathCrumb(
+                    label: crumbs[i].label,
+                    isCurrent: i == crumbs.length - 1,
+                    onTap: () => _navigateTo(crumbs[i].path),
+                  ),
                 ],
-              ),
+              ],
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
   Widget _buildUtilityBar(TermxPalette palette, int visibleCount) {
     final l10n = context.l10n;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s1),
-      child: Row(
-        children: [
-          Text(
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
             l10n.sftpItemCount(visibleCount),
             style: TermxTypography.caption(palette.ink3),
           ),
-          const Spacer(),
-          Tooltip(
-            message: l10n.toggleHiddenFiles,
-            child: TermxPressable(
-              pressedScale: 0.92,
-              child: AnimatedContainer(
-                duration: TermxMotion.fast,
-                curve: TermxMotion.ease,
-                width: TermxSizes.compactBtn,
-                height: TermxSizes.chip,
-                decoration: BoxDecoration(
-                  color: _showHidden ? palette.accentSoft : palette.card,
-                  borderRadius: TermxRadius.brPill,
-                  border: _showHidden ? null : palette.cardBorder,
-                  boxShadow: _showHidden ? null : palette.cardShadow,
-                ),
-                child: Material(
-                  color: Colors.transparent,
-                  borderRadius: TermxRadius.brPill,
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: () {
-                      TermxFeedback.selection(context);
-                      setState(() => _showHidden = !_showHidden);
-                    },
-                    child: Icon(
-                      _showHidden
-                          ? Icons.visibility_rounded
-                          : Icons.visibility_off_rounded,
-                      size: TermxSizes.iconSm,
-                      color: _showHidden ? palette.accent : palette.ink2,
-                    ),
-                  ),
-                ),
-              ),
-            ),
+        ),
+        IconButton(
+          tooltip: l10n.toggleHiddenFiles,
+          isSelected: _showHidden,
+          selectedIcon: const Icon(Icons.visibility_outlined),
+          icon: const Icon(Icons.visibility_off_outlined),
+          onPressed: () => setState(() {
+            _showHidden = !_showHidden;
+            _visibleEntries = null;
+          }),
+        ),
+        TextButton.icon(
+          icon: const Icon(Icons.sort_rounded, size: TermxSizes.iconSm),
+          style: TextButton.styleFrom(foregroundColor: palette.ink2),
+          label: Text(
+            _sortMode == SftpSortMode.name ? l10n.sortByName : l10n.sortBySize,
           ),
-          const SizedBox(width: TermxSpacing.s15),
-          TermxPressable(
-            pressedScale: 0.94,
-            child: Container(
-              height: TermxSizes.chip,
-              decoration: BoxDecoration(
-                color: palette.card,
-                borderRadius: TermxRadius.brPill,
-                border: palette.cardBorder,
-                boxShadow: palette.cardShadow,
-              ),
-              child: Material(
-                color: Colors.transparent,
-                borderRadius: TermxRadius.brPill,
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () {
-                    TermxFeedback.selection(context);
-                    setState(() {
-                      _sortMode = _sortMode == SftpSortMode.name
-                          ? SftpSortMode.size
-                          : SftpSortMode.name;
-                    });
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: TermxSpacing.s25,
-                    ),
-                    child: Center(
-                      child: Text(
-                        _sortMode == SftpSortMode.name
-                            ? l10n.sortByName
-                            : l10n.sortBySize,
-                        style: TermxTypography.caption(palette.ink2),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
+          onPressed: () => setState(() {
+            _sortMode = _sortMode == SftpSortMode.name
+                ? SftpSortMode.size
+                : SftpSortMode.name;
+            _visibleEntries = null;
+          }),
+        ),
+      ],
     );
   }
 
@@ -1145,7 +1018,7 @@ class SftpPaneState extends State<SftpPane> {
     required bool connecting,
   }) {
     final l10n = context.l10n;
-    if (_loading || connecting) {
+    if ((_loading && !_hasListing) || connecting) {
       return SliverToBoxAdapter(
         child: TermxCard(
           child: SizedBox(
@@ -1221,7 +1094,9 @@ class SftpPaneState extends State<SftpPane> {
           ),
           child: Center(
             child: Text(
-              l10n.sftpEmptyDir,
+              _entries.isNotEmpty && visible.isEmpty
+                  ? l10n.onlyHiddenFiles
+                  : l10n.sftpEmptyDir,
               style: TermxTypography.sub(palette.ink3),
             ),
           ),
@@ -1233,81 +1108,59 @@ class SftpPaneState extends State<SftpPane> {
     final totalRows =
         (hasParent ? 1 : 0) + visible.length + (showEmptySubdirRow ? 1 : 0);
 
-    return DecoratedSliver(
-      decoration: BoxDecoration(
-        color: palette.card,
-        borderRadius: TermxRadius.brLg,
-        border: palette.cardBorder,
-        boxShadow: palette.cardShadow,
-      ),
-      sliver: SliverPadding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: TermxSpacing.cardP,
-          vertical: TermxSpacing.s1,
-        ),
-        sliver: SliverList.builder(
-          itemCount: totalRows,
-          itemBuilder: (context, index) {
-            Widget row;
-            if (hasParent && index == 0) {
-              row = _FileRow(
-                entry: SftpEntry(
-                  name: '..',
-                  fullPath: parentRemotePath(_currentPath),
-                  kind: SftpEntryKind.dir,
-                  sizeBytes: 0,
-                  permissions: '',
-                ),
-                isParentRow: true,
-                onTap: () => _navigateTo(parentRemotePath(_currentPath)),
-              );
-            } else if (showEmptySubdirRow && index == 1) {
-              row = Padding(
-                padding: const EdgeInsets.symmetric(vertical: TermxSpacing.s5),
-                child: Center(
-                  child: Text(
-                    l10n.sftpEmptyDir,
-                    style: TermxTypography.sub(palette.ink3),
-                  ),
-                ),
-              );
-            } else {
-              final entry = visible[hasParent ? index - 1 : index];
-              row = _FileRow(
-                entry: entry,
-                onTap: () => _openEntry(entry),
-                onLongPress: () => _showEntryActions(entry),
-                onDownload: entry.isDirectory || entry.isSpecialFile
-                    ? null
-                    : () => _downloadEntry(entry),
-              );
-            }
+    return SliverList.builder(
+      itemCount: totalRows,
+      itemBuilder: (context, index) {
+        Widget row;
+        if (hasParent && index == 0) {
+          row = _FileRow(
+            entry: SftpEntry(
+              name: '..',
+              fullPath: parentRemotePath(_currentPath),
+              kind: SftpEntryKind.dir,
+              sizeBytes: 0,
+              permissions: '',
+            ),
+            isParentRow: true,
+            onTap: () => _navigateTo(parentRemotePath(_currentPath)),
+          );
+        } else if (showEmptySubdirRow && index == 1) {
+          row = Padding(
+            padding: const EdgeInsets.symmetric(vertical: TermxSpacing.s5),
+            child: Center(
+              child: Text(
+                _entries.isNotEmpty && visible.isEmpty
+                    ? l10n.onlyHiddenFiles
+                    : l10n.sftpEmptyDir,
+                style: TermxTypography.sub(palette.ink3),
+              ),
+            ),
+          );
+        } else {
+          final entry = visible[hasParent ? index - 1 : index];
+          row = _FileRow(
+            entry: entry,
+            onTap: () => _openEntry(entry),
+            onLongPress: () => _showEntryActions(entry),
+          );
+        }
 
-            final wrapped = Material(
-              type: MaterialType.transparency,
-              child: row,
-            );
-            if (index == 0) return wrapped;
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(
-                    left: TermxSizes.compactBtn + TermxSpacing.s3,
-                  ),
-                  child: Divider(
-                    height: 1,
-                    thickness: 1,
-                    color: palette.hairline,
-                  ),
-                ),
-                wrapped,
-              ],
-            );
-          },
-        ),
-      ),
+        final wrapped = Material(type: MaterialType.transparency, child: row);
+        if (index == 0) return wrapped;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(
+                left: TermxSizes.compactBtn + TermxSpacing.s3,
+              ),
+              child: Divider(height: 1, thickness: 1, color: palette.hairline),
+            ),
+            wrapped,
+          ],
+        );
+      },
     );
   }
 }
@@ -1329,7 +1182,7 @@ class _PathCrumb extends StatelessWidget {
     return TermxPressable(
       pressedScale: 0.94,
       child: Material(
-        color: isCurrent ? palette.accentSoft : Colors.transparent,
+        color: Colors.transparent,
         borderRadius: TermxRadius.brPill,
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -1338,7 +1191,7 @@ class _PathCrumb extends StatelessWidget {
             onTap();
           },
           child: Container(
-            height: TermxSizes.chip,
+            height: TermxSizes.touchMin,
             padding: EdgeInsets.symmetric(
               horizontal: isCurrent ? TermxSpacing.s25 : TermxSpacing.s15,
             ),
@@ -1348,7 +1201,7 @@ class _PathCrumb extends StatelessWidget {
               style: TermxTypography.mono(
                 fontSize: TermxTypography.subSize,
                 fontWeight: isCurrent ? FontWeight.w600 : FontWeight.w500,
-                color: isCurrent ? palette.accent : palette.ink2,
+                color: isCurrent ? palette.ink : palette.ink2,
               ),
             ),
           ),
@@ -1363,14 +1216,13 @@ class _FileRow extends StatelessWidget {
     required this.entry,
     required this.onTap,
     this.isParentRow = false,
-    this.onDownload,
+
     this.onLongPress,
   });
 
   final SftpEntry entry;
   final VoidCallback onTap;
   final bool isParentRow;
-  final VoidCallback? onDownload;
   final VoidCallback? onLongPress;
 
   @override
@@ -1378,7 +1230,15 @@ class _FileRow extends StatelessWidget {
     final palette = TermxPalette.of(context);
     final l10n = context.l10n;
     final hidden = !isParentRow && entry.isHidden;
-    final (icon, iconBg, iconFg) = _visualFor(entry.kind, palette, hidden);
+    final icon = switch (entry.kind) {
+      SftpEntryKind.dir =>
+        isParentRow ? Icons.subdirectory_arrow_left : Icons.folder_outlined,
+      SftpEntryKind.code => Icons.code_rounded,
+      SftpEntryKind.log => Icons.description_outlined,
+      SftpEntryKind.image => Icons.image_outlined,
+      SftpEntryKind.archive => Icons.inventory_2_outlined,
+      SftpEntryKind.file => Icons.insert_drive_file_outlined,
+    };
     final mtime = entry.modifiedLabel(l10n);
     final metaLine = isParentRow
         ? null
@@ -1396,16 +1256,7 @@ class _FileRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: TermxSpacing.s2),
           child: Row(
             children: [
-              Container(
-                width: TermxSizes.compactBtn,
-                height: TermxSizes.compactBtn,
-                decoration: BoxDecoration(
-                  color: iconBg,
-                  borderRadius: TermxRadius.brXs,
-                  border: hidden ? Border.all(color: palette.outline) : null,
-                ),
-                child: Icon(icon, size: TermxSizes.iconSm, color: iconFg),
-              ),
+              Icon(icon, size: TermxSizes.iconMd, color: palette.ink2),
               const SizedBox(width: TermxSpacing.s3),
               Expanded(
                 child: Column(
@@ -1439,68 +1290,23 @@ class _FileRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: TermxSpacing.s15),
-              if (entry.isDirectory) ...[
-                if (!isParentRow)
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    size: TermxSizes.iconMd,
-                    color: palette.ink3.withValues(alpha: TermxOpacity.muted),
-                  ),
-              ] else ...[
-                if (entry.sizeLabel.isNotEmpty)
-                  Text(
-                    entry.sizeLabel,
-                    style: TermxTypography.mono(
-                      fontSize: TermxTypography.metaSize,
-                      color: palette.ink2,
-                      tabular: true,
-                    ),
-                  ),
-                if (onDownload != null) ...[
-                  const SizedBox(width: TermxSpacing.s1),
-                  Tooltip(
-                    message: l10n.download,
-                    child: InkWell(
-                      onTap: onDownload,
-                      borderRadius: TermxRadius.brPill,
-                      child: SizedBox(
-                        width: TermxSizes.touchMin,
-                        height: TermxSizes.touchMin,
-                        child: Icon(
-                          Icons.download_rounded,
-                          size: TermxSizes.iconSm,
-                          color: palette.ink3,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ],
+              if (entry.sizeLabel.isNotEmpty)
+                Text(
+                  entry.sizeLabel,
+                  style: TermxTypography.meta(palette.ink3),
+                ),
+              if (!isParentRow)
+                IconButton(
+                  tooltip: l10n.swipeMore,
+                  icon: const Icon(Icons.more_horiz_rounded),
+                  onPressed: onLongPress,
+                ),
             ],
           ),
         ),
       ),
     );
   }
-
-  (IconData, Color, Color) _visualFor(
-    SftpEntryKind kind,
-    TermxPalette p,
-    bool hidden,
-  ) => switch (kind) {
-    SftpEntryKind.dir => (
-      isParentRow
-          ? Icons.subdirectory_arrow_left_rounded
-          : Icons.folder_rounded,
-      hidden ? p.chipBg : p.accentSoft,
-      p.accent,
-    ),
-    SftpEntryKind.code => (Icons.code_rounded, p.chipBg, p.ink2),
-    SftpEntryKind.log => (Icons.description_rounded, p.chipBg, p.ink2),
-    SftpEntryKind.image => (Icons.image_rounded, p.chipBg, p.ink2),
-    SftpEntryKind.archive => (Icons.inventory_2_rounded, p.chipBg, p.ink2),
-    SftpEntryKind.file => (Icons.insert_drive_file_rounded, p.chipBg, p.ink2),
-  };
 }
 
 class _TransferPill extends StatelessWidget {
@@ -1593,10 +1399,10 @@ class _TransferPill extends StatelessWidget {
               child: AnimatedFractionallySizedBox(
                 duration: TermxMotion.of(context, TermxMotion.med),
                 curve: TermxMotion.ease,
-                widthFactor: progress.clamp(0.04, 1.0),
+                widthFactor: progress.clamp(0.0, 1.0),
                 child: Container(
                   decoration: BoxDecoration(
-                    gradient: palette.accentGradient,
+                    color: palette.accent,
                     borderRadius: TermxRadius.brPill,
                   ),
                 ),
@@ -1609,25 +1415,26 @@ class _TransferPill extends StatelessWidget {
   }
 }
 
-class _CreateRemoteItemSheet extends StatefulWidget {
-  const _CreateRemoteItemSheet({
-    required this.currentPath,
-    required this.isDir,
+class _RemoteItemSheet extends StatefulWidget {
+  const _RemoteItemSheet({
+    required this.action,
+    required this.directory,
+    required this.submit,
+    this.initialName,
   });
-
-  final String currentPath;
-  final bool isDir;
-
+  final _RemoteItemAction action;
+  final String directory;
+  final String? initialName;
+  final Future<void> Function(String name, String content) submit;
   @override
-  State<_CreateRemoteItemSheet> createState() => _CreateRemoteItemSheetState();
+  State<_RemoteItemSheet> createState() => _RemoteItemSheetState();
 }
 
-class _CreateRemoteItemSheetState extends State<_CreateRemoteItemSheet> {
-  final _name = TextEditingController();
+class _RemoteItemSheetState extends State<_RemoteItemSheet> {
+  late final _name = TextEditingController(text: widget.initialName);
   final _content = TextEditingController();
+  bool _busy = false;
   String? _error;
-  int _errorShake = 0;
-
   @override
   void dispose() {
     _name.dispose();
@@ -1635,148 +1442,117 @@ class _CreateRemoteItemSheetState extends State<_CreateRemoteItemSheet> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _requestClose() async {
+    if (_busy) return;
+    final hasDraft = widget.action == _RemoteItemAction.file &&
+        (_name.text.isNotEmpty || _content.text.isNotEmpty);
+    if (hasDraft) {
+      final l10n = context.l10n;
+      final discard = await showTermxConfirmSheet(
+        context,
+        title: l10n.confirmDiscardEditTitle,
+        confirmLabel: l10n.discard,
+        destructive: true,
+      );
+      if (!discard || !mounted) return;
+    }
+    Navigator.pop(context);
+  }
+
+  Future<void> _save() async {
+    if (_busy) return;
     final name = _name.text;
+    final l10n = context.l10n;
     if (!isRemoteFileName(name)) {
-      TermxFeedback.destructive(context);
-      setState(() {
-        _error = context.l10n.invalidName;
-        _errorShake++;
-      });
+      setState(() => _error = l10n.invalidName);
       return;
     }
-    Navigator.pop(context, (name: name, content: _content.text));
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.submit(name, _content.text);
+      if (mounted) Navigator.pop(context, name);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = error is SftpDestinationExists
+            ? l10n.sftpNameExists(name)
+            : switch (widget.action) {
+                _RemoteItemAction.folder => l10n.folderCreateFailed(name),
+                _RemoteItemAction.file => l10n.uploadFailed(name),
+                _RemoteItemAction.rename => l10n.renameFailed(name),
+              };
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return TermxSheetFrame(
-      title: widget.isDir ? l10n.newFolder : l10n.newTextFile,
-      subtitle: widget.currentPath,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TermxSettingsGroup(
-            children: [
-              TermxShake(
-                trigger: _errorShake,
-                child: TermxFormField(
-                  label: widget.isDir ? l10n.folderName : l10n.fileName,
-                  controller: _name,
-                  autofocus: true,
-                  mono: true,
-                  hero: true,
-                  hintText: widget.isDir ? l10n.folderName : l10n.fileName,
-                  errorText: _error,
-                  textInputAction: widget.isDir
-                      ? TextInputAction.done
-                      : TextInputAction.next,
-                  onChanged: (_) {
-                    if (_error != null) setState(() => _error = null);
-                  },
-                  onSubmitted: widget.isDir ? (_) => _submit() : null,
-                ),
-              ),
-              if (!widget.isDir)
+    final file = widget.action == _RemoteItemAction.file;
+    final title = switch (widget.action) {
+      _RemoteItemAction.folder => l10n.newFolder,
+      _RemoteItemAction.file => l10n.newTextFile,
+      _RemoteItemAction.rename => l10n.renameItem,
+    };
+    return PopScope(
+      canPop: !_busy && !file,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !_busy) unawaited(_requestClose());
+      },
+      child: TermxSheetFrame(
+        title: title,
+        subtitle: widget.directory,
+        onClose: () => unawaited(_requestClose()),
+        closeEnabled: !_busy,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TermxSettingsGroup(
+              children: [
                 TermxFormField(
-                  label: l10n.fileContent,
-                  controller: _content,
-                  mono: true,
-                  minLines: 4,
-                  maxLines: 8,
-                  hintText: l10n.fileContent,
-                  keyboardType: TextInputType.multiline,
-                  textInputAction: TextInputAction.newline,
-                ),
-            ],
-          ),
-          const SizedBox(height: TermxSpacing.s4),
-          TermxPrimaryButton(label: l10n.create, onPressed: _submit),
-        ],
-      ),
-    );
-  }
-}
-
-class _RenameItemSheet extends StatefulWidget {
-  const _RenameItemSheet({required this.initialName});
-
-  final String initialName;
-
-  @override
-  State<_RenameItemSheet> createState() => _RenameItemSheetState();
-}
-
-class _RenameItemSheetState extends State<_RenameItemSheet> {
-  late final _name = TextEditingController(text: widget.initialName);
-  String? _error;
-  int _errorShake = 0;
-
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final name = _name.text;
-    if (!isRemoteFileName(name)) {
-      TermxFeedback.destructive(context);
-      setState(() {
-        _error = context.l10n.invalidName;
-        _errorShake++;
-      });
-      return;
-    }
-    Navigator.pop(context, name);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    return TermxSheetFrame(
-      title: l10n.renameItem,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TermxSettingsGroup(
-            children: [
-              TermxShake(
-                trigger: _errorShake,
-                child: TermxFormField(
-                  label: l10n.fileName,
+                  label: widget.action == _RemoteItemAction.folder
+                      ? l10n.folderName
+                      : l10n.fileName,
                   controller: _name,
-                  autofocus: true,
-                  mono: true,
-                  hero: true,
-                  hintText: l10n.fileName,
+                  enabled: !_busy,
                   errorText: _error,
-                  textInputAction: TextInputAction.done,
+                  mono: true,
+                  autofocus: true,
+                  textInputAction: file
+                      ? TextInputAction.next
+                      : TextInputAction.done,
+                  onSubmitted: file ? null : (_) => _save(),
                   onChanged: (_) {
                     if (_error != null) setState(() => _error = null);
                   },
-                  onSubmitted: (_) => _submit(),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: TermxSpacing.s4),
-          Row(
-            children: [
-              Expanded(
-                child: TermxSecondaryButton(
-                  label: l10n.cancel,
-                  onPressed: () => Navigator.pop(context),
-                ),
-              ),
-              const SizedBox(width: TermxSpacing.itemGap),
-              Expanded(
-                child: TermxPrimaryButton(label: l10n.save, onPressed: _submit),
-              ),
-            ],
-          ),
-        ],
+                if (file)
+                  TermxFormField(
+                    label: l10n.fileContent,
+                    controller: _content,
+                    enabled: !_busy,
+                    mono: true,
+                    minLines: 4,
+                    maxLines: 8,
+                    keyboardType: TextInputType.multiline,
+                    textInputAction: TextInputAction.newline,
+                  ),
+              ],
+            ),
+            const SizedBox(height: TermxSpacing.stackGap),
+            if (_busy) const LinearProgressIndicator(),
+            TermxPrimaryButton(
+              label: widget.action == _RemoteItemAction.rename
+                  ? l10n.save
+                  : l10n.create,
+              onPressed: _busy ? null : _save,
+            ),
+          ],
+        ),
       ),
     );
   }

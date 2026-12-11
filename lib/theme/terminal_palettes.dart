@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:xterm3/xterm.dart';
 
-import 'termx_tokens.dart';
+import 'termx_theme.dart';
 
 /// Complete terminal surface & floating chrome token bundle matching v0.4.0.
 @immutable
@@ -115,13 +115,11 @@ enum TerminalPaletteId {
 
   TermxTerminalChrome resolveChrome(
     Brightness appBrightness, [
-    TermxColorway colorway = TermxColorway.iris,
+    TermxColorway colorway = TermxColorway.mint,
   ]) {
-    if (isAdaptive) {
-      return _adaptiveChrome(appBrightness, colorway);
-    }
     return switch (this) {
-      TerminalPaletteId.adaptive || TerminalPaletteId.termxDark => _obsidianChrome,
+      TerminalPaletteId.adaptive || TerminalPaletteId.termxDark =>
+        _adaptiveChrome(resolvedBrightness(appBrightness), colorway),
       TerminalPaletteId.tokyoNight => _tokyoChrome,
       TerminalPaletteId.catppuccinMocha => _mochaChrome,
       TerminalPaletteId.gruvboxDark => _gruvboxChrome,
@@ -135,43 +133,12 @@ enum TerminalPaletteId {
 
   TerminalTheme resolve(
     Brightness appBrightness, [
-    TermxColorway colorway = TermxColorway.iris,
+    TermxColorway colorway = TermxColorway.mint,
   ]) {
-    if (isAdaptive) {
-      final chrome = _adaptiveChrome(appBrightness, colorway);
-      final base = appBrightness == Brightness.light ? _studioTheme : _obsidianTheme;
-      return TerminalTheme(
-        cursor: chrome.accent,
-        selection: chrome.accent.withValues(
-          alpha: appBrightness == Brightness.light
-              ? TermxOpacity.selectLight
-              : TermxOpacity.selectDark,
-        ),
-        foreground: chrome.ink,
-        background: chrome.bg,
-        black: base.black,
-        red: chrome.err,
-        green: chrome.user,
-        yellow: chrome.warn,
-        blue: base.blue,
-        magenta: chrome.path,
-        cyan: base.cyan,
-        white: base.white,
-        brightBlack: chrome.muted,
-        brightRed: base.brightRed,
-        brightGreen: base.brightGreen,
-        brightYellow: base.brightYellow,
-        brightBlue: base.brightBlue,
-        brightMagenta: base.brightMagenta,
-        brightCyan: base.brightCyan,
-        brightWhite: base.brightWhite,
-        searchHitBackground: base.searchHitBackground,
-        searchHitBackgroundCurrent: base.searchHitBackgroundCurrent,
-        searchHitForeground: base.searchHitForeground,
-      );
-    }
     return switch (this) {
-      TerminalPaletteId.adaptive || TerminalPaletteId.termxDark => _obsidianTheme,
+      TerminalPaletteId.adaptive || TerminalPaletteId.termxDark => _shellTheme(
+        resolveChrome(appBrightness, colorway),
+      ),
       TerminalPaletteId.tokyoNight => _tokyoTheme,
       TerminalPaletteId.catppuccinMocha => _mochaTheme,
       TerminalPaletteId.gruvboxDark => _gruvboxTheme,
@@ -184,112 +151,66 @@ enum TerminalPaletteId {
   }
 }
 
+TerminalTheme _shellTheme(TermxTerminalChrome chrome) {
+  final base = chrome.brightness == Brightness.light
+      ? _studioTheme
+      : _obsidianTheme;
+  return TerminalTheme(
+    cursor: chrome.accent,
+    selection: chrome.accent.withValues(
+      alpha: chrome.brightness == Brightness.light
+          ? TermxOpacity.selectLight
+          : TermxOpacity.selectDark,
+    ),
+    foreground: chrome.ink,
+    background: chrome.bg,
+    black: base.black,
+    red: chrome.err,
+    green: chrome.user,
+    yellow: chrome.warn,
+    blue: base.blue,
+    magenta: base.magenta,
+    cyan: base.cyan,
+    white: base.white,
+    brightBlack: chrome.muted,
+    brightRed: base.brightRed,
+    brightGreen: base.brightGreen,
+    brightYellow: base.brightYellow,
+    brightBlue: base.brightBlue,
+    brightMagenta: base.brightMagenta,
+    brightCyan: base.brightCyan,
+    brightWhite: base.brightWhite,
+    searchHitBackground: base.searchHitBackground,
+    searchHitBackgroundCurrent: base.searchHitBackgroundCurrent,
+    searchHitForeground: base.searchHitForeground,
+  );
+}
+
 TermxTerminalChrome _adaptiveChrome(
   Brightness brightness,
   TermxColorway colorway,
 ) {
-  final isDark = brightness == Brightness.dark;
-  return switch ((isDark, colorway)) {
-    (false, TermxColorway.iris) => _studioChrome,
-    (true, TermxColorway.iris) => _obsidianChrome,
-    (false, TermxColorway.sky) => const TermxTerminalChrome(
-      brightness: Brightness.light,
-      bg: Color(0xFFF9FCFF),
-      ink: Color(0xFF1B1A28),
-      muted: Color(0xFF64617A),
-      user: Color(0xFF0F7B55),
-      path: Color(0xFF1B6EC6),
-      warn: Color(0xFFB45309),
-      err: Color(0xFFC82341),
-      accent: Color(0xFF1B6EC6),
-      dock: Color(0xFFEDF3FA),
-      key: Color(0xFFFFFFFF),
-      dockActive: Color(0x241B6EC6),
-      line: Color(0x13221C48),
-      pillBg: Color(0xF5FFFFFF),
-      pillKey: Color(0xFFEDF3FA),
-      chrome: Color(0xFF191826),
-      chromeMuted: Color(0xFF525068),
-    ),
-    (true, TermxColorway.sky) => const TermxTerminalChrome(
-      brightness: Brightness.dark,
-      bg: Color(0xFF0B1018),
-      ink: Color(0xFFF1EFF9),
-      muted: Color(0xFF938EAC),
-      user: Color(0xFF7CE0B5),
-      path: Color(0xFF7CC2FF),
-      warn: Color(0xFFF6C85C),
-      err: Color(0xFFF77D94),
-      accent: Color(0xFF7CC2FF),
-      dock: Color(0xFF141C28),
-      key: Color(0xFF1E2A3C),
-      dockActive: Color(0x387CC2FF),
-      line: Color(0x16E6E0FF),
-      pillBg: Color(0xF5141C28),
-      pillKey: Color(0xFF233146),
-      chrome: Color(0xFFF5F4FB),
-      chromeMuted: Color(0xFFB0ABC6),
-    ),
-    (false, TermxColorway.mint) => const TermxTerminalChrome(
-      brightness: Brightness.light,
-      bg: Color(0xFFF9FCFA),
-      ink: Color(0xFF1B1A28),
-      muted: Color(0xFF64617A),
-      user: Color(0xFF0D7D55),
-      path: Color(0xFF0D7D55),
-      warn: Color(0xFFB45309),
-      err: Color(0xFFC82341),
-      accent: Color(0xFF0D7D55),
-      dock: Color(0xFFECF4EF),
-      key: Color(0xFFFFFFFF),
-      dockActive: Color(0x240D7D55),
-      line: Color(0x13221C48),
-      pillBg: Color(0xF5FFFFFF),
-      pillKey: Color(0xFFECF4EF),
-      chrome: Color(0xFF191826),
-      chromeMuted: Color(0xFF525068),
-    ),
-    (true, TermxColorway.mint) => const TermxTerminalChrome(
-      brightness: Brightness.dark,
-      bg: Color(0xFF0B120F),
-      ink: Color(0xFFF1EFF9),
-      muted: Color(0xFF938EAC),
-      user: Color(0xFF7CE4B6),
-      path: Color(0xFFD6F07A),
-      warn: Color(0xFFF6C85C),
-      err: Color(0xFFF77D94),
-      accent: Color(0xFF7CE4B6),
-      dock: Color(0xFF141E19),
-      key: Color(0xFF1D2B24),
-      dockActive: Color(0x387CE4B6),
-      line: Color(0x16E6E0FF),
-      pillBg: Color(0xF5141E19),
-      pillKey: Color(0xFF22342B),
-      chrome: Color(0xFFF5F4FB),
-      chromeMuted: Color(0xFFB0ABC6),
-    ),
-  };
+  final palette = TermxPalette.resolve(brightness, colorway);
+  return TermxTerminalChrome(
+    brightness: brightness,
+    bg: palette.isDark ? palette.palDkBg : palette.palLtBg,
+    ink: palette.ink,
+    muted: palette.ink3,
+    user: palette.okInk,
+    path: palette.accent,
+    warn: palette.warn,
+    err: palette.danger,
+    accent: palette.accent,
+    dock: palette.isDark ? palette.palDkBg : palette.palLtBg,
+    key: palette.bg,
+    dockActive: palette.accentSoft,
+    line: palette.hairline,
+    pillBg: palette.card,
+    pillKey: palette.chipBg,
+    chrome: palette.ink,
+    chromeMuted: palette.ink2,
+  );
 }
-
-const _obsidianChrome = TermxTerminalChrome(
-  brightness: Brightness.dark,
-  bg: Color(0xFF100F17),
-  ink: Color(0xFFF1EFF9),
-  muted: Color(0xFF938EAC),
-  user: Color(0xFF7CE0B5),
-  path: Color(0xFFBEB0FF),
-  warn: Color(0xFFF6C85C),
-  err: Color(0xFFF77D94),
-  accent: Color(0xFFBEB0FF),
-  dock: Color(0xFF1A1824),
-  key: Color(0xFF252233),
-  dockActive: Color(0x38B8A8FF),
-  line: Color(0x16E6E0FF),
-  pillBg: Color(0xF51C1A28),
-  pillKey: Color(0xFF2B283D),
-  chrome: Color(0xFFF5F4FB),
-  chromeMuted: Color(0xFFB0ABC6),
-);
 
 const _tokyoChrome = TermxTerminalChrome(
   brightness: Brightness.dark,

@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
-import 'dart:ui';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/gestures.dart';
@@ -258,8 +257,7 @@ void _removeActiveToast() {
   entry?.remove();
 }
 
-/// Unified modal bottom sheet with blurred scrim, smooth spring deceleration,
-/// and soft 28px top corners.
+/// Unified modal bottom sheet with a dimmed backdrop and themed surface.
 Future<T?> showTermxSheet<T>(
   BuildContext context, {
   required WidgetBuilder builder,
@@ -307,14 +305,7 @@ Future<T?> showTermxSheet<T>(
           child: Theme(data: themeOverride, child: content),
         );
       }
-      if (reduceMotion) return content;
-      return BackdropFilter(
-        filter: ImageFilter.blur(
-          sigmaX: TermxSizes.blurSigma,
-          sigmaY: TermxSizes.blurSigma,
-        ),
-        child: content,
-      );
+      return content;
     },
   );
 }
@@ -586,33 +577,18 @@ class _TermxToastBannerState extends State<_TermxToastBanner> {
   }
 }
 
-/// Soft radial top glow canvas behind Home and SFTP screens.
+/// Shared surface for scrollable workspaces.
 class TermxCanvasBackground extends StatelessWidget {
   const TermxCanvasBackground({super.key, required this.child});
 
   final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    final palette = TermxPalette.of(context);
-    return ColoredBox(
-      color: palette.bg,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: RadialGradient(
-            center: const Alignment(0, -1.15),
-            radius: 1.05,
-            colors: [palette.bgGlow, palette.bg.withValues(alpha: 0)],
-            stops: const [0.0, 0.72],
-          ),
-        ),
-        child: child,
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      ColoredBox(color: TermxPalette.of(context).bg, child: child);
 }
 
-/// Shared sculpted surface card container (unified 20px radius).
+/// Bordered content surface shared by sheets and workspaces.
 class TermxCard extends StatelessWidget {
   const TermxCard({
     super.key,
@@ -637,7 +613,6 @@ class TermxCard extends StatelessWidget {
         color: color ?? palette.card,
         borderRadius: radius,
         border: palette.cardBorder,
-        boxShadow: palette.cardShadow,
       ),
       clipBehavior: clipBehavior,
       child: Material(
@@ -650,92 +625,18 @@ class TermxCard extends StatelessWidget {
   }
 }
 
-/// Sculpted TermX brand emblem.
+/// Terminal prompt mark used in the app chrome.
 class TermxLogoMark extends StatelessWidget {
   const TermxLogoMark({super.key, this.size = TermxSizes.logoHome});
 
   final double size;
 
   @override
-  Widget build(BuildContext context) {
-    final palette = TermxPalette.of(context);
-    return SizedBox(
-      width: size,
-      height: size,
-      child: CustomPaint(painter: _TermxLogoPainter(palette)),
-    );
-  }
-}
-
-class _TermxLogoPainter extends CustomPainter {
-  const _TermxLogoPainter(this.palette);
-
-  final TermxPalette palette;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.save();
-    canvas.scale(size.width / 512.0, size.height / 512.0);
-
-    final outerRect = RRect.fromLTRBR(
-      4,
-      4,
-      508,
-      508,
-      const Radius.circular(124),
-    );
-    final outerBg = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topLeft,
-        end: const Alignment(0.75, 1.0),
-        colors: [palette.lgPlate1, palette.lgBg1, palette.lgBg2],
-        stops: const [0.0, 0.52, 1.0],
-      ).createShader(const Rect.fromLTWH(4, 4, 504, 504));
-    canvas.drawRRect(outerRect, outerBg);
-    canvas.drawRRect(
-      outerRect,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 4
-        ..color = palette.lgRim,
-    );
-
-    canvas.translate(256, 256);
-    canvas.scale(1.08, 1.08);
-    canvas.translate(-256, -256);
-
-    final p1 = Path()
-      ..moveTo(138, 164)
-      ..lineTo(184, 164)
-      ..lineTo(256, 256)
-      ..lineTo(184, 348)
-      ..lineTo(138, 348)
-      ..lineTo(210, 256)
-      ..close();
-    canvas.drawPath(p1, Paint()..color = palette.lgW1);
-
-    final p2 = Path()
-      ..moveTo(328, 164)
-      ..lineTo(374, 164)
-      ..lineTo(309, 247)
-      ..lineTo(263, 247)
-      ..close();
-    canvas.drawPath(p2, Paint()..color = palette.lgW2);
-
-    final p3 = Path()
-      ..moveTo(263, 265)
-      ..lineTo(309, 265)
-      ..lineTo(374, 348)
-      ..lineTo(328, 348)
-      ..close();
-    canvas.drawPath(p3, Paint()..color = palette.lgW3);
-
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(covariant _TermxLogoPainter oldDelegate) =>
-      oldDelegate.palette != palette;
+  Widget build(BuildContext context) => Icon(
+    Icons.terminal_rounded,
+    size: size,
+    color: TermxPalette.of(context).ink,
+  );
 }
 
 /// Top grab handle shared by every bottom sheet.
@@ -791,12 +692,8 @@ class TermxCircleButton extends StatelessWidget {
           height: size,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: primary ? null : palette.card,
-            gradient: primary ? palette.accentGradient : null,
+            color: primary ? palette.btnPrimaryBg : palette.btnBg,
             border: primary ? null : palette.cardBorder,
-            boxShadow: primary && enabled
-                ? palette.accentShadow
-                : palette.cardShadow,
           ),
           child: Material(
             color: Colors.transparent,
@@ -824,7 +721,7 @@ class TermxCircleButton extends StatelessWidget {
   }
 }
 
-enum TermxDotTone { live, hero, warn, danger, idle }
+enum TermxDotTone { live, warn, danger, idle }
 
 /// Compact animated status indicator dot.
 class TermxLiveDot extends StatelessWidget {
@@ -846,7 +743,6 @@ class TermxLiveDot extends StatelessWidget {
         color ??
         switch (tone) {
           TermxDotTone.live => palette.live,
-          TermxDotTone.hero => palette.heroOk,
           TermxDotTone.warn => palette.warn,
           TermxDotTone.danger => palette.danger,
           TermxDotTone.idle => palette.ink3,
@@ -856,11 +752,7 @@ class TermxLiveDot extends StatelessWidget {
       curve: TermxMotion.ease,
       width: size,
       height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: dotColor,
-        boxShadow: tone == TermxDotTone.hero ? palette.liveGlowShadow : null,
-      ),
+      decoration: BoxDecoration(shape: BoxShape.circle, color: dotColor),
     );
   }
 }
@@ -1321,9 +1213,17 @@ class _TermxFormFieldState extends State<TermxFormField> {
       behavior: HitTestBehavior.opaque,
       onTap: widget.enabled ? () => _focusNode.requestFocus() : null,
       child: AnimatedContainer(
-        duration: TermxMotion.fast,
+        duration: TermxMotion.of(context, TermxMotion.fast),
         curve: TermxMotion.ease,
         color: rowBg,
+        foregroundDecoration: BoxDecoration(
+          border: Border(
+            left: BorderSide(
+              color: _focused || hasError ? labelColor : Colors.transparent,
+              width: TermxSpacing.s05,
+            ),
+          ),
+        ),
         padding: const EdgeInsets.fromLTRB(
           TermxSpacing.cardP,
           TermxSpacing.s25,
@@ -1492,7 +1392,7 @@ class TermxPillSegmentedControl<T> extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: palette.segThumb,
                     borderRadius: TermxRadius.brPill,
-                    boxShadow: palette.segShadow,
+                    border: palette.cardBorder,
                   ),
                 ),
               ),
@@ -1540,25 +1440,24 @@ class _SegmentItem extends StatelessWidget {
       button: true,
       selected: selected,
       label: label,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s1),
-          alignment: Alignment.center,
-          child: AnimatedDefaultTextStyle(
-            duration: TermxMotion.fast,
-            curve: TermxMotion.ease,
-            style: DefaultTextStyle.of(context).style.merge(
-              TermxTypography.sub(
-                selected ? palette.ink : palette.ink2,
-                weight: selected ? FontWeight.w600 : FontWeight.w500,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: TermxRadius.brSm,
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s1),
+            alignment: Alignment.center,
+            child: AnimatedDefaultTextStyle(
+              duration: TermxMotion.of(context, TermxMotion.fast),
+              curve: TermxMotion.ease,
+              style: DefaultTextStyle.of(context).style.merge(
+                TermxTypography.sub(
+                  selected ? palette.accent : palette.ink2,
+                  weight: selected ? FontWeight.w600 : FontWeight.w500,
+                ),
               ),
-            ),
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
             ),
           ),
         ),
@@ -1607,8 +1506,7 @@ class TermxSpringSwitch extends StatelessWidget {
               padding: const EdgeInsets.all(TermxSpacing.s075),
               decoration: BoxDecoration(
                 borderRadius: TermxRadius.brPill,
-                color: value ? null : palette.toggleOff,
-                gradient: value ? palette.accentGradient : null,
+                color: value ? palette.btnPrimaryBg : palette.toggleOff,
               ),
               child: AnimatedAlign(
                 duration: TermxMotion.of(context, TermxMotion.med),
@@ -1619,7 +1517,7 @@ class TermxSpringSwitch extends StatelessWidget {
                   height: TermxSizes.switchThumb,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: palette.switchThumb,
+                    color: value ? palette.btnPrimaryInk : palette.switchThumb,
                     boxShadow: palette.switchThumbShadow,
                   ),
                 ),
@@ -1656,15 +1554,11 @@ class TermxSessionChip extends StatelessWidget {
     final palette = TermxPalette.of(context);
     final l10n = context.l10n;
     final fg = isActive
-        ? palette.btnPrimaryInk
+        ? palette.accent
         : (isConnected ? palette.ink : palette.ink2);
-    final dotColor = isActive
-        ? (isConnected
-              ? palette.btnPrimaryInk
-              : (isConnecting ? palette.warn : palette.danger))
-        : (isConnected
-              ? palette.live
-              : (isConnecting ? palette.warn : palette.ink3));
+    final dotColor = isConnected
+        ? palette.live
+        : (isConnecting ? palette.warn : palette.ink3);
 
     return TermxPressable(
       pressedScale: 0.95,
@@ -1673,10 +1567,9 @@ class TermxSessionChip extends StatelessWidget {
         child: Container(
           height: TermxSizes.ctrl,
           decoration: BoxDecoration(
-            color: isActive ? null : palette.chipBg,
-            gradient: isActive ? palette.accentGradient : null,
+            color: isActive ? palette.accentSoft : palette.chipBg,
+            border: isActive ? Border.all(color: palette.accent) : null,
             borderRadius: TermxRadius.brPill,
-            boxShadow: isActive ? palette.accentGlowSm : null,
           ),
           child: Material(
             color: Colors.transparent,
@@ -1713,7 +1606,7 @@ class TermxSessionChip extends StatelessWidget {
                               shape: BoxShape.circle,
                               border: isActive && !isConnected
                                   ? Border.all(
-                                      color: palette.btnPrimaryInk,
+                                      color: palette.accent,
                                       width: 1.5,
                                     )
                                   : null,
@@ -1897,9 +1790,17 @@ class _TermxPemKeyFieldState extends State<TermxPemKeyField> {
       behavior: HitTestBehavior.opaque,
       onTap: widget.enabled ? () => _focusNode.requestFocus() : null,
       child: AnimatedContainer(
-        duration: TermxMotion.fast,
+        duration: TermxMotion.of(context, TermxMotion.fast),
         curve: TermxMotion.ease,
         color: rowBg,
+        foregroundDecoration: BoxDecoration(
+          border: Border(
+            left: BorderSide(
+              color: _focused || hasError ? labelColor : Colors.transparent,
+              width: TermxSpacing.s05,
+            ),
+          ),
+        ),
         padding: const EdgeInsets.fromLTRB(
           TermxSpacing.cardP,
           TermxSpacing.s25,
@@ -2088,7 +1989,6 @@ class _TermxActionButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
     final enabled = onPressed != null;
-    final isPrimary = variant == _ActionButtonVariant.primary;
     final isSecondary = variant == _ActionButtonVariant.secondary;
     final fg = switch (variant) {
       _ActionButtonVariant.primary => palette.btnPrimaryInk,
@@ -2097,7 +1997,7 @@ class _TermxActionButton extends StatelessWidget {
       _ActionButtonVariant.dangerSolid => palette.onDanger,
     };
     final bg = switch (variant) {
-      _ActionButtonVariant.primary => null,
+      _ActionButtonVariant.primary => palette.btnPrimaryBg,
       _ActionButtonVariant.secondary => palette.sheetGroup,
       _ActionButtonVariant.dangerSoft => palette.dangerSoft,
       _ActionButtonVariant.dangerSolid => palette.danger,
@@ -2112,11 +2012,7 @@ class _TermxActionButton extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: TermxRadius.brMd,
             color: bg,
-            gradient: isPrimary ? palette.accentGradient : null,
             border: isSecondary ? palette.cardBorder : null,
-            boxShadow: isPrimary && enabled
-                ? palette.accentShadow
-                : (isSecondary ? palette.cardShadow : null),
           ),
           child: Material(
             color: Colors.transparent,
@@ -2284,8 +2180,8 @@ class TermxQuickActionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
-    final bg = iconBg ?? palette.accentSoft;
-    final fg = iconColor ?? palette.accent;
+    final bg = iconBg ?? palette.chipBg;
+    final fg = iconColor ?? palette.ink2;
 
     final enabled = onTap != null;
     return TermxPressable(
@@ -2298,7 +2194,6 @@ class TermxQuickActionTile extends StatelessWidget {
             color: palette.sheetGroup,
             borderRadius: TermxRadius.brLg,
             border: palette.cardBorder,
-            boxShadow: palette.cardShadow,
           ),
           clipBehavior: Clip.antiAlias,
           child: Material(
