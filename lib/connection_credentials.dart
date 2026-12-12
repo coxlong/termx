@@ -239,7 +239,9 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
     final keyError = !showSecretRow ? error : null;
 
     final canRevealSecret =
-        !_usesPassword || !_hadSavedPassword || _editedPassword ||
+        !_usesPassword ||
+        !_hadSavedPassword ||
+        _editedPassword ||
         widget.initialError != null;
     final visibilityToggle = !canRevealSecret
         ? null
@@ -289,6 +291,23 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
     return TermxSheetFrame(
       title: l10n.authRequiredTitle,
       subtitle: '${widget.host.name} · ${widget.host.address}',
+      footer: Row(
+        children: [
+          Expanded(
+            child: TermxSecondaryButton(
+              label: l10n.cancel,
+              onPressed: () => Navigator.pop(context),
+            ),
+          ),
+          const SizedBox(width: TermxSpacing.itemGap),
+          Expanded(
+            child: TermxPrimaryButton(
+              label: l10n.connect,
+              onPressed: _busy ? null : _submit,
+            ),
+          ),
+        ],
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -299,9 +318,7 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
                 Padding(
                   padding: const EdgeInsets.all(TermxSpacing.s3),
                   child: TermxPillSegmentedControl<_KeySource>(
-                    value: _usingSavedKey
-                        ? _KeySource.saved
-                        : _KeySource.other,
+                    value: _usingSavedKey ? _KeySource.saved : _KeySource.other,
                     options: [
                       (_KeySource.saved, l10n.useSavedKey),
                       (_KeySource.other, l10n.useOtherKey),
@@ -390,24 +407,6 @@ class _CredentialsDialogState extends State<CredentialsDialog> {
               ),
             ),
           ],
-          const SizedBox(height: TermxSpacing.s4),
-          Row(
-            children: [
-              Expanded(
-                child: TermxSecondaryButton(
-                  label: l10n.cancel,
-                  onPressed: () => Navigator.pop(context),
-                ),
-              ),
-              const SizedBox(width: TermxSpacing.itemGap),
-              Expanded(
-                child: TermxPrimaryButton(
-                  label: l10n.connect,
-                  onPressed: _busy ? null : _submit,
-                ),
-              ),
-            ],
-          ),
         ],
       ),
     );

@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -116,165 +115,145 @@ class _SettingsSheet extends StatelessWidget {
       title: l10n.settings,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final segW = (constraints.maxWidth - 144).clamp(
-            168.0,
-            TermxSizes.segW,
-          );
+          final stacked =
+              constraints.maxWidth < 322 ||
+              MediaQuery.textScalerOf(context).scale(13) > 14;
+          final segW = (constraints.maxWidth - (l10n.isEnglish ? 135 : 118))
+              .clamp(184.0, TermxSizes.segW);
+
+          Widget choice({required String label, required Widget trailing}) {
+            if (!stacked) {
+              return TermxSettingsRow(label: label, trailing: trailing);
+            }
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(label, style: TermxTypography.body(palette.ink)),
+                  const SizedBox(height: 8),
+                  trailing,
+                ],
+              ),
+            );
+          }
+
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-                  if (controller.saveFailed) ...[
-                    TermxSettingsGroup(
-                      children: [
-                        TermxSettingsRow(
-                          label: l10n.saveFailed,
-                          destructive: true,
-                          onTap: controller.retrySave,
-                          trailing: Tooltip(
-                            message: l10n.retry,
-                            child: TermxPressable(
-                              pressedScale: 0.90,
-                              child: Material(
-                                color: palette.dangerSoft,
-                                shape: const CircleBorder(),
-                                clipBehavior: Clip.antiAlias,
-                                child: InkWell(
-                                  onTap: () {
-                                    TermxFeedback.tap(context);
-                                    controller.retrySave();
-                                  },
-                                  child: SizedBox(
-                                    width: TermxSizes.touchMin,
-                                    height: TermxSizes.touchMin,
-                                    child: Icon(
-                                      Icons.refresh_rounded,
-                                      size: TermxSizes.iconMd,
-                                      color: palette.danger,
-                                    ),
-                                  ),
+              if (controller.saveFailed) ...[
+                TermxSettingsGroup(
+                  children: [
+                    TermxSettingsRow(
+                      label: l10n.saveFailed,
+                      destructive: true,
+                      onTap: controller.retrySave,
+                      trailing: Tooltip(
+                        message: l10n.retry,
+                        child: TermxPressable(
+                          pressedScale: 0.90,
+                          child: Material(
+                            color: palette.dangerSoft,
+                            shape: const CircleBorder(),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              onTap: () {
+                                TermxFeedback.tap(context);
+                                controller.retrySave();
+                              },
+                              child: SizedBox(
+                                width: TermxSizes.touchMin,
+                                height: TermxSizes.touchMin,
+                                child: Icon(
+                                  Icons.refresh_rounded,
+                                  size: TermxSizes.iconMd,
+                                  color: palette.danger,
                                 ),
                               ),
                             ),
                           ),
                         ),
-                      ],
+                      ),
                     ),
-                    const SizedBox(height: TermxSpacing.stackGap),
                   ],
-                  TermxSettingsGroup(
-                    children: [
-                      TermxSettingsRow(
-                        label: l10n.appearance,
-                        trailing: TermxPillSegmentedControl<ThemeMode>(
-                          width: segW,
-                          value: settings.themeMode,
-                          options: [
-                            (ThemeMode.system, l10n.themeSystem),
-                            (ThemeMode.light, l10n.themeLight),
-                            (ThemeMode.dark, l10n.themeDark),
-                          ],
-                          onChanged: controller.setThemeMode,
-                        ),
-                      ),
-                      _AppearancePicker(
-                        selected: settings.colorway,
-                        brightness: appBrightness,
-                        onSelect: (family, brightness) {
-                          controller.update(
-                            (value) => value.copyWith(
-                              colorway: family,
-                              themeMode: brightness == Brightness.dark
-                                  ? ThemeMode.dark
-                                  : ThemeMode.light,
-                            ),
-                          );
-                        },
-                      ),
-                      TermxSettingsRow(
-                        label: l10n.language,
-                        trailing: TermxPillSegmentedControl<TermxLanguage>(
-                          width: segW,
-                          value: settings.language,
-                          options: [
-                            (TermxLanguage.system, l10n.languageSystem),
-                            (TermxLanguage.zh, l10n.languageZh),
-                            (TermxLanguage.en, l10n.languageEn),
-                          ],
-                          onChanged: controller.setLanguage,
-                        ),
-                      ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      TermxSpacing.cardP,
-                      TermxSpacing.s3,
-                      TermxSpacing.cardP,
-                      TermxSpacing.cardP,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          l10n.terminalPalette,
-                          style: TermxTypography.body(palette.ink),
-                        ),
-                        const SizedBox(height: TermxSpacing.s3),
-                        _PaletteGrid(
-                          selected: settings.terminalPalette,
-                          appBrightness: appBrightness,
-                          colorway: settings.colorway,
-                          onSelect: controller.setTerminalPalette,
-                        ),
+                ),
+                const SizedBox(height: TermxSpacing.stackGap),
+              ],
+              TermxSettingsGroup(
+                children: [
+                  choice(
+                    label: l10n.appearance,
+                    trailing: TermxPillSegmentedControl<ThemeMode>(
+                      width: segW,
+                      value: settings.themeMode,
+                      options: [
+                        (ThemeMode.system, l10n.themeSystem),
+                        (ThemeMode.light, l10n.themeLight),
+                        (ThemeMode.dark, l10n.themeDark),
                       ],
+                      onChanged: controller.setThemeMode,
                     ),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      TermxSpacing.cardP,
-                      TermxSpacing.s3,
-                      TermxSpacing.cardP,
-                      TermxSpacing.cardP,
+                  _AppearancePicker(
+                    selected: settings.colorway,
+                    brightness: appBrightness,
+                    onSelect: (family, brightness) {
+                      controller.update(
+                        (value) => value.copyWith(
+                          colorway: family,
+                          themeMode: brightness == Brightness.dark
+                              ? ThemeMode.dark
+                              : ThemeMode.light,
+                        ),
+                      );
+                    },
+                  ),
+                  choice(
+                    label: l10n.language,
+                    trailing: TermxPillSegmentedControl<TermxLanguage>(
+                      width: segW,
+                      value: settings.language,
+                      options: [
+                        (TermxLanguage.system, l10n.languageSystem),
+                        (TermxLanguage.zh, l10n.languageZh),
+                        (TermxLanguage.en, l10n.languageEn),
+                      ],
+                      onChanged: controller.setLanguage,
                     ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: TermxSpacing.stackGap),
+              TermxSettingsGroup(
+                children: [
+                  _PaletteDisclosure(
+                    settings: settings,
+                    appBrightness: appBrightness,
+                    onSelect: controller.setTerminalPalette,
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              l10n.fontSize,
-                              style: TermxTypography.body(palette.ink),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: TermxSpacing.s25,
-                                vertical: TermxSpacing.s05,
-                              ),
-                              decoration: BoxDecoration(
-                                color: palette.chipBg,
-                                borderRadius: TermxRadius.brPill,
-                              ),
+                            Expanded(
                               child: Text(
-                                '${settings.fontSize.toStringAsFixed(1)} pt',
-                                style: TermxTypography.mono(
-                                  fontSize: TermxTypography.subSize,
-                                  fontWeight: FontWeight.w600,
-                                  color: palette.ink2,
-                                  tabular: true,
-                                ),
+                                l10n.fontSize,
+                                style: TermxTypography.body(palette.ink),
                               ),
+                            ),
+                            _FontStepper(
+                              value: settings.fontSize,
+                              onChanged: controller.setFontSize,
                             ),
                           ],
                         ),
-                        const SizedBox(height: TermxSpacing.s2),
+                        const SizedBox(height: 6),
                         _LiveFontPreview(
                           chrome: activeChrome,
                           fontSize: settings.fontSize,
-                        ),
-                        const SizedBox(height: TermxSpacing.s2),
-                        _PrecisionFontRuler(
-                          value: settings.fontSize,
-                          hapticsEnabled: settings.hapticFeedback,
-                          onChanged: controller.setFontSize,
                         ),
                       ],
                     ),
@@ -474,29 +453,44 @@ class _AppearancePicker extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
     return Padding(
-      padding: TermxSpacing.cardPadding,
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(context.l10n.colorway, style: TermxTypography.body(palette.ink)),
-          for (final mode in Brightness.values) ...[
-            const SizedBox(height: 10),
-            Row(
-              spacing: 8,
-              children: [
-                for (final family in TermxColorway.values)
-                  Expanded(
-                    child: _tile(context, TermxPalette.resolve(mode, family)),
-                  ),
-              ],
-            ),
-          ],
+          const SizedBox(height: 10),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final narrow =
+                  (context.l10n.isEnglish && constraints.maxWidth < 305) ||
+                  MediaQuery.textScalerOf(context).scale(13) > 16;
+              final samples = [
+                for (final mode in [Brightness.light, Brightness.dark])
+                  for (final family in TermxColorway.values)
+                    TermxPalette.resolve(mode, family),
+              ];
+              final columns = narrow ? 2 : 3;
+              return Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final sample in samples)
+                    SizedBox(
+                      width:
+                          (constraints.maxWidth - 8 * (columns - 1)) / columns,
+                      child: _tile(context, sample),
+                    ),
+                ],
+              );
+            },
+          ),
         ],
       ),
     );
   }
 
   Widget _tile(BuildContext context, TermxPalette sample) {
+    final p = TermxPalette.of(context);
     final active =
         selected == sample.colorway && brightness == sample.brightness;
     final label = context.l10n.colorwayLabel(
@@ -504,50 +498,127 @@ class _AppearancePicker extends StatelessWidget {
       sample.brightness,
     );
     return Semantics(
-      selected: active,
       button: true,
+      selected: active,
       child: Material(
-        color: sample.bg,
+        color: active ? p.accentSoft : p.cardIdle,
         shape: RoundedRectangleBorder(
           borderRadius: TermxRadius.brSm,
-          side: BorderSide(
-            color: active ? TermxPalette.of(context).accent : sample.hairline,
-            width: active ? 2 : 1,
-          ),
+          side: active
+              ? BorderSide(color: p.accent, width: 1.25)
+              : BorderSide.none,
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: () => onSelect(sample.colorway, sample.brightness),
+          onTap: () {
+            TermxFeedback.selection(context);
+            onSelect(sample.colorway, sample.brightness);
+          },
           child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 11),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Row(
-                  children: [
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      size: 18,
-                      color: sample.accent,
+                Container(
+                  width: 19,
+                  height: 19,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [sample.bg, sample.accent],
+                      stops: const [.53, .54],
                     ),
-                    Container(width: 12, height: 3, color: sample.path),
-                    const Spacer(),
-                    if (active)
-                      Icon(Icons.check_rounded, size: 16, color: sample.ink),
-                  ],
+                    border: Border.all(color: p.ink.withValues(alpha: .12)),
+                  ),
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TermxTypography.caption(sample.ink),
+                const SizedBox(width: 7),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      style: TermxTypography.sub(
+                        active ? p.accent : p.ink,
+                        weight: active ? FontWeight.w600 : FontWeight.w500,
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+class _PaletteDisclosure extends StatefulWidget {
+  const _PaletteDisclosure({
+    required this.settings,
+    required this.appBrightness,
+    required this.onSelect,
+  });
+
+  final AppSettings settings;
+  final Brightness appBrightness;
+  final ValueChanged<TerminalPaletteId> onSelect;
+
+  @override
+  State<_PaletteDisclosure> createState() => _PaletteDisclosureState();
+}
+
+class _PaletteDisclosureState extends State<_PaletteDisclosure> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = TermxPalette.of(context);
+    final l10n = context.l10n;
+    final settings = widget.settings;
+    return Column(
+      children: [
+        Semantics(
+          expanded: _expanded,
+          child: TermxSettingsRow(
+            label: l10n.terminalPalette,
+            onTap: () => setState(() => _expanded = !_expanded),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  l10n.paletteLabel(settings.terminalPalette),
+                  style: TermxTypography.sub(p.accent, weight: FontWeight.w600),
+                ),
+                const SizedBox(width: 6),
+                AnimatedRotation(
+                  duration: TermxMotion.of(context, TermxMotion.fast),
+                  turns: _expanded ? .5 : 0,
+                  child: Icon(
+                    Icons.expand_more_rounded,
+                    size: 18,
+                    color: p.ink3,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        TermxAnimatedReveal(
+          visible: _expanded,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+            child: _PaletteGrid(
+              selected: settings.terminalPalette,
+              appBrightness: widget.appBrightness,
+              colorway: settings.colorway,
+              onSelect: widget.onSelect,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -632,40 +703,40 @@ class _PaletteTile extends StatelessWidget {
             onTap();
           },
           child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AnimatedContainer(
-              duration: TermxMotion.fast,
-              curve: TermxMotion.ease,
-              height: TermxSizes.swatchH,
-              padding: EdgeInsets.all(selected ? TermxSpacing.s05 : 0),
-              decoration: BoxDecoration(
-                color: selected ? palette.sheetGroup : Colors.transparent,
-                borderRadius: TermxRadius.brSm,
-                border: Border.all(
-                  color: selected ? palette.accent : palette.outline,
-                  width: selected ? 2 : 1,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedContainer(
+                duration: TermxMotion.fast,
+                curve: TermxMotion.ease,
+                height: TermxSizes.swatchH,
+                padding: EdgeInsets.all(selected ? TermxSpacing.s05 : 0),
+                decoration: BoxDecoration(
+                  color: selected ? palette.sheetGroup : Colors.transparent,
+                  borderRadius: TermxRadius.brSm,
+                  border: Border.all(
+                    color: selected ? palette.accent : palette.hairline,
+                    width: selected ? 2 : 1,
+                  ),
+                ),
+                child: ClipRRect(
+                  borderRadius: selected ? TermxRadius.brXs : TermxRadius.brSm,
+                  child: preset.isAdaptive
+                      ? _AdaptiveSplitSwatch(palette: palette)
+                      : _SolidTermSwatch(chrome: chrome),
                 ),
               ),
-              child: ClipRRect(
-                borderRadius: selected ? TermxRadius.brXs : TermxRadius.brSm,
-                child: preset.isAdaptive
-                    ? _AdaptiveSplitSwatch(palette: palette)
-                    : _SolidTermSwatch(chrome: chrome),
+              const SizedBox(height: TermxSpacing.s1),
+              Text(
+                l10n.paletteLabel(preset),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TermxTypography.meta(
+                  selected ? palette.ink : palette.ink3,
+                  weight: selected ? FontWeight.w600 : FontWeight.w500,
+                ),
               ),
-            ),
-            const SizedBox(height: TermxSpacing.s1),
-            Text(
-              l10n.paletteLabel(preset),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TermxTypography.meta(
-                selected ? palette.ink : palette.ink3,
-                weight: selected ? FontWeight.w600 : FontWeight.w500,
-              ),
-            ),
-          ],
-        ),
+            ],
+          ),
         ),
       ),
     );
@@ -769,10 +840,7 @@ class _MiniBar extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     height: TermxSpacing.s075,
     width: width,
-    decoration: BoxDecoration(
-      color: color,
-      borderRadius: TermxRadius.brPill,
-    ),
+    decoration: BoxDecoration(color: color, borderRadius: TermxRadius.brPill),
   );
 }
 
@@ -783,299 +851,126 @@ class _LiveFontPreview extends StatelessWidget {
   final double fontSize;
 
   @override
-  Widget build(BuildContext context) => AnimatedContainer(
-    duration: TermxMotion.fast,
-    curve: TermxMotion.ease,
-    constraints: const BoxConstraints(minHeight: TermxSizes.swatchH),
-    padding: const EdgeInsets.symmetric(
-      horizontal: TermxSpacing.s35,
-      vertical: TermxSpacing.s2,
-    ),
-    alignment: Alignment.centerLeft,
-    decoration: BoxDecoration(
-      color: chrome.bg,
-      borderRadius: TermxRadius.brMd,
-      border: Border.all(color: chrome.line),
-    ),
-    child: Text.rich(
-      TextSpan(
-        style: TermxTypography.mono(
-          fontSize: fontSize,
-          height: TermxTypography.lhTight,
-          color: chrome.ink,
-        ),
+  Widget build(BuildContext context) {
+    final style = TermxTypography.mono(
+      fontSize: fontSize,
+      color: chrome.ink,
+      height: 1.52,
+    );
+    return AnimatedContainer(
+      duration: TermxMotion.of(context, TermxMotion.fast),
+      curve: TermxMotion.ease,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      decoration: BoxDecoration(
+        color: chrome.bg,
+        borderRadius: TermxRadius.brSm,
+        border: Border.all(color: chrome.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TextSpan(
-            text: 'root@prod',
-            style: TermxTypography.mono(
-              fontSize: fontSize,
-              fontWeight: FontWeight.w500,
-              color: chrome.user,
+          Text.rich(
+            TextSpan(
+              style: style,
+              children: [
+                TextSpan(
+                  text: 'ops@edge',
+                  style: TextStyle(color: chrome.user),
+                ),
+                TextSpan(
+                  text: ':~/app',
+                  style: TextStyle(color: chrome.path),
+                ),
+                const TextSpan(text: r'$ ls'),
+              ],
             ),
+            maxLines: 1,
+            overflow: TextOverflow.fade,
+            softWrap: false,
           ),
-          TextSpan(
-            text: ':',
-            style: TermxTypography.mono(
-              fontSize: fontSize,
-              color: chrome.muted,
+          Text.rich(
+            TextSpan(
+              style: style,
+              children: [
+                TextSpan(
+                  text: 'bin/  ',
+                  style: TextStyle(
+                    color: chrome.path,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const TextSpan(text: 'config.yml  '),
+                TextSpan(
+                  text: 'logs/',
+                  style: TextStyle(
+                    color: chrome.path,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
             ),
+            maxLines: 1,
+            overflow: TextOverflow.fade,
+            softWrap: false,
           ),
-          TextSpan(
-            text: '~',
-            style: TermxTypography.mono(
-              fontSize: fontSize,
-              fontWeight: FontWeight.w500,
-              color: chrome.path,
-            ),
-          ),
-          TextSpan(
-            text: '# ',
-            style: TermxTypography.mono(
-              fontSize: fontSize,
-              color: chrome.muted,
-            ),
-          ),
-          const TextSpan(text: 'docker ps'),
         ],
       ),
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-    ),
-  );
+    );
+  }
 }
 
-/// Scrollable precision font-size ruler (9.0 – 24.0 pt, step 0.5 pt).
-class _PrecisionFontRuler extends StatefulWidget {
-  const _PrecisionFontRuler({
-    required this.value,
-    required this.hapticsEnabled,
-    required this.onChanged,
-  });
+class _FontStepper extends StatelessWidget {
+  const _FontStepper({required this.value, required this.onChanged});
 
   final double value;
-  final bool hapticsEnabled;
   final ValueChanged<double> onChanged;
 
   @override
-  State<_PrecisionFontRuler> createState() => _PrecisionFontRulerState();
-}
-
-class _PrecisionFontRulerState extends State<_PrecisionFontRuler> {
-  late final ScrollController _scroll = ScrollController(
-    initialScrollOffset: _offsetFor(widget.value),
-  );
-  bool _programmaticScroll = false;
-
-  static const int _tickCount = 31;
-
-  double _offsetFor(double val) {
-    final idx = ((val - AppSettings.minFontSize) / AppSettings.fontSizeStep)
-        .round()
-        .clamp(0, _tickCount - 1);
-    return idx * TermxSizes.rulerTickW;
-  }
-
-  double _valueForOffset(double offset) {
-    final idx = (offset / TermxSizes.rulerTickW).round().clamp(
-      0,
-      _tickCount - 1,
-    );
-    return AppSettings.minFontSize + idx * AppSettings.fontSizeStep;
-  }
-
-  @override
-  void didUpdateWidget(covariant _PrecisionFontRuler oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if ((oldWidget.value - widget.value).abs() > 0.01 && _scroll.hasClients) {
-      final target = _offsetFor(widget.value);
-      if ((_scroll.offset - target).abs() > TermxSizes.rulerTickW * 0.45) {
-        _programmaticScroll = true;
-        _scroll.jumpTo(target.clamp(0, _scroll.position.maxScrollExtent));
-        _programmaticScroll = false;
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  void _onScroll() {
-    if (_programmaticScroll || !_scroll.hasClients) return;
-    final next = _valueForOffset(_scroll.offset);
-    if ((next - widget.value).abs() > 0.01) {
-      if (widget.hapticsEnabled) HapticFeedback.selectionClick();
-      widget.onChanged(next);
-    }
-  }
-
-  void _selectIndex(int idx) {
-    final next = AppSettings.minFontSize + idx * AppSettings.fontSizeStep;
-    if (widget.hapticsEnabled) HapticFeedback.selectionClick();
-    widget.onChanged(next);
-    if (_scroll.hasClients) {
-      _scroll.animateTo(
-        idx * TermxSizes.rulerTickW,
-        duration: TermxMotion.fast,
-        curve: TermxMotion.ease,
+  Widget build(BuildContext context) {
+    final p = TermxPalette.of(context);
+    Widget step(bool increase) {
+      final enabled = increase
+          ? value < AppSettings.maxFontSize
+          : value > AppSettings.minFontSize;
+      return IconButton(
+        tooltip: increase
+            ? context.l10n.increaseFont
+            : context.l10n.decreaseFont,
+        style: IconButton.styleFrom(
+          minimumSize: const Size.square(44),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          foregroundColor: p.accent,
+        ),
+        icon: Icon(
+          increase ? Icons.add_rounded : Icons.remove_rounded,
+          size: 19,
+        ),
+        onPressed: !enabled
+            ? null
+            : () {
+                TermxFeedback.selection(context);
+                onChanged(
+                  value + (increase ? 1 : -1) * AppSettings.fontSizeStep,
+                );
+              },
       );
     }
-  }
 
-  @override
-  Widget build(BuildContext context) {
-    final palette = TermxPalette.of(context);
-    final l10n = context.l10n;
-    final currentIdx =
-        ((widget.value - AppSettings.minFontSize) / AppSettings.fontSizeStep)
-            .round()
-            .clamp(0, _tickCount - 1);
-    final incVal = currentIdx < _tickCount - 1
-        ? '${(AppSettings.minFontSize + (currentIdx + 1) * AppSettings.fontSizeStep).toStringAsFixed(1)} pt'
-        : null;
-    final decVal = currentIdx > 0
-        ? '${(AppSettings.minFontSize + (currentIdx - 1) * AppSettings.fontSizeStep).toStringAsFixed(1)} pt'
-        : null;
-    return Semantics(
-      slider: true,
-      label: l10n.fontSize,
-      value: '${widget.value.toStringAsFixed(1)} pt',
-      increasedValue: incVal,
-      decreasedValue: decVal,
-      onIncrease: currentIdx < _tickCount - 1
-          ? () => _selectIndex(currentIdx + 1)
-          : null,
-      onDecrease: currentIdx > 0 ? () => _selectIndex(currentIdx - 1) : null,
-      child: LayoutBuilder(
-      builder: (context, constraints) {
-        final sidePad =
-            (constraints.maxWidth / 2 - TermxSizes.rulerTickW / 2).clamp(
-              0.0,
-              double.infinity,
-            );
-        return Container(
-          height: TermxSizes.ruler,
-          decoration: BoxDecoration(
-            color: palette.sheetInput,
-            borderRadius: TermxRadius.brPill,
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        step(false),
+        Text(
+          '${value.toStringAsFixed(1)} pt',
+          style: TermxTypography.mono(
+            color: p.ink,
+            fontSize: TermxTypography.subSize,
+            fontWeight: FontWeight.w600,
+            tabular: true,
           ),
-          clipBehavior: Clip.antiAlias,
-          child: Stack(
-            children: [
-              NotificationListener<ScrollNotification>(
-                onNotification: (notification) {
-                  if (notification is ScrollUpdateNotification) _onScroll();
-                  return false;
-                },
-                child: ListView.builder(
-                  controller: _scroll,
-                  scrollDirection: Axis.horizontal,
-                  physics: const BouncingScrollPhysics(),
-                  padding: EdgeInsets.symmetric(horizontal: sidePad),
-                  itemCount: _tickCount,
-                  itemBuilder: (context, index) {
-                    final val =
-                        AppSettings.minFontSize +
-                        index * AppSettings.fontSizeStep;
-                    final isMajor = (val * 10).round() % 20 == 0;
-                    return GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => _selectIndex(index),
-                      child: SizedBox(
-                        width: TermxSizes.rulerTickW,
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.start,
-                          children: [
-                            const SizedBox(height: TermxSpacing.s2),
-                            Container(
-                              width: 1.5,
-                              height: isMajor
-                                  ? TermxSpacing.s3
-                                  : TermxSpacing.s15,
-                              decoration: BoxDecoration(
-                                color: palette.ink3.withValues(
-                                  alpha: isMajor
-                                      ? TermxOpacity.dim
-                                      : TermxOpacity.subtle,
-                                ),
-                                borderRadius: TermxRadius.brPill,
-                              ),
-                            ),
-                            if (isMajor) ...[
-                              const SizedBox(height: TermxSpacing.s1),
-                              SizedBox(
-                                height: TermxSpacing.s35,
-                                child: OverflowBox(
-                                  minWidth: 0,
-                                  maxWidth: TermxSpacing.s8,
-                                  child: Text(
-                                    val.toInt().toString(),
-                                    maxLines: 1,
-                                    softWrap: false,
-                                    overflow: TextOverflow.visible,
-                                    style: TermxTypography.mono(
-                                      fontSize: TermxTypography.metaSize,
-                                      height: 1.0,
-                                      color: palette.ink3,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-              for (final isLeft in [true, false])
-                Positioned(
-                  left: isLeft ? 0 : null,
-                  right: isLeft ? null : 0,
-                  top: 0,
-                  bottom: 0,
-                  width: TermxSpacing.s6,
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: isLeft
-                              ? Alignment.centerLeft
-                              : Alignment.centerRight,
-                          end: isLeft
-                              ? Alignment.centerRight
-                              : Alignment.centerLeft,
-                          colors: [
-                            palette.sheetInput,
-                            palette.sheetInput.withValues(alpha: 0),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              Align(
-                alignment: Alignment.topCenter,
-                child: IgnorePointer(
-                  child: Container(
-                    margin: const EdgeInsets.only(top: TermxSpacing.s15),
-                    width: TermxSpacing.s075,
-                    height: TermxSpacing.s5,
-                    decoration: BoxDecoration(
-                      color: palette.accent,
-                      borderRadius: TermxRadius.brPill,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-      ),
+        ),
+        step(true),
+      ],
     );
   }
 }

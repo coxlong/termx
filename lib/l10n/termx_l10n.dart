@@ -94,6 +94,8 @@ class TermxL10n {
     TerminalPaletteId.solarizedLight => 'Solarized',
   };
   String get fontSize => _t('终端字号', 'Font Size');
+  String get increaseFont => _t('增大字号', 'Increase font size');
+  String get decreaseFont => _t('减小字号', 'Decrease font size');
   String get extraKeysBar => _t('底部快捷键栏', 'Extra Keys');
   String get hapticFeedback => _t('按键震动', 'Haptics');
   String get allowRemoteClipboard =>
@@ -117,7 +119,7 @@ class TermxL10n {
       _t('上一条命令退出码 $code', 'Last command exited with code $code');
   String get cannotOpenTerminalLink => _t('无法打开链接', 'Could not open link');
   String get backgroundKeepAliveSubtitle => _t(
-    '活跃连接期间常驻静默通知，降低后台断连风险',
+    '连接时显示静默通知，减少后台断连',
     'Silent notification while connected to reduce drops',
   );
   String keepAliveNotificationTitle(int count) => _t(
@@ -141,7 +143,8 @@ class TermxL10n {
   String get keyNameHint => _t('例如：生产运维密钥', 'e.g. Prod Deploy Key');
   String get validateKeyNameEmpty => _t('请输入密钥名称', 'Enter a key name');
   String get renameKey => _t('重命名密钥', 'Rename Key');
-  String confirmDeleteKeyTitle(String name) => _t('删除密钥「$name」？', 'Delete key "$name"?');
+  String confirmDeleteKeyTitle(String name) =>
+      _t('删除密钥「$name」？', 'Delete key "$name"?');
   String get confirmDeleteKeyBody => _t(
     '使用此密钥的主机将在下次连接时要求重新提供凭据。',
     'Hosts linked to this key will ask for credentials on next connect.',
@@ -160,21 +163,24 @@ class TermxL10n {
   // Host Import / Export
   String get hostTransfer => _t('主机导入与导出', 'Import & Export Hosts');
   String get hostTransferSubtitle =>
-      _t('兼容 ~/.ssh/config 与 JSON（不含密码私钥）', '~/.ssh/config & JSON (no secrets)');
+      _t('SSH 配置与 JSON，不含密码和私钥', '~/.ssh/config & JSON (no secrets)');
   String get tabImport => _t('导入', 'Import');
   String get tabExport => _t('导出', 'Export');
   String get formatSshConfig => 'SSH Config';
   String get formatJson => 'JSON';
   String get exportCopyAll => _t('复制全部', 'Copy All');
   String get exportSaveFile => _t('保存文件', 'Save File');
-  String exportSaved(String location) => _t('已导出至 $location', 'Exported to $location');
+  String exportSaved(String location) =>
+      _t('已导出至 $location', 'Exported to $location');
   String get exportEmpty => _t('暂无可导出的已保存主机', 'No saved hosts to export');
   String get exportSafeNote => _t(
     '仅导出主机连接元数据，绝不包含密码与私钥。',
     'Exports host metadata only — passwords and private keys are excluded.',
   );
-  String get importPasteHint =>
-      _t('粘贴 ~/.ssh/config 或 TermX JSON 内容', 'Paste ~/.ssh/config or TermX JSON');
+  String get importPasteHint => _t(
+    '粘贴 ~/.ssh/config 或 TermX JSON 内容',
+    'Paste ~/.ssh/config or TermX JSON',
+  );
   String get importFromFile => _t('从文件选择', 'Pick File');
   String importPreviewSummary(int added, int skipped) => _t(
     skipped > 0 ? '可导入 $added 台新主机（跳过 $skipped 台重复）' : '可导入 $added 台新主机',
@@ -185,13 +191,15 @@ class TermxL10n {
   String get importNothingNew => _t('未识别到可导入的新主机', 'No new hosts found');
   String importConfirm(int count) =>
       _t('导入 $count 台主机', count == 1 ? 'Import 1 Host' : 'Import $count Hosts');
-  String importedHosts(int count) =>
-      _t('已导入 $count 台主机', count == 1 ? 'Imported 1 host' : 'Imported $count hosts');
+  String importedHosts(int count) => _t(
+    '已导入 $count 台主机',
+    count == 1 ? 'Imported 1 host' : 'Imported $count hosts',
+  );
 
   // Gesture Guide & Home Tip
   String get gestureGuide => _t('手势与操作速查', 'Gestures & Shortcuts');
   String get gestureGuideSubtitle =>
-      _t('左滑快入、顶栏切页与双指缩放一览', 'Swipes, quick switches, and zoom tips');
+      _t('查看滑动、长按与缩放手势', 'Swipes, quick switches, and zoom tips');
   String get homeGestureTip => _t(
     '左滑主机直达监控与文件，长按可编辑管理',
     'Swipe a host left for Monitor & Files, long-press to edit',
@@ -204,14 +212,18 @@ class TermxL10n {
   String get gestureHomeSwipeDesc =>
       _t('直达资源监控、文件管理与更多操作', 'Quick-open Monitor, Files, or More');
   String get gestureHomeLongPress => _t('主机行长按', 'Long-Press Host');
-  String get gestureHomeLongPressDesc =>
-      _t('编辑主机、置顶、复制命令或清除凭据', 'Edit, pin, copy SSH command, or clear credentials');
+  String get gestureHomeLongPressDesc => _t(
+    '编辑主机、置顶、复制命令或清除凭据',
+    'Edit, pin, copy SSH command, or clear credentials',
+  );
   String get gestureTopbarTap => _t('轻点顶栏标题', 'Tap Session Title');
   String get gestureTopbarTapDesc =>
-      _t('打开跨主机与多会话切换抽屉', 'Open cross-host session switcher');
+      _t('查看主机和已打开的会话', 'Open cross-host session switcher');
   String get gestureTopbarSwipe => _t('左右滑顶栏或正文', 'Swipe Header or Screen');
-  String get gestureTopbarSwipeDesc =>
-      _t('快速切换会话（左右 28px 边缘保留系统返回）', 'Switch sessions (28px edges keep OS back)');
+  String get gestureTopbarSwipeDesc => _t(
+    '在会话间切换，屏幕边缘保留系统返回手势',
+    'Switch sessions. Swipe from the screen edge to go back.',
+  );
   String get gestureTopbarLongPress => _t('长按顶栏标题', 'Long-Press Session Title');
   String get gestureTopbarLongPressDesc =>
       _t('重命名当前 tmux 会话或关闭/结束会话', 'Rename, close, or kill remote tmux');
@@ -220,7 +232,7 @@ class TermxL10n {
       _t('实时调节终端字号', 'Resize terminal font size smoothly');
   String get gestureSftpSwipe => _t('文件列表右滑', 'Swipe Files Right');
   String get gestureSftpSwipeDesc =>
-      _t('中段右滑景深滑回终端', 'Slide back to terminal from mid-screen');
+      _t('从列表中间向右滑动，返回终端', 'Slide back to terminal from mid-screen');
   String get gestureSftpLongPress => _t('长按文件或目录', 'Long-Press Item');
   String get gestureSftpLongPressDesc =>
       _t('下载、重命名、复制完整路径或删除', 'Download, rename, copy path, or delete');
@@ -228,13 +240,20 @@ class TermxL10n {
   // Home
   String get addHost => _t('添加主机', 'Add Host');
   String get sessions => _t('会话', 'Sessions');
+  String get searchHosts => _t('搜索主机或会话', 'Search hosts or sessions');
+  String get noMatches => _t('没有匹配的主机或会话', 'No matching hosts or sessions');
+  String get emptyHint => _t(
+    '保存常用的 SSH 地址，随时连接终端或管理文件。',
+    'Save an SSH host for quick access to its shell and files.',
+  );
   String get savedHosts => _t('已保存的主机', 'Saved hosts');
   String get connected => _t('已连接', 'Connected');
   String get quickConnect => _t('临时连接', 'Quick Connect');
   String get emptyTitle => _t('从第一台主机开始', 'Start with your first host');
   String get loadHostsFailed => _t('读取主机失败', 'Failed to load hosts');
   String get saveFailed => _t('保存失败，请重试', 'Failed to save');
-  String get updatedHostOldCredFailed => _t('主机已更新，旧凭据清除失败', 'Host updated, old credentials kept');
+  String get updatedHostOldCredFailed =>
+      _t('主机已更新，旧凭据清除失败', 'Host updated, old credentials kept');
   String get hostActionOpenNew => _t('新建会话', 'New Session');
   String get hostActionPin => _t('置顶主机', 'Pin Host');
   String get hostActionUnpin => _t('取消置顶', 'Unpin Host');
@@ -242,13 +261,18 @@ class TermxL10n {
   String get hostActionForgetKey => _t('清除私钥', 'Forget Key');
   String get hostActionForgetPassword => _t('清除密码', 'Forget Password');
   String get hostActionForgetFingerprint => _t('清除主机指纹', 'Forget Fingerprint');
-  String copiedSshCommand(String address) => _t('已复制 $address 的 SSH 命令', 'Copied SSH command for $address');
-  String get confirmForgetKeyTitle => _t('清除已保存的私钥？', 'Forget saved private key?');
-  String get confirmForgetPasswordTitle => _t('清除已保存的密码？', 'Forget saved password?');
+  String copiedSshCommand(String address) =>
+      _t('已复制 $address 的 SSH 命令', 'Copied SSH command for $address');
+  String get confirmForgetKeyTitle =>
+      _t('清除已保存的私钥？', 'Forget saved private key?');
+  String get confirmForgetPasswordTitle =>
+      _t('清除已保存的密码？', 'Forget saved password?');
   String get forgetFingerprintDisconnects =>
       _t('现有连接将断开，重连需核对指纹', 'Open connections will close');
-  String get confirmForgetFingerprintTitle => _t('清除主机指纹？', 'Forget host fingerprint?');
-  String confirmDeleteHostTitle(String name) => _t('删除「$name」？', 'Delete "$name"?');
+  String get confirmForgetFingerprintTitle =>
+      _t('清除主机指纹？', 'Forget host fingerprint?');
+  String confirmDeleteHostTitle(String name) =>
+      _t('删除「$name」？', 'Delete "$name"?');
   String activeConnectionsCount(int count) =>
       _t('$count 个连接', count == 1 ? '1 live' : '$count live');
   String get swipeMonitor => _t('资源', 'Monitor');
@@ -257,7 +281,8 @@ class TermxL10n {
 
   // Quick Connect & Host Editor
   String get quickConnectAddress => _t('地址', 'Address');
-  String get quickConnectInvalid => _t('请输入 user@host 或 user@host:port', 'Use user@host or user@host:port');
+  String get quickConnectInvalid =>
+      _t('请输入 user@host 或 user@host:port', 'Use user@host or user@host:port');
   String get authMethod => _t('认证', 'Auth');
   String get authPassword => _t('密码', 'Password');
   String get authPrivateKey => _t('私钥', 'Key');
@@ -265,16 +290,22 @@ class TermxL10n {
   String get editHost => _t('编辑主机', 'Edit Host');
   String get fieldName => _t('名称', 'Name');
   String get fieldOptional => _t('选填', 'Optional');
-  String get passwordOptionalHint => _t('可留空，连接时询问', 'Optional, asked on connect');
-  String get passwordSavedHint => _t('已保存，留空保持不变', 'Saved, leave blank to keep');
+  String get passwordOptionalHint =>
+      _t('可留空，连接时询问', 'Optional, asked on connect');
+  String get passwordSavedHint =>
+      _t('已保存，留空保持不变', 'Saved, leave blank to keep');
   String get savedPasswordBanner => _t('已保存密码', 'Password saved');
   String get savedKeyBanner => _t('已保存私钥', 'Private key saved');
   String get targetChangedCredNotice =>
       _t('连接目标已变更，需重新提供凭据', 'Target changed — re-enter credentials');
   String get privateKeyLabel => _t('私钥', 'Private Key');
-  String get privateKeyHint => _t('粘贴完整私钥，包含 BEGIN 和 END 行', 'Paste full key including BEGIN and END lines');
+  String get privateKeyHint => _t(
+    '粘贴完整私钥，包含 BEGIN 和 END 行',
+    'Paste full key including BEGIN and END lines',
+  );
   String get keyTooLong => _t('私钥内容过长', 'Key is too large');
-  String get keyValidEncrypted => _t('私钥有效（需口令）', 'Valid key (passphrase required)');
+  String get keyValidEncrypted =>
+      _t('私钥有效（需口令）', 'Valid key (passphrase required)');
   String get keyValidPlain => _t('私钥有效', 'Valid key');
   String get keyInvalid => _t('私钥格式无效', 'Invalid key format');
   String get keyIncompleteToast => _t('私钥格式不完整', 'Incomplete private key');
@@ -285,9 +316,11 @@ class TermxL10n {
   String get pinHost => _t('置顶主机', 'Pin Host');
   String get saveHost => _t('保存', 'Save');
   String get validateUsernameEmpty => _t('请输入用户名', 'Enter a username');
-  String get validateUsernameWhitespace => _t('用户名不能包含空格或 @', 'Invalid username characters');
+  String get validateUsernameWhitespace =>
+      _t('用户名不能包含空格或 @', 'Invalid username characters');
   String get validateTmuxEmpty => _t('请输入会话名', 'Enter a session name');
-  String get validateTmuxChars => _t('会话名不能包含 . 或 :', 'Session name cannot contain . or :');
+  String get validateTmuxChars =>
+      _t('会话名不能包含 . 或 :', 'Session name cannot contain . or :');
 
   // Credentials
   String get authRequiredTitle => _t('需要认证', 'Auth Required');
@@ -295,19 +328,23 @@ class TermxL10n {
   String get useSavedKey => _t('已保存私钥', 'Saved Key');
   String get useOtherKey => _t('其他私钥', 'Other Key');
   String get passphrase => _t('私钥口令', 'Passphrase');
-  String get usingSavedKeyHint => _t('将使用此主机已保存的私钥连接', 'Connecting with saved private key');
+  String get usingSavedKeyHint =>
+      _t('将使用此主机已保存的私钥连接', 'Connecting with saved private key');
   String get rememberKey => _t('在此设备安全记住私钥', 'Remember key on this device');
-  String get rememberPassword => _t('在此设备安全记住密码', 'Remember password on this device');
+  String get rememberPassword =>
+      _t('在此设备安全记住密码', 'Remember password on this device');
   String get enterKey => _t('请输入私钥', 'Enter private key');
   String get enterPassphrase => _t('请输入口令', 'Enter passphrase');
   String get enterPassword => _t('请输入密码', 'Enter password');
-  String get invalidKeyOrPassphrase => _t('私钥或口令无效', 'Invalid key or passphrase');
+  String get invalidKeyOrPassphrase =>
+      _t('私钥或口令无效', 'Invalid key or passphrase');
 
   // Tmux Dialog
   String get useTmux => _t('使用 tmux', 'Use tmux');
   String get useTmuxSubtitle =>
       _t('断网重连可无损恢复运行中的任务', 'Keep running tasks alive across reconnects');
-  String get sessionNameHint => _t('会话名（留空自动命名）', 'Session name (auto if empty)');
+  String get sessionNameHint =>
+      _t('会话名（留空自动命名）', 'Session name (auto if empty)');
   String get createAndEnter => _t('创建并进入', 'Create & Open');
   String get sessionsLoadFailed => _t('无法获取会话列表', 'Could not list sessions');
   String windowsStatus(int count, {required bool attached}) => _t(
@@ -334,11 +371,15 @@ class TermxL10n {
   String get killRemoteTmux => _t('结束远端 tmux', 'Kill Remote tmux');
   String confirmKillRemoteTmuxTitle(String name) =>
       _t('结束远端 tmux「$name」？', 'Kill remote tmux "$name"?');
-  String get confirmKillRemoteTmuxBody =>
-      _t('该会话内运行中的进程将立即终止，且无法恢复。', 'Running processes inside this session will terminate immediately.');
-  String get killRemoteTmuxOffline => _t('离线状态无法结束远端会话', 'Cannot kill remote session offline');
+  String get confirmKillRemoteTmuxBody => _t(
+    '该会话内运行中的进程将立即终止，且无法恢复。',
+    'Running processes inside this session will terminate immediately.',
+  );
+  String get killRemoteTmuxOffline =>
+      _t('离线状态无法结束远端会话', 'Cannot kill remote session offline');
   String get tmuxKillFailed => _t('结束远端会话失败', 'Failed to kill remote session');
-  String get tmuxNotFound => _t('服务器未安装 tmux 或不在 PATH 中', 'tmux not found on server');
+  String get tmuxNotFound =>
+      _t('服务器未安装 tmux 或不在 PATH 中', 'tmux not found on server');
   String get openPlainShellInstead => _t('改用普通 SSH', 'Open Plain SSH');
   String get pasteTooLarge => _t('剪贴板内容过大', 'Clipboard content is too large');
   String get noOpenSessions => _t('暂无已打开会话', 'No open sessions');
@@ -351,7 +392,8 @@ class TermxL10n {
   String get sshStageAuthenticating => _t('认证中…', 'Authenticating…');
   String get sshStageOpeningShell => _t('打开终端…', 'Opening shell…');
   String get verifyHostKeyTitle => _t('核对主机指纹', 'Verify Host Key');
-  String firstConnectSubtitle(String addr) => _t('首次连接 $addr', 'First connect · $addr');
+  String firstConnectSubtitle(String addr) =>
+      _t('首次连接 $addr', 'First connect · $addr');
   String get hostKeyMismatchTitle => _t('指纹与上次不一致', 'Host Key Changed');
   String hostKeyMismatchBody(String endpoint) => _t(
     '$endpoint 出示的指纹与本机保存的不同。可能是服务器重装，也可能是中间人攻击。',
@@ -361,14 +403,17 @@ class TermxL10n {
   String get receivedFingerprint => _t('本次', 'Received');
   String get disconnect => _t('断开连接', 'Disconnect');
   String get trustAnyway => _t('仍然信任', 'Trust Anyway');
-  String get hostKeyChangedWarning => _t('主机指纹已变更，连接已阻止', 'Host key changed, connection blocked');
+  String get hostKeyChangedWarning =>
+      _t('主机指纹已变更，连接已阻止', 'Host key changed, connection blocked');
   String get trustAndConnect => _t('信任并连接', 'Trust & Connect');
   String get reconnectNow => _t('立即重连', 'Reconnect');
   String get connectFailedTitle => _t('连接失败', 'Connection Failed');
   String get sessionEnded => _t('会话已结束', 'Session ended');
   String sessionExited(int code) => _t('已退出（$code）', 'Exited ($code)');
-  String sessionSignaled(String signal) => _t('已终止（$signal）', 'Terminated ($signal)');
-  String get disconnectedInBackground => _t('后台连接已断开', 'Disconnected in background');
+  String sessionSignaled(String signal) =>
+      _t('已终止（$signal）', 'Terminated ($signal)');
+  String get disconnectedInBackground =>
+      _t('后台连接已断开', 'Disconnected in background');
   String get authFailed => _t('认证失败', 'Authentication failed');
   String get connectionFailed => _t('无法连接服务器', 'Connection failed');
   String get connectionTimedOut => _t('连接超时', 'Connection timed out');
@@ -399,9 +444,12 @@ class TermxL10n {
   String get sftpNotConnected => _t('主机未连接', 'Host not connected');
   String get sftpConnecting => _t('正在连接主机…', 'Connecting to host…');
   String get sftpLoadFailed => _t('无法打开 SFTP', 'Failed to open SFTP');
-  String get sftpNetworkError => _t('连接异常，无法读取目录', 'Network error reading folder');
+  String get sftpNetworkError =>
+      _t('连接异常，无法读取目录', 'Network error reading folder');
   String sftpAccessDenied(String path) => _t('无法访问 $path', 'Cannot open $path');
-  String get onlyHiddenFiles => _t('此目录仅包含隐藏文件', 'This folder contains only hidden files');
+  String get showHidden => _t('显示隐藏文件', 'Show hidden files');
+  String get onlyHiddenFiles =>
+      _t('此目录仅包含隐藏文件', 'This folder contains only hidden files');
   String get sftpEmptyDir => _t('目录为空', 'Empty folder');
   String sftpItemCount(int count) =>
       _t('$count 项', count == 1 ? '1 item' : '$count items');
@@ -416,13 +464,18 @@ class TermxL10n {
   String get fileName => _t('文件名', 'File Name');
   String get folderName => _t('目录名', 'Folder Name');
   String get fileContent => _t('内容', 'Content');
-  String sftpNameExists(String name) => _t('已存在同名项目：$name', '$name already exists');
-  String sftpOverwriteTitle(String name) => _t('覆盖「$name」？', 'Overwrite "$name"?');
-  String get sftpOverwriteBody =>
-      _t('远端已存在同名文件，继续上传将替换原文件。', 'A file with the same name already exists. Uploading will replace it.');
+  String sftpNameExists(String name) =>
+      _t('已存在同名项目：$name', '$name already exists');
+  String sftpOverwriteTitle(String name) =>
+      _t('覆盖「$name」？', 'Overwrite "$name"?');
+  String get sftpOverwriteBody => _t(
+    '远端已存在同名文件，继续上传将替换原文件。',
+    'A file with the same name already exists. Uploading will replace it.',
+  );
   String sftpDirNotEmpty(String name) =>
       _t('目录「$name」非空，请先清空内容', 'Folder "$name" is not empty');
-  String get sftpTransferBusy => _t('已有传输任务正在进行', 'Another transfer is in progress');
+  String get sftpTransferBusy =>
+      _t('已有传输任务正在进行', 'Another transfer is in progress');
   String get transferCancelled => _t('已取消传输', 'Transfer cancelled');
   String get sftpPickFailed => _t('无法读取所选文件', 'Could not read file');
   String get sftpSafeReplaceUnavailable =>
@@ -432,17 +485,23 @@ class TermxL10n {
   String uploading(String name) => _t('上传 $name', 'Uploading $name');
   String downloading(String name) => _t('下载 $name', 'Downloading $name');
   String uploaded(String name) => _t('已上传 $name', 'Uploaded $name');
-  String downloaded(String name, String location) => _t('已保存 $name 至 $location', 'Saved $name to $location');
-  String downloadFailed(String name) => _t('下载 $name 失败', 'Failed to download $name');
-  String uploadFailed(String name) => _t('上传 $name 失败', 'Failed to upload $name');
+  String downloaded(String name, String location) =>
+      _t('已保存 $name 至 $location', 'Saved $name to $location');
+  String downloadFailed(String name) =>
+      _t('下载 $name 失败', 'Failed to download $name');
+  String uploadFailed(String name) =>
+      _t('上传 $name 失败', 'Failed to upload $name');
   String itemCreated(String name) => _t('已创建 $name', 'Created $name');
-  String folderCreateFailed(String name) => _t('创建 $name 失败', 'Failed to create $name');
+  String folderCreateFailed(String name) =>
+      _t('创建 $name 失败', 'Failed to create $name');
   String get renameItem => _t('重命名', 'Rename');
   String renamed(String name) => _t('已重命名为 $name', 'Renamed to $name');
-  String renameFailed(String name) => _t('重命名 $name 失败', 'Failed to rename $name');
+  String renameFailed(String name) =>
+      _t('重命名 $name 失败', 'Failed to rename $name');
   String confirmDeleteItem(String name) => _t('删除「$name」？', 'Delete "$name"?');
   String deleted(String name) => _t('已删除 $name', 'Deleted $name');
-  String deleteFailed(String name) => _t('删除 $name 失败', 'Failed to delete $name');
+  String deleteFailed(String name) =>
+      _t('删除 $name 失败', 'Failed to delete $name');
   String get copyPath => _t('复制路径', 'Copy Path');
   String get pathCopied => _t('已复制路径', 'Path copied');
   String get fileKindCode => _t('文本', 'Text');
@@ -453,13 +512,23 @@ class TermxL10n {
   String get fileKindDir => _t('目录', 'Folder');
   String get previewLoadFailed => _t('无法读取文件', 'Failed to read file');
   String get previewImageFailed => _t('无法预览此图片', 'Cannot preview image');
-  String get previewImageTooLarge => _t('图片过大，请下载后查看', 'Image too large — download to view');
-  String get previewBinaryHint => _t('二进制文件不支持直接预览，请下载到本地查看。', 'Binary file cannot be previewed. Download to view.');
-  String get previewSpecialFileHint => _t('系统特殊文件不支持预览或下载。', 'Special system files cannot be previewed or downloaded.');
-  String get previewNonUtf8ReadOnly => _t('非 UTF-8（只读）', 'Non-UTF-8 (Read-only)');
+  String get previewImageTooLarge =>
+      _t('图片过大，请下载后查看', 'Image too large — download to view');
+  String get previewBinaryHint => _t(
+    '二进制文件不支持直接预览，请下载到本地查看。',
+    'Binary file cannot be previewed. Download to view.',
+  );
+  String get previewSpecialFileHint => _t(
+    '系统特殊文件不支持预览或下载。',
+    'Special system files cannot be previewed or downloaded.',
+  );
+  String get previewNonUtf8ReadOnly =>
+      _t('非 UTF-8（只读）', 'Non-UTF-8 (Read-only)');
   String previewTruncated(String size) => _t('仅显示前 $size', 'First $size');
-  String previewLinesTruncated(int shown, int total) => _t('仅显示前 $shown / $total 行', 'First $shown of $total lines');
-  String get confirmDiscardEditTitle => _t('放弃未保存的修改？', 'Discard unsaved changes?');
+  String previewLinesTruncated(int shown, int total) =>
+      _t('仅显示前 $shown / $total 行', 'First $shown of $total lines');
+  String get confirmDiscardEditTitle =>
+      _t('放弃未保存的修改？', 'Discard unsaved changes?');
   String get download => _t('下载', 'Download');
   String get downloadLocal => _t('下载到本地', 'Download');
   String get discard => _t('放弃', 'Discard');
@@ -470,7 +539,8 @@ class TermxL10n {
   String get sftpOfflineCannotTail => _t('主机未连接，无法追踪日志', 'Host not connected');
   String get tailInTerminal => _t('追踪日志', 'Follow Log');
   String get yesterday => _t('昨天', 'Yesterday');
-  String formatMonthDay(int month, int day) => _t('$month月$day日', '$month/$day');
+  String formatMonthDay(int month, int day) =>
+      _t('$month月$day日', '$month/$day');
 }
 
 extension TermxL10nContext on BuildContext {

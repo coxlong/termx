@@ -250,9 +250,11 @@ class ConnectionFailedOverlay extends StatelessWidget {
                 width: TermxSizes.failIcon,
                 height: TermxSizes.failIcon,
                 decoration: BoxDecoration(
-                  color: chrome.dock,
+                  color: Color.alphaBlend(
+                    chrome.err.withValues(alpha: .11),
+                    chrome.bg,
+                  ),
                   borderRadius: TermxRadius.brMd,
-                  border: Border.all(color: chrome.line),
                 ),
                 alignment: Alignment.center,
                 child: Icon(
@@ -446,7 +448,7 @@ class DisconnectedPill extends StatelessWidget {
               TermxPressable(
                 pressedScale: 0.94,
                 child: Material(
-                  color: chrome.pillKey,
+                  color: chrome.accent,
                   borderRadius: TermxRadius.brPill,
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
@@ -469,7 +471,7 @@ class DisconnectedPill extends StatelessWidget {
                             ? l10n.openPlainShellInstead
                             : l10n.reconnectNow,
                         style: TermxTypography.sub(
-                          chrome.chrome,
+                          chrome.onAccent,
                           weight: FontWeight.w600,
                         ),
                       ),

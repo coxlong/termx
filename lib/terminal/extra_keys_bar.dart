@@ -129,7 +129,7 @@ class _ExtraKeysBarState extends State<ExtraKeysBar> {
                     child: LayoutBuilder(
                       builder: (context, bounds) {
                         final keys = _buildKeys(c, l10n, ctrl, alt);
-                        final columns = (bounds.maxWidth / 48).floor().clamp(
+                        final columns = (bounds.maxWidth / 44).floor().clamp(
                           1,
                           keys.length,
                         );
@@ -186,7 +186,7 @@ class _ExtraKeysBarState extends State<ExtraKeysBar> {
           Colors.black,
           _canScrollRight ? Colors.transparent : Colors.black,
         ],
-        stops: const [0.0, 0.05, 0.93, 1.0],
+        stops: const [0.0, 0.025, 0.975, 1.0],
       ).createShader(rect),
       child: child,
     );
@@ -367,39 +367,44 @@ class _KeyCap extends StatelessWidget {
   Widget build(BuildContext context) {
     final fg = accentColor ?? chrome.chrome;
 
-    Widget cap = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s075),
-      child: TermxPressable(
-        enabled: enabled,
-        pressedScale: 0.91,
-        child: Opacity(
-          opacity: enabled ? 1.0 : TermxOpacity.disabled,
-          child: Material(
-            color: chrome.key,
-            borderRadius: TermxRadius.brXs,
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: enabled ? onTap : null,
-              child: Container(
+    Widget cap = TermxPressable(
+      enabled: enabled,
+      pressedScale: 0.91,
+      child: Opacity(
+        opacity: enabled ? 1.0 : TermxOpacity.disabled,
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: TermxRadius.brXs,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: enabled ? onTap : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2.5, vertical: 6),
+              child: Ink(
                 height: TermxSizes.extraKeyH,
-                alignment: Alignment.center,
-                child: icon != null
-                    ? Icon(
-                        icon,
-                        size: iconSize ?? TermxSizes.iconBar,
-                        color: fg,
-                      )
-                    : FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          label!,
-                          style: TermxTypography.mono(
-                            fontSize: TermxTypography.codeSize,
-                            fontWeight: FontWeight.w600,
-                            color: fg,
+                decoration: BoxDecoration(
+                  color: chrome.key,
+                  borderRadius: TermxRadius.brXs,
+                ),
+                child: Center(
+                  child: icon != null
+                      ? Icon(
+                          icon,
+                          size: iconSize ?? TermxSizes.iconBar,
+                          color: fg,
+                        )
+                      : FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            label!,
+                            style: TermxTypography.mono(
+                              fontSize: TermxTypography.codeSize,
+                              fontWeight: FontWeight.w600,
+                              color: fg,
+                            ),
                           ),
                         ),
-                      ),
+                ),
               ),
             ),
           ),
@@ -440,20 +445,20 @@ class _ModifierKeyCap extends StatelessWidget {
         : chrome.key;
     final fg = isLocked ? chrome.bg : chrome.chrome;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s075),
-      child: TermxPressable(
-        enabled: enabled,
-        pressedScale: 0.91,
-        child: Opacity(
-          opacity: enabled ? 1.0 : TermxOpacity.disabled,
-          child: Material(
-            color: Colors.transparent,
-            borderRadius: TermxRadius.brXs,
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: enabled ? onTap : null,
-              onLongPress: enabled ? onLongPress : null,
+    return TermxPressable(
+      enabled: enabled,
+      pressedScale: 0.91,
+      child: Opacity(
+        opacity: enabled ? 1.0 : TermxOpacity.disabled,
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: TermxRadius.brXs,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: enabled ? onTap : null,
+            onLongPress: enabled ? onLongPress : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2.5, vertical: 6),
               child: AnimatedContainer(
                 duration: TermxMotion.fast,
                 curve: TermxMotion.ease,
@@ -536,11 +541,7 @@ class _UtilityIconButton extends StatelessWidget {
             child: SizedBox(
               width: TermxSizes.topBar,
               height: TermxSizes.topBar,
-              child: Icon(
-                icon,
-                size: TermxSizes.iconBar,
-                color: chrome.chromeMuted,
-              ),
+              child: Icon(icon, size: 21, color: chrome.accent),
             ),
           ),
         ),

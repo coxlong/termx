@@ -5,6 +5,7 @@ import '../host_store.dart';
 import '../l10n/termx_l10n.dart';
 import '../theme/termx_theme.dart';
 import '../ui/common_widgets.dart';
+import '../ui/workspace_art.dart';
 
 /// Immutable summary of an open tab for the Cross-Host × Session Switcher Sheet.
 class SwitcherTabItem {
@@ -132,77 +133,42 @@ class _SwitcherHostCard extends StatelessWidget {
     final l10n = context.l10n;
     final hasLive = tabs.any((t) => t.isConnected);
 
+    final header = HostIdentity(
+      host: host,
+      status: hasLive
+          ? palette.live
+          : tabs.any((t) => t.isConnecting)
+          ? palette.warn
+          : null,
+    );
+
     if (tabs.isEmpty) {
-      return TermxPressable(
-        pressedScale: 0.985,
-        child: Container(
-          decoration: BoxDecoration(
-            color: palette.cardIdle,
-            borderRadius: TermxRadius.brLg,
-            border: palette.hairlineBorder,
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: () {
-                TermxFeedback.tap(context);
-                onConnectIdle();
-              },
-              child: Padding(
-                padding: TermxSpacing.cardPadding,
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            host.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TermxTypography.body(
-                              palette.ink2,
-                              weight: FontWeight.w500,
-                            ),
-                          ),
-                          const SizedBox(height: TermxSpacing.s05),
-                          Text(
-                            host.address,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TermxTypography.mono(
-                              fontSize: TermxTypography.metaSize,
-                              color: palette.ink3,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: TermxSpacing.s2),
-                    Container(
-                      height: TermxSizes.ctrl,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: TermxSpacing.s35,
-                      ),
-                      decoration: BoxDecoration(
-                        color: palette.isDark
-                            ? palette.accentSoft
-                            : palette.card,
-                        borderRadius: TermxRadius.brPill,
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        l10n.connect,
-                        style: TermxTypography.sub(
-                          palette.accent,
-                          weight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
+      return TermxCard(
+        child: InkWell(
+          onTap: () {
+            TermxFeedback.tap(context);
+            onConnectIdle();
+          },
+          child: Padding(
+            padding: TermxSpacing.compactCardPadding,
+            child: Row(
+              children: [
+                Expanded(child: header),
+                const SizedBox(width: 8),
+                Text(
+                  l10n.connect,
+                  style: TermxTypography.sub(
+                    palette.accent,
+                    weight: FontWeight.w600,
+                  ),
                 ),
-              ),
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.arrow_outward_rounded,
+                  color: palette.accent,
+                  size: 17,
+                ),
+              ],
             ),
           ),
         ),
@@ -210,48 +176,11 @@ class _SwitcherHostCard extends StatelessWidget {
     }
 
     return TermxCard(
-      color: palette.sheetGroup,
-      padding: TermxSpacing.cardPadding,
+      padding: TermxSpacing.compactCardPadding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              if (hasLive) ...[
-                const TermxLiveDot(),
-                const SizedBox(width: TermxSpacing.s2),
-              ],
-              Flexible(
-                child: Text(
-                  host.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TermxTypography.body(
-                    palette.ink,
-                    weight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              if (host.pinned) ...[
-                const SizedBox(width: TermxSpacing.s15),
-                Icon(
-                  Icons.push_pin_rounded,
-                  size: TermxSizes.iconXs,
-                  color: palette.ink3,
-                ),
-              ],
-            ],
-          ),
-          const SizedBox(height: TermxSpacing.s05),
-          Text(
-            host.address,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TermxTypography.mono(
-              fontSize: TermxTypography.metaSize,
-              color: palette.ink3,
-            ),
-          ),
+          header,
           const SizedBox(height: TermxSpacing.s3),
           Wrap(
             spacing: TermxSpacing.s15,
@@ -281,8 +210,8 @@ class _SwitcherHostCard extends StatelessWidget {
                         onNewSession();
                       },
                       child: SizedBox(
-                        width: TermxSizes.ctrl,
-                        height: TermxSizes.ctrl,
+                        width: TermxSizes.circleBtn,
+                        height: TermxSizes.circleBtn,
                         child: Icon(
                           Icons.add_rounded,
                           size: TermxSizes.iconSm,
@@ -357,10 +286,7 @@ class _SessionActionsSheetState extends State<SessionActionsSheet> {
       });
       return;
     }
-    Navigator.pop(
-      context,
-      (kind: SessionActionKind.rename, newName: next),
-    );
+    Navigator.pop(context, (kind: SessionActionKind.rename, newName: next));
   }
 
   @override
@@ -411,10 +337,10 @@ class _SessionActionsSheetState extends State<SessionActionsSheet> {
                   size: TermxSizes.iconMd,
                   color: TermxPalette.of(context).ink2,
                 ),
-                onTap: () => Navigator.pop(
-                  context,
-                  (kind: SessionActionKind.closeTab, newName: null),
-                ),
+                onTap: () => Navigator.pop(context, (
+                  kind: SessionActionKind.closeTab,
+                  newName: null,
+                )),
               ),
             ],
           ),
@@ -422,10 +348,10 @@ class _SessionActionsSheetState extends State<SessionActionsSheet> {
             const SizedBox(height: TermxSpacing.stackGap),
             TermxDangerSoftButton(
               label: l10n.killRemoteTmux,
-              onPressed: () => Navigator.pop(
-                context,
-                (kind: SessionActionKind.killRemote, newName: null),
-              ),
+              onPressed: () => Navigator.pop(context, (
+                kind: SessionActionKind.killRemote,
+                newName: null,
+              )),
             ),
           ],
         ],
@@ -443,10 +369,8 @@ Future<String?> showRenameSessionSheet(
 }) => showTermxSheet<String>(
   context,
   brightnessOverride: brightnessOverride,
-  builder: (_) => _RenameSessionSheet(
-    hostName: hostName,
-    currentName: currentName,
-  ),
+  builder: (_) =>
+      _RenameSessionSheet(hostName: hostName, currentName: currentName),
 );
 
 class _RenameSessionSheet extends StatefulWidget {
@@ -521,10 +445,7 @@ class _RenameSessionSheetState extends State<_RenameSessionSheet> {
             ],
           ),
           const SizedBox(height: TermxSpacing.s4),
-          TermxPrimaryButton(
-            label: l10n.saveSessionName,
-            onPressed: _save,
-          ),
+          TermxPrimaryButton(label: l10n.saveSessionName, onPressed: _save),
         ],
       ),
     );
@@ -548,6 +469,11 @@ Future<bool> showHostKeyVerifySheet(
           : '${algorithm.toUpperCase()} · SHA256';
       return TermxSheetFrame(
         title: l10n.verifyHostKeyTitle,
+        titleLeading: Icon(
+          Icons.shield_outlined,
+          size: 22,
+          color: palette.accent,
+        ),
         subtitle: l10n.firstConnectSubtitle(endpoint),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -664,6 +590,11 @@ Future<bool> showHostKeyMismatchSheet(
           : l10n.receivedFingerprint;
       return TermxSheetFrame(
         title: l10n.hostKeyMismatchTitle,
+        titleLeading: Icon(
+          Icons.warning_amber_rounded,
+          size: 22,
+          color: palette.danger,
+        ),
         subtitle: endpoint,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

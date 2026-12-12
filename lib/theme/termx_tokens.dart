@@ -51,11 +51,11 @@ abstract final class TermxSpacing {
 
 /// Shared radius scale for controls, panels, and sheets.
 abstract final class TermxRadius {
-  static const double xs = 8;
-  static const double sm = 12;
-  static const double md = 14;
-  static const double lg = 20;
-  static const double sheet = 22;
+  static const double xs = 7;
+  static const double sm = 10;
+  static const double md = 12;
+  static const double lg = 16;
+  static const double sheet = 26;
   static const double pill = 999;
 
   static const BorderRadius brXs = BorderRadius.all(Radius.circular(xs));
@@ -74,26 +74,23 @@ abstract final class TermxSizes {
   static const double chip = 30;
   static const double ctrl = 32;
   static const double compactBtn = 34;
-  static const double circleBtn = 38;
-  static const double topBar = 48;
+  static const double circleBtn = 40;
+  static const double topBar = 46;
   static const double row = 44;
-  static const double ruler = 46;
   static const double cta = 48;
   static const double extraKeysBar = 48;
   static const double bar = 50;
   static const double fileRow = 54;
-  static const double hostRow = 60;
+  static const double hostRow = 70;
 
   // Component geometry
   static const double touchMin = 36;
-  static const double dockKey = 34;
-  static const double extraKeyH = 44;
-  static const double switchW = 46;
-  static const double switchH = 28;
-  static const double switchThumb = 22;
-  static const double handleW = 38;
+  static const double extraKeyH = 36;
+  static const double switchW = 43;
+  static const double switchH = 26;
+  static const double switchThumb = 20;
+  static const double handleW = 32;
   static const double handleH = 4;
-  static const double rulerTickW = 14;
   static const double segW = 216;
   static const double segCompactW = 152;
   static const double segH = 38;
@@ -113,8 +110,7 @@ abstract final class TermxSizes {
   static const double iconLg = 24;
   static const double iconXl = 36;
   static const double logoFooter = 18;
-  static const double logoHome = 32;
-  static const double emptyLogo = 76;
+  static const double logoHome = 28;
   static const double spinnerSm = 24;
   static const double spinnerLg = 40;
   static const double spinnerStroke = 2.5;
@@ -150,7 +146,7 @@ abstract final class TermxMotion {
   static const Duration press = Duration(milliseconds: 90);
   static const Duration fast = Duration(milliseconds: 150);
   static const Duration med = Duration(milliseconds: 240);
-  static const Duration page = Duration(milliseconds: 300);
+  static const Duration page = Duration(milliseconds: 255);
   static const Duration shake = Duration(milliseconds: 320);
   static const Duration bar = Duration(milliseconds: 360);
   static const Duration badge = Duration(milliseconds: 900);
@@ -170,11 +166,13 @@ abstract final class TermxTypography {
   static const double bodySize = 15;
   static const double subSize = 13;
   static const double codeSize = 12;
-  static const double metaSize = 11;
+  static const double metaSize = 11.5;
 
   static const double lhTight = 1.25;
   static const double lhBody = 1.42;
   static const double lhProse = 1.56;
+
+  static const sansFallback = ['Noto Sans SC', 'PingFang SC', 'sans-serif'];
 
   static const String monoPrimary = 'JetBrainsMono';
 
@@ -195,6 +193,7 @@ abstract final class TermxTypography {
   ];
 
   static TextStyle pageTitle(Color color) => TextStyle(
+    fontFamilyFallback: sansFallback,
     fontSize: 32,
     fontWeight: FontWeight.w700,
     height: 1.15,
@@ -204,6 +203,7 @@ abstract final class TermxTypography {
 
   static TextStyle title(Color color, {FontWeight weight = FontWeight.w700}) =>
       TextStyle(
+        fontFamilyFallback: sansFallback,
         fontSize: titleSize,
         fontWeight: weight,
         height: lhTight,
@@ -211,11 +211,21 @@ abstract final class TermxTypography {
         color: color,
       );
 
+  static TextStyle section(Color color) => TextStyle(
+    fontFamilyFallback: sansFallback,
+    fontSize: 16,
+    fontWeight: FontWeight.w600,
+    height: 1.35,
+    letterSpacing: -.2,
+    color: color,
+  );
+
   static TextStyle body(
     Color color, {
     FontWeight weight = FontWeight.w500,
     double? height,
   }) => TextStyle(
+    fontFamilyFallback: sansFallback,
     fontSize: bodySize,
     fontWeight: weight,
     height: height ?? lhBody,
@@ -228,6 +238,7 @@ abstract final class TermxTypography {
     FontWeight weight = FontWeight.w500,
     double? height,
   }) => TextStyle(
+    fontFamilyFallback: sansFallback,
     fontSize: subSize,
     fontWeight: weight,
     height: height ?? lhBody,
@@ -238,6 +249,7 @@ abstract final class TermxTypography {
     Color color, {
     FontWeight weight = FontWeight.w500,
   }) => TextStyle(
+    fontFamilyFallback: sansFallback,
     fontSize: codeSize,
     fontWeight: weight,
     height: lhTight,
@@ -249,6 +261,7 @@ abstract final class TermxTypography {
     FontWeight weight = FontWeight.w500,
     bool tabular = false,
   }) => TextStyle(
+    fontFamilyFallback: sansFallback,
     fontSize: metaSize,
     fontWeight: weight,
     height: lhTight,

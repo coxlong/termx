@@ -70,7 +70,9 @@ class _PageReview {
   BuildContext get context => navigator.currentState!.overlay!.context;
 
   Future<void> tap(Finder finder) async {
-    await tester.ensureVisible(finder);
+    if (finder.hitTestable().evaluate().isEmpty) {
+      await tester.ensureVisible(finder);
+    }
     await tester.tap(finder);
     await settle();
   }
@@ -85,7 +87,9 @@ class _PageReview {
     expect(anchor, findsWidgets, reason: name);
     final rect = tester.getRect(anchor.last);
     expect(
-      rect.overlaps(const Rect.fromLTWH(0, 0, 390, 844)),
+      rect.overlaps(
+        Offset.zero & (tester.view.physicalSize / tester.view.devicePixelRatio),
+      ),
       isTrue,
       reason: name,
     );
@@ -124,11 +128,22 @@ Future<void> _loadReviewFontFiles() async {
       Platform.environment['TERMX_CJK_FONT'] ??
       '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc';
   for (final group in {
-    'Roboto': [cjk],
-    'Noto Sans SC': [cjk],
+    'Roboto': [
+      for (final weight in ['Regular', 'Medium', 'Bold'])
+        '$sdkFonts/Roboto-$weight.ttf',
+    ],
+    'Noto Sans SC': [
+      cjk,
+      for (final weight in ['Medium', 'Bold'])
+        if (File(cjk.replaceFirst('-Regular.', '-$weight.')).existsSync() &&
+            cjk.contains('-Regular.'))
+          cjk.replaceFirst('-Regular.', '-$weight.'),
+    ],
     'MaterialIcons': ['$sdkFonts/MaterialIcons-Regular.otf'],
     'JetBrainsMono': [
       'assets/fonts/JetBrainsMono-Regular.ttf',
+      'assets/fonts/JetBrainsMono-Medium.ttf',
+      'assets/fonts/JetBrainsMono-SemiBold.ttf',
       'assets/fonts/JetBrainsMono-Bold.ttf',
     ],
   }.entries) {
@@ -181,6 +196,46 @@ void _pageReviewTests() {
       expect(find.text('edge-01'), findsOneWidget);
     });
 
+    review('workspace search and compact screens', (r) async {
+      r.tester.view.physicalSize = const Size(640, 1136);
+      const longName = 'build-production-with-a-very-long-hostname';
+      await r.home([r.host, _host(longName), _host('backup')]);
+      await r.text('71-窄屏主机', longName);
+      await r.tip('搜索主机或会话');
+      final input = find.byType(TextField);
+      await r.tester.enterText(input, 'USER@Edge');
+      await r.text('72-查找主机', 'edge-01');
+      expect(find.text('backup'), findsNothing);
+      await r.tester.enterText(input, 'missing');
+      await r.text('73-未找到主机', '没有匹配的主机或会话');
+      await r.tester.binding.handlePopRoute();
+      await r.settle();
+      expect(input, findsNothing);
+      await r.label('edge-01');
+      await r.label('取消');
+      await r.tip('返回主机');
+      await r.tip('搜索主机或会话');
+      await r.tester.enterText(input, 'termx');
+      await r.text('74-查找会话', 'termx');
+      expect(find.text('已保存的主机'), findsNothing);
+      await r.label('termx');
+      await r.tip('返回主机');
+      expect(input, findsNothing);
+      expect(find.text('backup'), findsOneWidget);
+      await r.tip('设置');
+      await r.label('English');
+      await r.tester.drag(find.text('Language'), const Offset(0, 450));
+      await r.text('75-英文设置', 'Appearance');
+      final appearance = r.tester.getRect(find.text('Appearance'));
+      expect(
+        appearance.bottom,
+        lessThanOrEqualTo(r.tester.getRect(find.text('System').first).top),
+      );
+      await r.tip('Close');
+      await r.tip('Add Host');
+      await r.check('76-英文表单', find.byType(TextField).first);
+    });
+
     review('active session preview across theme families', (r) async {
       await r.home([
         r.host,
@@ -200,9 +255,14 @@ void _pageReviewTests() {
       for (final family in TermxColorway.values) {
         r.settings.setColorway(family);
         await r.text('70-${family.name}', '09:40:56  DONE  Ready in 5.2s');
-        final palette = TermxPalette.of(r.tester.element(find.byType(TermxLogoMark)));
+        final palette = TermxPalette.of(
+          r.tester.element(find.byType(TermxLogoMark)),
+        );
         expect(palette.colorway, family);
-        expect(palette.brightness, mode == ThemeMode.dark ? Brightness.dark : Brightness.light);
+        expect(
+          palette.brightness,
+          mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
+        );
       }
     });
 
@@ -210,6 +270,16 @@ void _pageReviewTests() {
       await r.home([r.host]);
       await r.tip('设置');
       await r.text('10-设置外观', '外观');
+      expect(find.text('Tokyo'), findsNothing);
+      await r.label('终端配色');
+      await r.text('77-终端调色板', 'Tokyo');
+      await r.label('Tokyo');
+      expect(r.settings.settings.terminalPalette, TerminalPaletteId.tokyoNight);
+      await r.label('终端配色');
+      await r.tip('增大字号');
+      await r.text('78-终端字号预览', '14.0 pt');
+      await r.tip('减小字号');
+      expect(r.settings.settings.fontSize, 13.5);
       await r.tester.ensureVisible(find.text('手势与操作速查'));
       await r.text('11-设置工具', '手势与操作速查');
       await r.label('手势与操作速查');
@@ -618,21 +688,50 @@ Future<void> _reviewAsyncPages(_PageReview r) async {
   final lease = SshClientLease(client, target: r.host.sshTarget);
   final session = _ReviewSession();
   TerminalPaneStatus? status;
+  final connection = ValueNotifier(TerminalPaneStatus.preparing);
+  addTearDown(connection.dispose);
   await r.stage(
-    TerminalPane(
-      host: r.host,
-      store: _HostStore([r.host]),
-      settingsController: r.settings,
-      tmuxSession: null,
-      isVisible: true,
-      keepConnectionActive: true,
-      onStatusChanged: (value) => status = value,
-      onCloseTab: () {},
-      prompt: <T>(show) => show(),
-      findLiveLease: (_) => lease,
-      readSessionCredentials: (_) => null,
-      saveSessionCredentials: (_, _) {},
-      clearSessionCredentials: () {},
+    Column(
+      children: [
+        ValueListenableBuilder(
+          valueListenable: connection,
+          builder: (context, status, _) => TerminalTopBar(
+            hostName: r.host.name,
+            sessionLabel: 'SSH',
+            status: status,
+            chrome: TerminalPaletteId.adaptive.resolveChrome(
+              Theme.of(context).brightness,
+            ),
+            onBack: () {},
+            onFiles: () {},
+            onMenu: () {},
+            onNewSession: () {},
+            onSessionActions: () {},
+            onSwitch: () {},
+            onCycle: (_) {},
+          ),
+        ),
+        Expanded(
+          child: TerminalPane(
+            host: r.host,
+            store: _HostStore([r.host]),
+            settingsController: r.settings,
+            tmuxSession: null,
+            isVisible: true,
+            keepConnectionActive: true,
+            onStatusChanged: (value) {
+              status = value;
+              connection.value = value;
+            },
+            onCloseTab: () {},
+            prompt: <T>(show) => show(),
+            findLiveLease: (_) => lease,
+            readSessionCredentials: (_) => null,
+            saveSessionCredentials: (_, _) {},
+            clearSessionCredentials: () {},
+          ),
+        ),
+      ],
     ),
   );
   await r.check('61-终端连接中', find.byType(ConnectingStateOverlay));
@@ -640,12 +739,28 @@ Future<void> _reviewAsyncPages(_PageReview r) async {
   session.output.add(
     Uint8List.fromList(
       utf8.encode(
-        'ops@edge-01:~\$ uptime\r\n 15:24:03 up 12 days, 4:06, load average: 0.24\r\nops@edge-01:~\$ ls /srv/app\r\napp.conf  deploy.log  logs\r\nops@edge-01:~\$ ',
+        '\x1b[32mops@edge-01\x1b[0m:\x1b[34m~\x1b[0m\$ uptime\r\n'
+        ' 15:24:03 up 12 days, 4:06, 2 users\r\n'
+        ' load average: 0.24, 0.31, 0.28\r\n'
+        '\x1b[32mops@edge-01\x1b[0m:\x1b[34m~\x1b[0m\$ cd /srv/app\r\n'
+        '\x1b[32mops@edge-01\x1b[0m:\x1b[34m/srv/app\x1b[0m\$ ls\r\n'
+        'app.conf  deploy.log  \x1b[34mlogs/\x1b[0m\r\n'
+        '\x1b[32mops@edge-01\x1b[0m:\x1b[34m/srv/app\x1b[0m\$ tail deploy.log\r\n'
+        '\x1b[90m15:23:58\x1b[0m  Starting worker pool\r\n'
+        '\x1b[90m15:24:00\x1b[0m  Listening on :8080\r\n'
+        '\x1b[90m15:24:01\x1b[0m  Health check \x1b[32mpassed\x1b[0m\r\n'
+        '\x1b[90m15:24:03\x1b[0m  Ready in 5.2s\r\n'
+        '\x1b[32mops@edge-01\x1b[0m:\x1b[34m/srv/app\x1b[0m\$ ',
       ),
     ),
   );
   await r.check('62-已连接终端', find.byType(TerminalView));
   expect(status, TerminalPaneStatus.connected);
+  await r.label('CTRL');
+  await r.text('79-快捷键', 'CTRL');
+  r.settings.setShowExtraKeys(false);
+  await r.check('80-隐藏快捷键', find.byType(TerminalView));
+  expect(find.byType(ExtraKeysBar), findsNothing);
   expect(
     r.tester
         .widget<TerminalView>(find.byType(TerminalView))

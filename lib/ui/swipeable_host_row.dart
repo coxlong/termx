@@ -216,16 +216,16 @@ class _SwipeableHostRowState extends State<SwipeableHostRow>
                         minHeight: TermxSizes.hostRow,
                       ),
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: TermxSpacing.s1,
-                          vertical: TermxSpacing.s15,
-                        ),
+                        padding: const EdgeInsets.fromLTRB(14, 6, 2, 6),
                         child: Row(
                           children: [
                             Expanded(
                               child: Transform.translate(
                                 offset: Offset(leftShift, 0),
-                                child: widget.leftContent,
+                                child: Padding(
+                                  padding: EdgeInsets.only(right: 82 * p),
+                                  child: widget.leftContent,
+                                ),
                               ),
                             ),
                             const SizedBox(width: TermxSpacing.s2),
@@ -280,9 +280,9 @@ class _SwipeableHostRowState extends State<SwipeableHostRow>
                                   begin: Alignment.centerLeft,
                                   end: Alignment.centerRight,
                                   colors: [
-                                    palette.bg.withValues(alpha: 0),
-                                    palette.bg,
-                                    palette.bg,
+                                    palette.card.withValues(alpha: 0),
+                                    palette.card,
+                                    palette.card,
                                   ],
                                   stops: const [0.0, 0.14, 1.0],
                                 ),
@@ -293,7 +293,7 @@ class _SwipeableHostRowState extends State<SwipeableHostRow>
                                     child: Transform.scale(
                                       scale: tileScale,
                                       child: _SwipeActionTile(
-                                        icon: Icons.monitor_heart_rounded,
+                                        icon: Icons.monitor_heart_outlined,
                                         label: l10n.swipeMonitor,
                                         background: palette.chipBg,
                                         foreground: palette.ink2,
@@ -310,7 +310,7 @@ class _SwipeableHostRowState extends State<SwipeableHostRow>
                                     child: Transform.scale(
                                       scale: tileScale,
                                       child: _SwipeActionTile(
-                                        icon: Icons.folder_rounded,
+                                        icon: Icons.folder_outlined,
                                         label: l10n.swipeFiles,
                                         background: palette.chipBg,
                                         foreground: palette.ink2,

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n/termx_l10n.dart';
 import '../theme/termx_theme.dart';
 import '../ui/common_widgets.dart';
+import 'file_glyph.dart';
 import 'sftp_service.dart';
 
 Future<void> showSftpFilePreviewSheet(
@@ -243,6 +244,8 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
       },
       child: TermxSheetFrame(
         title: entry.name,
+        footer: _buildActions(l10n),
+        titleLeading: FileGlyph(entry, size: 28),
         subtitle: entry.fullPath,
         closeEnabled: !_saving,
         onClose: () => unawaited(_requestClose()),
@@ -303,8 +306,8 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
                   ),
               ],
             ),
-            const SizedBox(height: TermxSpacing.stackGap),
             if (entry.kind != SftpEntryKind.archive) ...[
+              const SizedBox(height: TermxSpacing.stackGap),
               AnimatedSwitcher(
                 duration: TermxMotion.fast,
                 switchInCurve: TermxMotion.ease,
@@ -314,7 +317,6 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
                   child: _buildPreviewBody(palette, l10n),
                 ),
               ),
-              const SizedBox(height: TermxSpacing.s4),
             ],
             if (_saving) ...[
               ClipRRect(
@@ -326,7 +328,6 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
               ),
               const SizedBox(height: TermxSpacing.stackGap),
             ],
-            _buildActions(l10n),
           ],
         ),
       ),
@@ -453,7 +454,7 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
         return Container(
           padding: TermxSpacing.compactCardPadding,
           decoration: BoxDecoration(
-            color: palette.bg,
+            color: palette.sheetInput,
             borderRadius: TermxRadius.brMd,
             border: Border.all(color: palette.hairline),
           ),
@@ -466,9 +467,10 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
             enableSuggestions: false,
             smartQuotesType: SmartQuotesType.disabled,
             smartDashesType: SmartDashesType.disabled,
-            keyboardAppearance: Brightness.dark,
+            keyboardAppearance: palette.brightness,
             cursorColor: palette.accent,
             style: TermxTypography.mono(
+              fontSize: 13,
               height: TermxTypography.lhProse,
               color: palette.ink,
             ),
@@ -486,7 +488,7 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
       final lines = _text!.split('\n');
       final clipped = lines.length > _maxPreviewLines;
       final previewLines = clipped ? lines.sublist(0, _maxPreviewLines) : lines;
-      final gutterWidth = previewLines.length.toString().length.clamp(3, 5);
+      final gutterWidth = previewLines.length.toString().length.clamp(2, 5);
       final gutterText = [
         for (var i = 0; i < previewLines.length; i++)
           (i + 1).toString().padLeft(gutterWidth),
@@ -502,7 +504,7 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
               maxHeight: TermxSizes.previewMaxH,
             ),
             decoration: BoxDecoration(
-              color: palette.bg,
+              color: palette.sheetInput,
               borderRadius: TermxRadius.brMd,
               border: Border.all(color: palette.hairline),
             ),
@@ -515,6 +517,7 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
                     child: Text(
                       gutterText,
                       style: TermxTypography.mono(
+                        fontSize: 13,
                         height: TermxTypography.lhProse,
                         color: palette.ink3,
                         tabular: true,
@@ -528,6 +531,7 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
                       child: SelectableText(
                         codeText,
                         style: TermxTypography.mono(
+                          fontSize: 13,
                           height: TermxTypography.lhProse,
                           color: palette.ink,
                         ),
@@ -656,8 +660,8 @@ class _MetaChip extends StatelessWidget {
     return Container(
       padding: TermxSpacing.chipPadding,
       decoration: BoxDecoration(
-        color: warn ? palette.warnSoft : palette.chipBg,
-        borderRadius: TermxRadius.brPill,
+        color: warn ? palette.warnSoft : palette.card,
+        borderRadius: TermxRadius.brXs,
       ),
       child: Text(
         label,

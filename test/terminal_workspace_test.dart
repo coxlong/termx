@@ -34,6 +34,7 @@ import 'package:termx/terminal/extra_keys_bar.dart';
 import 'package:termx/terminal/terminal_osc.dart';
 import 'package:termx/terminal/terminal_pane.dart';
 import 'package:termx/terminal/terminal_sheets.dart';
+import 'package:termx/terminal/terminal_top_bar.dart';
 import 'package:termx/terminal/terminal_overlays.dart';
 import 'package:termx/terminal/virtual_keyboard.dart';
 import 'package:termx/theme/terminal_palettes.dart';
@@ -625,12 +626,12 @@ void main() {
     expect(sandstone.background.computeLuminance(), greaterThan(0.8));
     expect(hojicha.background.computeLuminance(), lessThan(0.1));
     expect(seaMist.accent, TermxPalette.resolve(Brightness.light, TermxColorway.marine).accent);
-    expect(silver.accent, const Color(0xFFF5F5F6));
+    expect(silver.accent, const Color(0xFF92B6FF));
     expect(const AppSettings().colorway, TermxColorway.neutral);
     final light = TerminalPaletteId.adaptive.resolve(Brightness.light);
     final dark = TerminalPaletteId.adaptive.resolve(Brightness.dark);
-    expect(light.cursor, const Color(0xFF234ECB));
-    expect(dark.cursor, const Color(0xFFF5F5F6));
+    expect(light.cursor, const Color(0xFF2159D6));
+    expect(dark.cursor, const Color(0xFF92B6FF));
   });
 
   testWidgets('the host editor persists the tmux default', (tester) async {
@@ -1202,6 +1203,7 @@ Darwin 24.1.0
     tester.view.viewInsets = const FakeViewPadding(bottom: 280);
     await tester.pumpAndSettle();
     final save = find.text('保存');
+    expect(save.hitTestable(), findsOneWidget);
     await tester.ensureVisible(save);
     await tester.pumpAndSettle();
     expect(tester.getRect(save).bottom, lessThanOrEqualTo(360));

@@ -19,7 +19,6 @@ class _GestureGuideSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = TermxPalette.of(context);
     final l10n = context.l10n;
     return TermxSheetFrame(
       title: l10n.gestureGuide,
@@ -34,15 +33,11 @@ class _GestureGuideSheet extends StatelessWidget {
                 icon: Icons.swipe_left_rounded,
                 title: l10n.gestureHomeSwipe,
                 description: l10n.gestureHomeSwipeDesc,
-                iconBg: palette.chipBg,
-                iconFg: palette.okInk,
               ),
               _GuideRow(
                 icon: Icons.touch_app_rounded,
                 title: l10n.gestureHomeLongPress,
                 description: l10n.gestureHomeLongPressDesc,
-                iconBg: palette.chipBg,
-                iconFg: palette.ink2,
               ),
             ],
           ),
@@ -54,29 +49,21 @@ class _GestureGuideSheet extends StatelessWidget {
                 icon: Icons.layers_rounded,
                 title: l10n.gestureTopbarTap,
                 description: l10n.gestureTopbarTapDesc,
-                iconBg: palette.chipBg,
-                iconFg: palette.ink2,
               ),
               _GuideRow(
                 icon: Icons.swap_horiz_rounded,
                 title: l10n.gestureTopbarSwipe,
                 description: l10n.gestureTopbarSwipeDesc,
-                iconBg: palette.chipBg,
-                iconFg: palette.ink2,
               ),
               _GuideRow(
                 icon: Icons.tune_rounded,
                 title: l10n.gestureTopbarLongPress,
                 description: l10n.gestureTopbarLongPressDesc,
-                iconBg: palette.chipBg,
-                iconFg: palette.ink2,
               ),
               _GuideRow(
                 icon: Icons.pinch_rounded,
                 title: l10n.gesturePinchZoom,
                 description: l10n.gesturePinchZoomDesc,
-                iconBg: palette.chipBg,
-                iconFg: palette.ink2,
               ),
             ],
           ),
@@ -88,15 +75,11 @@ class _GestureGuideSheet extends StatelessWidget {
                 icon: Icons.swipe_right_rounded,
                 title: l10n.gestureSftpSwipe,
                 description: l10n.gestureSftpSwipeDesc,
-                iconBg: palette.chipBg,
-                iconFg: palette.ink2,
               ),
               _GuideRow(
                 icon: Icons.more_horiz_rounded,
                 title: l10n.gestureSftpLongPress,
                 description: l10n.gestureSftpLongPressDesc,
-                iconBg: palette.chipBg,
-                iconFg: palette.ink2,
               ),
             ],
           ),
@@ -111,15 +94,11 @@ class _GuideRow extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.description,
-    required this.iconBg,
-    required this.iconFg,
   });
 
   final IconData icon;
   final String title;
   final String description;
-  final Color iconBg;
-  final Color iconFg;
 
   @override
   Widget build(BuildContext context) {
@@ -136,11 +115,11 @@ class _GuideRow extends StatelessWidget {
             width: TermxSizes.compactBtn,
             height: TermxSizes.compactBtn,
             decoration: BoxDecoration(
-              color: iconBg,
+              color: palette.accentSoft,
               borderRadius: TermxRadius.brXs,
             ),
             alignment: Alignment.center,
-            child: Icon(icon, size: TermxSizes.iconMd, color: iconFg),
+            child: Icon(icon, size: TermxSizes.iconMd, color: palette.accent),
           ),
           const SizedBox(width: TermxSpacing.s3),
           Expanded(
@@ -155,10 +134,7 @@ class _GuideRow extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: TermxSpacing.s05),
-                Text(
-                  description,
-                  style: TermxTypography.sub(palette.ink3),
-                ),
+                Text(description, style: TermxTypography.sub(palette.ink3)),
               ],
             ),
           ),

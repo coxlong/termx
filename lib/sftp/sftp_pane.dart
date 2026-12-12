@@ -11,6 +11,7 @@ import '../l10n/termx_l10n.dart';
 import '../ssh_connection.dart';
 import '../theme/termx_theme.dart';
 import '../ui/common_widgets.dart';
+import 'file_glyph.dart';
 import 'file_preview_sheet.dart';
 import 'sftp_service.dart';
 
@@ -568,6 +569,7 @@ class SftpPaneState extends State<SftpPane> {
         final sp = TermxPalette.of(sheetCtx);
         return TermxSheetFrame(
           title: entry.name,
+          titleLeading: FileGlyph(entry, size: 28),
           subtitle: entry.fullPath,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -642,6 +644,7 @@ class SftpPaneState extends State<SftpPane> {
       context,
       title: l10n.confirmDeleteItem(entry.name),
       confirmLabel: l10n.delete,
+      destructiveIcon: Icons.delete_outline_rounded,
       destructive: true,
     );
     if (!ok || !mounted || !identical(backend, _connectedBackend)) return;
@@ -764,18 +767,31 @@ class SftpPaneState extends State<SftpPane> {
                                   crossAxisAlignment:
                                       CrossAxisAlignment.stretch,
                                   children: [
-                                    Row(
-                                      children: [
-                                        Expanded(child: _buildPathBar(palette)),
-                                        if (showUtility && !_editingPath)
-                                          _buildDirectoryTools(palette),
-                                      ],
-                                    ),
-                                    if (_loading && _hasListing)
-                                      const LinearProgressIndicator(
-                                        minHeight: 2,
+                                    if (_hasListing) ...[
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: _editingPath
+                                                ? _buildPathBar(palette)
+                                                : Material(
+                                                    color: palette.card,
+                                                    borderRadius:
+                                                        TermxRadius.brMd,
+                                                    child: _buildPathBar(
+                                                      palette,
+                                                    ),
+                                                  ),
+                                          ),
+                                          if (showUtility && !_editingPath)
+                                            _buildDirectoryTools(palette),
+                                        ],
                                       ),
-                                    Divider(color: palette.hairline),
+                                      if (_loading)
+                                        const LinearProgressIndicator(
+                                          minHeight: 2,
+                                        ),
+                                    ],
+                                    const SizedBox(height: 12),
                                   ],
                                 ),
                               ),
@@ -856,12 +872,12 @@ class SftpPaneState extends State<SftpPane> {
     final l10n = context.l10n;
     final ready = _hasListing && !connecting && !_notConnected && !_loading;
     return SizedBox(
-      height: TermxSizes.topBar,
+      height: 60,
       child: Row(
         children: [
           IconButton(
             tooltip: l10n.backToTerminal,
-            icon: const Icon(Icons.chevron_left_rounded),
+            icon: const Icon(Icons.arrow_back_rounded),
             onPressed: widget.onBackToTerminal,
           ),
           Expanded(
@@ -874,15 +890,14 @@ class SftpPaneState extends State<SftpPane> {
                     widget.host.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TermxTypography.body(
-                      palette.ink,
-                      weight: FontWeight.w600,
-                    ),
+                    style: TermxTypography.section(palette.ink),
                   ),
                 ),
                 Flexible(
                   child: Text(
-                    count == null ? 'SFTP' : 'SFTP · ${l10n.sftpItemCount(count)}',
+                    count == null
+                        ? 'SFTP'
+                        : 'SFTP · ${l10n.sftpItemCount(count)}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TermxTypography.mono(
@@ -902,16 +917,52 @@ class SftpPaneState extends State<SftpPane> {
           PopupMenuButton<_RemoteItemAction>(
             enabled: ready && _xferLabel == null,
             tooltip: l10n.newItem,
-            icon: const Icon(Icons.add_rounded),
+            icon: Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: ready && _xferLabel == null
+                    ? palette.accent
+                    : palette.chipBg,
+                borderRadius: TermxRadius.brSm,
+              ),
+              child: Icon(
+                Icons.add_rounded,
+                size: 21,
+                color: ready && _xferLabel == null
+                    ? palette.btnPrimaryInk
+                    : palette.ink3,
+              ),
+            ),
             onSelected: _editRemoteItem,
             itemBuilder: (_) => [
               PopupMenuItem(
                 value: _RemoteItemAction.folder,
-                child: Text(l10n.newFolder),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.create_new_folder_outlined,
+                      color: palette.accent,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 12),
+                    Flexible(child: Text(l10n.newFolder)),
+                  ],
+                ),
               ),
               PopupMenuItem(
                 value: _RemoteItemAction.file,
-                child: Text(l10n.newTextFile),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.note_add_outlined,
+                      color: palette.accent,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 12),
+                    Flexible(child: Text(l10n.newTextFile)),
+                  ],
+                ),
               ),
             ],
           ),
@@ -1007,7 +1058,7 @@ class SftpPaneState extends State<SftpPane> {
         IconButton(
           tooltip: l10n.toggleHiddenFiles,
           isSelected: _showHidden,
-          selectedIcon: const Icon(Icons.visibility_outlined),
+          selectedIcon: Icon(Icons.visibility_outlined, color: palette.accent),
           icon: const Icon(Icons.visibility_off_outlined),
           onPressed: () => setState(() {
             _showHidden = !_showHidden;
@@ -1018,7 +1069,7 @@ class SftpPaneState extends State<SftpPane> {
           tooltip: byName ? l10n.sortBySize : l10n.sortByName,
           icon: Icon(
             byName ? Icons.sort_by_alpha_rounded : Icons.sort_rounded,
-            color: palette.ink2,
+            color: byName ? palette.ink2 : palette.accent,
           ),
           onPressed: () => setState(() {
             _sortMode = byName ? SftpSortMode.size : SftpSortMode.name;
@@ -1038,64 +1089,30 @@ class SftpPaneState extends State<SftpPane> {
     if ((_loading && !_hasListing) || connecting) {
       return SliverToBoxAdapter(
         child: TermxCard(
-          child: SizedBox(
-            height: TermxSizes.emptyBoxH,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                SizedBox(
-                  width: TermxSizes.spinnerSm,
-                  height: TermxSizes.spinnerSm,
-                  child: CircularProgressIndicator(
-                    strokeWidth: TermxSizes.spinnerStroke,
-                    color: palette.accent,
-                  ),
-                ),
-                if (connecting) ...[
-                  const SizedBox(height: TermxSpacing.s3),
-                  Text(
-                    l10n.sftpConnecting,
-                    style: TermxTypography.sub(palette.ink2),
-                  ),
-                ],
-              ],
-            ),
+          child: TermxListState(
+            message: connecting ? l10n.sftpConnecting : l10n.loading,
           ),
         ),
       );
     }
 
     if (_notConnected || _loadError) {
+      final reconnect = _notConnected && widget.onReconnect != null;
       return SliverToBoxAdapter(
         child: TermxCard(
-          padding: TermxSpacing.cardPadding,
-          child: Column(
-            children: [
-              Icon(
-                Icons.cloud_off_rounded,
-                size: TermxSizes.iconLg,
-                color: palette.ink3,
-              ),
-              const SizedBox(height: TermxSpacing.s2),
-              Text(
-                _notConnected ? l10n.sftpNotConnected : l10n.sftpLoadFailed,
-                textAlign: TextAlign.center,
-                style: TermxTypography.sub(palette.ink2),
-              ),
-              const SizedBox(height: TermxSpacing.s3),
-              TermxSecondaryButton(
-                label: _notConnected && widget.onReconnect != null
-                    ? l10n.reconnect
-                    : l10n.retry,
-                onPressed: () {
-                  if (_notConnected && widget.onReconnect != null) {
-                    widget.onReconnect!();
-                  } else {
-                    unawaited(_loadDirectory(path: _resumePath, initial: true));
-                  }
-                },
-              ),
-            ],
+          child: TermxListState(
+            message: _notConnected
+                ? l10n.sftpNotConnected
+                : l10n.sftpLoadFailed,
+            icon: _notConnected
+                ? Icons.cloud_off_rounded
+                : Icons.folder_off_outlined,
+            action: reconnect ? l10n.reconnect : l10n.retry,
+            onRetry: reconnect
+                ? widget.onReconnect
+                : () => unawaited(
+                    _loadDirectory(path: _resumePath, initial: true),
+                  ),
           ),
         ),
       );
@@ -1108,25 +1125,41 @@ class SftpPaneState extends State<SftpPane> {
             horizontal: TermxSpacing.cardP,
             vertical: TermxSpacing.s6,
           ),
-          child: Center(
-            child: Text(
-              _entries.isNotEmpty && visible.isEmpty
-                  ? l10n.onlyHiddenFiles
-                  : l10n.sftpEmptyDir,
-              style: TermxTypography.sub(palette.ink3),
-            ),
+          child: Column(
+            children: [
+              Icon(Icons.folder_open_rounded, size: 34, color: palette.ink3),
+              const SizedBox(height: 10),
+              Text(
+                _entries.isNotEmpty ? l10n.onlyHiddenFiles : l10n.sftpEmptyDir,
+                textAlign: TextAlign.center,
+                style: TermxTypography.body(palette.ink2),
+              ),
+              if (_entries.isNotEmpty)
+                TextButton(
+                  onPressed: () => setState(() {
+                    _showHidden = true;
+                    _visibleEntries = null;
+                  }),
+                  child: Text(
+                    l10n.showHidden,
+                    style: TermxTypography.sub(palette.accent),
+                  ),
+                ),
+            ],
           ),
         ),
       );
     }
 
-    return SliverList.separated(
+    return SliverList.builder(
       itemCount: visible.length,
-      separatorBuilder: (_, _) => Divider(height: 1, color: palette.hairline),
       itemBuilder: (context, index) {
         final entry = visible[index];
-        return Material(
-          type: MaterialType.transparency,
+        return TermxListTileSurface(
+          key: ValueKey(entry.fullPath),
+          first: index == 0,
+          last: index == visible.length - 1,
+          indent: 62,
           child: _FileRow(
             entry: entry,
             onTap: () => _openEntry(entry),
@@ -1164,7 +1197,7 @@ class _PathCrumb extends StatelessWidget {
             onTap();
           },
           child: Container(
-            constraints: const BoxConstraints(minWidth: 44, minHeight: 48),
+            constraints: const BoxConstraints(minWidth: 37, minHeight: 46),
             padding: EdgeInsets.symmetric(
               horizontal: isCurrent ? TermxSpacing.s25 : TermxSpacing.s15,
             ),
@@ -1200,14 +1233,6 @@ class _FileRow extends StatelessWidget {
     final palette = TermxPalette.of(context);
     final l10n = context.l10n;
     final hidden = entry.isHidden;
-    final icon = switch (entry.kind) {
-      SftpEntryKind.dir => Icons.folder_outlined,
-      SftpEntryKind.code => Icons.code_rounded,
-      SftpEntryKind.log => Icons.description_outlined,
-      SftpEntryKind.image => Icons.image_outlined,
-      SftpEntryKind.archive => Icons.inventory_2_outlined,
-      SftpEntryKind.file => Icons.insert_drive_file_outlined,
-    };
     final mtime = entry.modifiedLabel(l10n);
     final metaLine = [
       if (mtime.isNotEmpty) mtime,
@@ -1220,14 +1245,10 @@ class _FileRow extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: TermxSizes.fileRow),
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: TermxSpacing.s2),
+          padding: const EdgeInsets.fromLTRB(14, 9, 2, 9),
           child: Row(
             children: [
-              Icon(
-                icon,
-                size: TermxSizes.iconMd,
-                color: entry.isDirectory ? palette.accent : palette.ink3,
-              ),
+              FileGlyph(entry),
               const SizedBox(width: TermxSpacing.s3),
               Expanded(
                 child: Column(
@@ -1238,10 +1259,9 @@ class _FileRow extends StatelessWidget {
                       entry.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TermxTypography.mono(
-                        fontSize: TermxTypography.subSize,
-                        fontWeight: hidden ? FontWeight.w500 : FontWeight.w600,
-                        color: hidden ? palette.ink2 : palette.ink,
+                      style: TermxTypography.body(
+                        hidden ? palette.ink2 : palette.ink,
+                        weight: hidden ? FontWeight.w500 : FontWeight.w600,
                       ),
                     ),
                     if (metaLine.isNotEmpty) ...[
@@ -1264,11 +1284,11 @@ class _FileRow extends StatelessWidget {
               if (entry.sizeLabel.isNotEmpty)
                 Text(
                   entry.sizeLabel,
-                  style: TermxTypography.meta(palette.ink3),
+                  style: TermxTypography.caption(palette.ink3),
                 ),
               IconButton(
                 tooltip: l10n.swipeMore,
-                icon: const Icon(Icons.more_horiz_rounded),
+                icon: Icon(Icons.more_horiz_rounded, color: palette.ink3),
                 onPressed: onLongPress,
               ),
             ],
@@ -1479,6 +1499,12 @@ class _RemoteItemSheetState extends State<_RemoteItemSheet> {
         subtitle: widget.directory,
         onClose: () => unawaited(_requestClose()),
         closeEnabled: !_busy,
+        footer: TermxPrimaryButton(
+          label: widget.action == _RemoteItemAction.rename
+              ? l10n.save
+              : l10n.create,
+          onPressed: _busy ? null : _save,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1514,14 +1540,7 @@ class _RemoteItemSheetState extends State<_RemoteItemSheet> {
                   ),
               ],
             ),
-            const SizedBox(height: TermxSpacing.stackGap),
             if (_busy) const LinearProgressIndicator(),
-            TermxPrimaryButton(
-              label: widget.action == _RemoteItemAction.rename
-                  ? l10n.save
-                  : l10n.create,
-              onPressed: _busy ? null : _save,
-            ),
           ],
         ),
       ),

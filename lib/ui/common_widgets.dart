@@ -318,6 +318,7 @@ Future<bool> showTermxConfirmSheet(
   String? message,
   String? confirmLabel,
   bool destructive = false,
+  IconData destructiveIcon = Icons.warning_amber_rounded,
   Brightness? brightnessOverride,
 }) async {
   final l10n = context.l10n;
@@ -328,6 +329,9 @@ Future<bool> showTermxConfirmSheet(
       final palette = TermxPalette.of(sheetCtx);
       return TermxSheetFrame(
         title: title,
+        titleLeading: destructive
+            ? Icon(destructiveIcon, color: palette.danger, size: 22)
+            : null,
         subtitle: subtitle,
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -497,7 +501,9 @@ class _TermxToastBannerState extends State<_TermxToastBanner> {
       bottom: bottomOffset,
       child: IgnorePointer(
         ignoring:
-            _dismissing || widget.actionLabel == null || widget.onAction == null,
+            _dismissing ||
+            widget.actionLabel == null ||
+            widget.onAction == null,
         child: Center(
           child: AnimatedSlide(
             offset: _visible ? Offset.zero : const Offset(0, 0.35),
@@ -625,6 +631,101 @@ class TermxCard extends StatelessWidget {
   }
 }
 
+/// Shared progress and recovery states for hosts and directory listings.
+class TermxListState extends StatelessWidget {
+  const TermxListState({
+    super.key,
+    required this.message,
+    this.icon,
+    this.action,
+    this.onRetry,
+  });
+
+  final String message;
+  final IconData? icon;
+  final String? action;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = TermxPalette.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 28),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null)
+            Icon(icon, size: 32, color: p.ink3)
+          else
+            SizedBox.square(
+              dimension: 24,
+              child: CircularProgressIndicator(
+                strokeWidth: TermxSizes.spinnerStroke,
+                backgroundColor: p.hairline,
+                color: p.accent,
+              ),
+            ),
+          const SizedBox(height: 12),
+          Text(
+            message,
+            style: TermxTypography.body(p.ink2),
+            textAlign: TextAlign.center,
+          ),
+          if (onRetry != null) ...[
+            const SizedBox(height: 16),
+            SizedBox(
+              width: 148,
+              child: TermxPrimaryButton(
+                height: 44,
+                icon: Icons.refresh_rounded,
+                label: action ?? context.l10n.retry,
+                onPressed: onRetry,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// A continuous list surface without building all rows up front.
+class TermxListTileSurface extends StatelessWidget {
+  const TermxListTileSurface({
+    super.key,
+    required this.first,
+    required this.last,
+    required this.indent,
+    required this.child,
+  });
+
+  final bool first;
+  final bool last;
+  final double indent;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = TermxPalette.of(context);
+    const radius = Radius.circular(TermxRadius.lg);
+    return Material(
+      color: p.card,
+      borderRadius: BorderRadius.vertical(
+        top: first ? radius : Radius.zero,
+        bottom: last ? radius : Radius.zero,
+      ),
+      clipBehavior: first || last ? Clip.antiAlias : Clip.none,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!first) Divider(indent: indent, endIndent: 14, color: p.hairline),
+          child,
+        ],
+      ),
+    );
+  }
+}
+
 /// Terminal prompt mark used in the app chrome.
 class TermxLogoMark extends StatelessWidget {
   const TermxLogoMark({super.key, this.size = TermxSizes.logoHome});
@@ -691,7 +792,7 @@ class SheetDragHandle extends StatelessWidget {
         width: TermxSizes.handleW,
         height: TermxSizes.handleH,
         decoration: BoxDecoration(
-          color: palette.outline,
+          color: palette.toggleOff,
           borderRadius: TermxRadius.brPill,
         ),
       ),
@@ -808,8 +909,7 @@ class TermxSheetFrame extends StatelessWidget {
     this.trailing,
     this.onClose,
     this.closeEnabled = true,
-    this.maxHeightFactor = 0.88,
-    this.scrollable = true,
+    this.footer,
   });
 
   final String title;
@@ -819,21 +919,24 @@ class TermxSheetFrame extends StatelessWidget {
   final VoidCallback? onClose;
   final bool closeEnabled;
   final Widget child;
-  final double maxHeightFactor;
-  final bool scrollable;
+  final Widget? footer;
 
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
     final mq = MediaQuery.of(context);
     final bottomInset = mq.viewInsets.bottom + mq.padding.bottom;
+    final height = mq.size.height * (mq.viewInsets.bottom > 0 ? .96 : .88);
+    // Keep actions above the keyboard. When space is tight in landscape,
+    // let them scroll with the fields so the focused field stays reachable.
+    final pinned = footer != null && height - bottomInset > 252;
 
     return Center(
       heightFactor: 1.0,
       child: Container(
         constraints: BoxConstraints(
           maxWidth: TermxSizes.sheetMaxW,
-          maxHeight: mq.size.height * maxHeightFactor,
+          maxHeight: height,
         ),
         decoration: BoxDecoration(
           color: palette.sheetBg,
@@ -842,93 +945,104 @@ class TermxSheetFrame extends StatelessWidget {
           boxShadow: palette.floatShadow,
         ),
         child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: TermxSpacing.s25),
-          const SheetDragHandle(),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              TermxSpacing.pagePx,
-              TermxSpacing.s3,
-              TermxSpacing.pagePx,
-              TermxSpacing.s3,
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
-                        children: [
-                          if (titleLeading != null) ...[
-                            titleLeading!,
-                            const SizedBox(width: TermxSpacing.s2),
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SizedBox(height: TermxSpacing.s25),
+            const SheetDragHandle(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                TermxSpacing.pagePx,
+                TermxSpacing.s3,
+                TermxSpacing.pagePx,
+                TermxSpacing.s3,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            if (titleLeading != null) ...[
+                              titleLeading!,
+                              const SizedBox(width: TermxSpacing.s2),
+                            ],
+                            Expanded(
+                              child: Text(
+                                title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TermxTypography.title(palette.ink),
+                              ),
+                            ),
                           ],
-                          Expanded(
-                            child: Text(
-                              title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TermxTypography.title(palette.ink),
+                        ),
+                        if (subtitle != null && subtitle!.isNotEmpty) ...[
+                          const SizedBox(height: TermxSpacing.s05),
+                          Text(
+                            subtitle!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TermxTypography.sub(
+                              palette.ink3,
+                              weight: FontWeight.w400,
                             ),
                           ),
                         ],
-                      ),
-                      if (subtitle != null && subtitle!.isNotEmpty) ...[
-                        const SizedBox(height: TermxSpacing.s05),
-                        Text(
-                          subtitle!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TermxTypography.mono(
-                            fontSize: TermxTypography.subSize,
-                            color: palette.ink3,
-                          ),
-                        ),
                       ],
-                    ],
+                    ),
                   ),
-                ),
-                if (trailing != null) ...[
+                  if (trailing != null) ...[
+                    const SizedBox(width: TermxSpacing.s2),
+                    trailing!,
+                  ],
                   const SizedBox(width: TermxSpacing.s2),
-                  trailing!,
-                ],
-                const SizedBox(width: TermxSpacing.s2),
-                _SheetCloseButton(
-                  onTap: closeEnabled
-                      ? (onClose ?? () => Navigator.of(context).pop())
-                      : null,
-                ),
-              ],
-            ),
-          ),
-          Flexible(
-            child: scrollable
-                ? SingleChildScrollView(
-                    padding: EdgeInsets.fromLTRB(
-                      TermxSpacing.pagePx,
-                      0,
-                      TermxSpacing.pagePx,
-                      TermxSpacing.s5 + bottomInset,
-                    ),
-                    child: child,
-                  )
-                : Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      TermxSpacing.pagePx,
-                      0,
-                      TermxSpacing.pagePx,
-                      TermxSpacing.s5 + bottomInset,
-                    ),
-                    child: child,
+                  _SheetCloseButton(
+                    onTap: closeEnabled
+                        ? (onClose ?? () => Navigator.of(context).pop())
+                        : null,
                   ),
-          ),
-        ],
+                ],
+              ),
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(
+                  TermxSpacing.pagePx,
+                  0,
+                  TermxSpacing.pagePx,
+                  pinned ? 2 : TermxSpacing.s5 + bottomInset,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    child,
+                    if (footer != null && !pinned)
+                      Padding(
+                        padding: const EdgeInsets.only(top: TermxSpacing.s4),
+                        child: footer,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            if (pinned)
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  TermxSpacing.pagePx,
+                  14,
+                  TermxSpacing.pagePx,
+                  TermxSpacing.s4 + bottomInset,
+                ),
+                child: footer,
+              ),
+          ],
+        ),
       ),
-    ),
     );
   }
 }
@@ -977,13 +1091,9 @@ class _SheetCloseButton extends StatelessWidget {
   }
 }
 
-/// Sculpted 20px grouped surface container with inset hairline dividers.
+/// Grouped surface container with inset hairline dividers.
 class TermxSettingsGroup extends StatelessWidget {
-  const TermxSettingsGroup({
-    super.key,
-    required this.children,
-    this.header,
-  });
+  const TermxSettingsGroup({super.key, required this.children, this.header});
 
   final List<Widget> children;
   final String? header;
@@ -1004,7 +1114,11 @@ class TermxSettingsGroup extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(
                   horizontal: TermxSpacing.cardP,
                 ),
-                child: Divider(height: 1, thickness: 1, color: palette.hairline),
+                child: Divider(
+                  height: 1,
+                  thickness: .75,
+                  color: palette.hairline,
+                ),
               ),
             children[i],
           ],
@@ -1017,16 +1131,10 @@ class TermxSettingsGroup extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.only(
-            left: TermxSpacing.s2,
-            bottom: TermxSpacing.s15,
-          ),
+          padding: const EdgeInsets.only(left: 3, bottom: TermxSpacing.s2),
           child: Text(
             header!,
-            style: TermxTypography.caption(
-              palette.ink3,
-              weight: FontWeight.w600,
-            ),
+            style: TermxTypography.sub(palette.ink2, weight: FontWeight.w600),
           ),
         ),
         card,
@@ -1078,8 +1186,6 @@ class TermxSettingsRow extends StatelessWidget {
                 children: [
                   Text(
                     label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: TermxTypography.body(
                       labelColor,
                       weight: FontWeight.w500,
@@ -1089,9 +1195,10 @@ class TermxSettingsRow extends StatelessWidget {
                     const SizedBox(height: TermxSpacing.s05),
                     Text(
                       subtitle!,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TermxTypography.sub(palette.ink3),
+                      style: TermxTypography.sub(
+                        palette.ink3,
+                        weight: FontWeight.w400,
+                      ),
                     ),
                   ],
                 ],
@@ -1237,16 +1344,13 @@ class _TermxFormFieldState extends State<TermxFormField> {
             height: TermxTypography.lhBody,
             color: palette.placeholder,
           )
-        : TermxTypography.body(
-            palette.placeholder,
-            weight: FontWeight.w400,
-          );
+        : TermxTypography.body(palette.placeholder, weight: FontWeight.w400);
 
     final labelColor = hasError
         ? palette.danger
         : (_focused ? palette.accent : palette.ink3);
     final rowBg = hasError
-        ? palette.dangerSoft.withValues(alpha: 0.45)
+        ? palette.dangerSoft
         : (_focused ? palette.focusTint : Colors.transparent);
 
     return GestureDetector(
@@ -1256,14 +1360,7 @@ class _TermxFormFieldState extends State<TermxFormField> {
         duration: TermxMotion.of(context, TermxMotion.fast),
         curve: TermxMotion.ease,
         color: rowBg,
-        foregroundDecoration: BoxDecoration(
-          border: Border(
-            left: BorderSide(
-              color: _focused || hasError ? labelColor : Colors.transparent,
-              width: TermxSpacing.s05,
-            ),
-          ),
-        ),
+
         padding: const EdgeInsets.fromLTRB(
           TermxSpacing.cardP,
           TermxSpacing.s25,
@@ -1416,7 +1513,7 @@ class TermxPillSegmentedControl<T> extends StatelessWidget {
       padding: const EdgeInsets.all(TermxSpacing.s075),
       decoration: BoxDecoration(
         color: palette.segBg,
-        borderRadius: TermxRadius.brPill,
+        borderRadius: TermxRadius.brSm,
       ),
       child: Stack(
         children: [
@@ -1431,8 +1528,14 @@ class TermxPillSegmentedControl<T> extends StatelessWidget {
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: palette.segThumb,
-                    borderRadius: TermxRadius.brPill,
-                    border: palette.cardBorder,
+                    borderRadius: TermxRadius.brXs,
+                    boxShadow: [
+                      BoxShadow(
+                        color: palette.floatShadowColor,
+                        blurRadius: 4,
+                        offset: const Offset(0, 1),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -1605,15 +1708,15 @@ class TermxSessionChip extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 168),
         child: Container(
-          height: TermxSizes.ctrl,
+          height: TermxSizes.circleBtn,
           decoration: BoxDecoration(
             color: isActive ? palette.accentSoft : palette.chipBg,
             border: isActive ? Border.all(color: palette.accent) : null,
-            borderRadius: TermxRadius.brPill,
+            borderRadius: TermxRadius.brSm,
           ),
           child: Material(
             color: Colors.transparent,
-            borderRadius: TermxRadius.brPill,
+            borderRadius: TermxRadius.brSm,
             clipBehavior: Clip.antiAlias,
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -1681,8 +1784,8 @@ class TermxSessionChip extends StatelessWidget {
                         onClose!();
                       },
                       child: SizedBox(
-                        width: TermxSizes.ctrl,
-                        height: TermxSizes.ctrl,
+                        width: TermxSizes.circleBtn,
+                        height: TermxSizes.circleBtn,
                         child: Icon(
                           Icons.close_rounded,
                           size: TermxSizes.iconXs,
@@ -1799,7 +1902,9 @@ class _TermxPemKeyFieldState extends State<TermxPemKeyField> {
       widget.controller.text = text;
       widget.onChanged(text);
     } catch (_) {
-      if (context.mounted) showTermxToast(context, context.l10n.importKeyFailed);
+      if (context.mounted) {
+        showTermxToast(context, context.l10n.importKeyFailed);
+      }
     } finally {
       if (picked != null && widget.pickLocalFileOverride == null) {
         try {
@@ -1823,7 +1928,7 @@ class _TermxPemKeyFieldState extends State<TermxPemKeyField> {
         ? palette.danger
         : (_focused ? palette.accent : palette.ink3);
     final rowBg = hasError
-        ? palette.dangerSoft.withValues(alpha: 0.45)
+        ? palette.dangerSoft
         : (_focused ? palette.focusTint : Colors.transparent);
 
     return GestureDetector(
@@ -1833,14 +1938,7 @@ class _TermxPemKeyFieldState extends State<TermxPemKeyField> {
         duration: TermxMotion.of(context, TermxMotion.fast),
         curve: TermxMotion.ease,
         color: rowBg,
-        foregroundDecoration: BoxDecoration(
-          border: Border(
-            left: BorderSide(
-              color: _focused || hasError ? labelColor : Colors.transparent,
-              width: TermxSpacing.s05,
-            ),
-          ),
-        ),
+
         padding: const EdgeInsets.fromLTRB(
           TermxSpacing.cardP,
           TermxSpacing.s25,
@@ -2075,7 +2173,7 @@ class _TermxActionButton extends StatelessWidget {
                   : null,
               child: Padding(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: TermxSpacing.s5,
+                  horizontal: TermxSpacing.s3,
                 ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -2090,7 +2188,10 @@ class _TermxActionButton extends StatelessWidget {
                         label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TermxTypography.body(fg, weight: FontWeight.w600),
+                        style: TermxTypography.body(
+                          fg,
+                          weight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ],
@@ -2207,21 +2308,16 @@ class TermxQuickActionTile extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onTap,
-    this.iconBg,
-    this.iconColor,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback? onTap;
-  final Color? iconBg;
-  final Color? iconColor;
 
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
-    final bg = iconBg ?? palette.chipBg;
-    final fg = iconColor ?? palette.ink2;
+    final fg = palette.accent;
 
     final enabled = onTap != null;
     return TermxPressable(
@@ -2253,16 +2349,7 @@ class TermxQuickActionTile extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Container(
-                      width: TermxSizes.ctrl,
-                      height: TermxSizes.ctrl,
-                      decoration: BoxDecoration(
-                        color: bg,
-                        shape: BoxShape.circle,
-                      ),
-                      alignment: Alignment.center,
-                      child: Icon(icon, size: TermxSizes.iconMd, color: fg),
-                    ),
+                    Icon(icon, size: 22, color: fg),
                     const SizedBox(height: TermxSpacing.s2),
                     Text(
                       label,

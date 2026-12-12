@@ -101,6 +101,7 @@ class _KeyVaultSheetState extends State<_KeyVaultSheet> {
       title: l10n.confirmDeleteKeyTitle(item.name),
       message: l10n.confirmDeleteKeyBody,
       confirmLabel: l10n.delete,
+      destructiveIcon: Icons.delete_outline_rounded,
       destructive: true,
     );
     if (!confirmed || !mounted) return;
@@ -132,7 +133,11 @@ class _KeyVaultSheetState extends State<_KeyVaultSheet> {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (_loadFailed)
-            TermxSecondaryButton(label: l10n.retry, icon: Icons.refresh_rounded, onPressed: _load)
+            TermxSecondaryButton(
+              label: l10n.retry,
+              icon: Icons.refresh_rounded,
+              onPressed: _load,
+            )
           else if (keys == null)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: TermxSpacing.s6),
@@ -151,10 +156,16 @@ class _KeyVaultSheetState extends State<_KeyVaultSheet> {
             TermxCard(
               color: palette.sheetGroup,
               padding: TermxSpacing.cardPadding,
-              child: Text(
-                l10n.keyVaultEmpty,
-                textAlign: TextAlign.center,
-                style: TermxTypography.sub(palette.ink3),
+              child: Column(
+                children: [
+                  Icon(Icons.key_rounded, size: 30, color: palette.accent),
+                  const SizedBox(height: 10),
+                  Text(
+                    l10n.keyVaultEmpty,
+                    textAlign: TextAlign.center,
+                    style: TermxTypography.sub(palette.ink2),
+                  ),
+                ],
               ),
             )
           else
@@ -169,14 +180,14 @@ class _KeyVaultSheetState extends State<_KeyVaultSheet> {
                       width: TermxSizes.compactBtn,
                       height: TermxSizes.compactBtn,
                       decoration: BoxDecoration(
-                        color: palette.chipBg,
+                        color: palette.accentSoft,
                         borderRadius: TermxRadius.brXs,
                       ),
                       alignment: Alignment.center,
                       child: Icon(
-                        Icons.vpn_key_rounded,
+                        Icons.key_outlined,
                         size: TermxSizes.iconSm,
-                        color: palette.ink2,
+                        color: palette.accent,
                       ),
                     ),
                     onTap: _busy ? null : () => _renameKey(item),
@@ -298,6 +309,7 @@ class _AddVaultKeySheetState extends State<_AddVaultKeySheet> {
 
     return TermxSheetFrame(
       title: l10n.addKey,
+      footer: TermxPrimaryButton(label: l10n.save, onPressed: _submit),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -330,8 +342,6 @@ class _AddVaultKeySheetState extends State<_AddVaultKeySheet> {
               ),
             ],
           ),
-          const SizedBox(height: TermxSpacing.s4),
-          TermxPrimaryButton(label: l10n.save, onPressed: _submit),
         ],
       ),
     );
@@ -376,6 +386,7 @@ class _RenameVaultKeySheetState extends State<_RenameVaultKeySheet> {
     final l10n = context.l10n;
     return TermxSheetFrame(
       title: l10n.renameKey,
+      footer: TermxPrimaryButton(label: l10n.save, onPressed: _submit),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -399,8 +410,6 @@ class _RenameVaultKeySheetState extends State<_RenameVaultKeySheet> {
               ),
             ],
           ),
-          const SizedBox(height: TermxSpacing.s4),
-          TermxPrimaryButton(label: l10n.save, onPressed: _submit),
         ],
       ),
     );

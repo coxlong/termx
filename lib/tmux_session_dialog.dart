@@ -96,6 +96,7 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
       title: l10n.confirmKillRemoteTmuxTitle(session.name),
       message: l10n.confirmKillRemoteTmuxBody,
       confirmLabel: l10n.killRemoteTmux,
+      destructiveIcon: Icons.stop_circle_outlined,
       destructive: true,
     );
     if (!confirmed || !mounted) return;
@@ -147,6 +148,10 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
         return TermxSheetFrame(
           title: l10n.newSession,
           subtitle: widget.hostLabel,
+          footer: TermxPrimaryButton(
+            label: _useTmux ? l10n.createAndEnter : l10n.openPlainShell,
+            onPressed: submit,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
@@ -239,11 +244,6 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
                     ],
                   ),
                 ),
-              ),
-              const SizedBox(height: TermxSpacing.s4),
-              TermxPrimaryButton(
-                label: _useTmux ? l10n.createAndEnter : l10n.openPlainShell,
-                onPressed: submit,
               ),
             ],
           ),

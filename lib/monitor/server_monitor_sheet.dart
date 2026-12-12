@@ -229,7 +229,13 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet>
         switchInCurve: TermxMotion.ease,
         switchOutCurve: TermxMotion.ease,
         child: KeyedSubtree(
-          key: ValueKey(_loading && data == null ? 'load' : data == null ? 'err' : 'ok'),
+          key: ValueKey(
+            _loading && data == null
+                ? 'load'
+                : data == null
+                ? 'err'
+                : 'ok',
+          ),
           child: _buildBody(palette, l10n, data),
         ),
       ),
@@ -370,58 +376,49 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet>
           const SizedBox(height: TermxSpacing.stackGap),
         ],
         TermxCard(
-          color: palette.sheetGroup,
-          radius: TermxRadius.brLg,
-          padding: const EdgeInsets.symmetric(
-            horizontal: TermxSpacing.s35,
-            vertical: TermxSpacing.s25,
-          ),
-          child: LayoutBuilder(
-            builder: (context, constraints) => Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '${data.osName} · ${l10n.monitorUptime} ${data.uptimeLabel}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TermxTypography.mono(
-                      fontSize: TermxTypography.metaSize,
-                      color: palette.ink2,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: TermxSpacing.s2),
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: constraints.maxWidth * 0.52,
-                  ),
-                  child: Text.rich(
-                    TextSpan(
-                      style: TermxTypography.mono(
-                        fontSize: TermxTypography.metaSize,
-                        color: palette.ink2,
-                        tabular: true,
+          padding: TermxSpacing.compactCardPadding,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      data.osName,
+                      style: TermxTypography.body(
+                        palette.ink,
+                        weight: FontWeight.w600,
                       ),
-                      children: [
-                        TextSpan(text: '${l10n.monitorLoad} '),
-                        TextSpan(
-                          text: data.loadAverage,
-                          style: TermxTypography.mono(
-                            fontSize: TermxTypography.metaSize,
-                            fontWeight: FontWeight.w600,
-                            color: palette.ink,
-                            tabular: true,
-                          ),
-                        ),
-                      ],
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.right,
                   ),
-                ),
-              ],
-            ),
+                  const SizedBox(width: 10),
+                  Text(
+                    '${l10n.monitorUptime} ${data.uptimeLabel}',
+                    style: TermxTypography.sub(palette.ink2),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  Text(
+                    l10n.monitorLoad,
+                    style: TermxTypography.sub(palette.ink3),
+                  ),
+                  Text(
+                    data.loadAverage,
+                    style: TermxTypography.mono(
+                      fontSize: 13,
+                      color: palette.ink,
+                      tabular: true,
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
         const SizedBox(height: TermxSpacing.stackGap),
@@ -519,49 +516,33 @@ class _MonitorCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Text(
-                label,
-                style: TermxTypography.sub(
-                  palette.ink2,
-                  weight: FontWeight.w600,
+          Text(label, style: TermxTypography.sub(palette.ink3)),
+          const SizedBox(height: 4),
+          SizedBox(
+            height: 29,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                value,
+                maxLines: 1,
+                style: TermxTypography.mono(
+                  fontSize: compactValue ? 20 : 24,
+                  fontWeight: FontWeight.w600,
+                  color: palette.ink,
+                  tabular: true,
                 ),
               ),
-              const SizedBox(width: TermxSpacing.s15),
-              Flexible(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerRight,
-                  child: Text(
-                    value,
-                    maxLines: 1,
-                    style: TermxTypography.mono(
-                      fontSize: compactValue
-                          ? TermxTypography.bodySize
-                          : TermxTypography.titleSize,
-                      fontWeight: FontWeight.w700,
-                      color: palette.ink,
-                      tabular: true,
-                    ),
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
           const SizedBox(height: TermxSpacing.s25),
           Expanded(
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: visual,
-            ),
+            child: Align(alignment: Alignment.centerLeft, child: visual),
           ),
           const SizedBox(height: TermxSpacing.s25),
           Text(
             subLabel,
-            maxLines: 1,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: TermxTypography.mono(
               fontSize: TermxTypography.metaSize,

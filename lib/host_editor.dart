@@ -94,8 +94,7 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
 
   String? _initialVaultKeyId() {
     final existingId = widget.host?.keyId;
-    if (existingId != null &&
-        widget.vaultKeys.any((k) => k.id == existingId)) {
+    if (existingId != null && widget.vaultKeys.any((k) => k.id == existingId)) {
       return existingId;
     }
     return null;
@@ -210,8 +209,9 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
         profile: profile,
         saveToList: save,
         connectAfterSave: _isQuick,
-        passwordToSave:
-            _auth == AuthMethod.password && pwd.isNotEmpty ? pwd : null,
+        passwordToSave: _auth == AuthMethod.password && pwd.isNotEmpty
+            ? pwd
+            : null,
         privateKeyToSave:
             _auth == AuthMethod.privateKey &&
                 !usingVaultKey &&
@@ -390,8 +390,7 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
         onSubmitted: _useTmux ? null : (_) => _submit(),
       );
     } else if (usingVaultKey) {
-      final activeId =
-          _selectedVaultKeyId ?? widget.vaultKeys.first.id;
+      final activeId = _selectedVaultKeyId ?? widget.vaultKeys.first.id;
       authBody = Padding(
         key: const ValueKey('vault-key-picker'),
         padding: const EdgeInsets.fromLTRB(
@@ -522,6 +521,10 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
 
     return TermxSheetFrame(
       title: title,
+      footer: TermxPrimaryButton(
+        label: _isQuick ? l10n.connectNow : l10n.saveHost,
+        onPressed: _submit,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -598,16 +601,16 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
                     (AuthMethod.password, l10n.authPassword),
                     (AuthMethod.privateKey, l10n.authPrivateKey),
                   ],
-                    onChanged: (v) => setState(() {
-                      _auth = v;
-                      _keyError = null;
-                      if (v == AuthMethod.privateKey &&
-                          widget.vaultKeys.isNotEmpty &&
-                          _useVaultKey &&
-                          _selectedVaultKeyId == null) {
-                        _selectedVaultKeyId = widget.vaultKeys.first.id;
-                      }
-                    }),
+                  onChanged: (v) => setState(() {
+                    _auth = v;
+                    _keyError = null;
+                    if (v == AuthMethod.privateKey &&
+                        widget.vaultKeys.isNotEmpty &&
+                        _useVaultKey &&
+                        _selectedVaultKeyId == null) {
+                      _selectedVaultKeyId = widget.vaultKeys.first.id;
+                    }
+                  }),
                 ),
               ),
               TermxAnimatedReveal(
@@ -682,6 +685,11 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
                   child: authBody,
                 ),
               ),
+            ],
+          ),
+          const SizedBox(height: TermxSpacing.stackGap),
+          TermxSettingsGroup(
+            children: [
               if (defaultTargetPlatform == TargetPlatform.android)
                 TermxSettingsRow(
                   label: l10n.remoteTaskNotifications,
@@ -725,11 +733,6 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
                 ),
               ),
             ],
-          ),
-          const SizedBox(height: TermxSpacing.s4),
-          TermxPrimaryButton(
-            label: _isQuick ? l10n.connectNow : l10n.saveHost,
-            onPressed: _submit,
           ),
         ],
       ),

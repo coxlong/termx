@@ -188,6 +188,16 @@ class _HostTransferSheetState extends State<_HostTransferSheet> {
     return TermxSheetFrame(
       title: l10n.hostTransfer,
       subtitle: l10n.hostTransferSubtitle,
+      footer: _tab == _TransferTab.importTab
+          ? TermxPrimaryButton(
+              label: _preview.added.isNotEmpty
+                  ? l10n.importConfirm(_preview.added.length)
+                  : l10n.tabImport,
+              onPressed: (!_busy && _preview.added.isNotEmpty)
+                  ? _confirmImport
+                  : null,
+            )
+          : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -303,15 +313,6 @@ class _HostTransferSheetState extends State<_HostTransferSheet> {
             ),
           ),
         ],
-        const SizedBox(height: TermxSpacing.s4),
-        TermxPrimaryButton(
-          label: _preview.added.isNotEmpty
-              ? l10n.importConfirm(_preview.added.length)
-              : l10n.tabImport,
-          onPressed: (!_busy && _preview.added.isNotEmpty)
-              ? _confirmImport
-              : null,
-        ),
       ],
     );
   }
@@ -366,10 +367,7 @@ class _HostTransferSheetState extends State<_HostTransferSheet> {
           ),
         ),
         const SizedBox(height: TermxSpacing.s2),
-        Text(
-          l10n.exportSafeNote,
-          style: TermxTypography.meta(palette.ink3),
-        ),
+        Text(l10n.exportSafeNote, style: TermxTypography.meta(palette.ink3)),
         const SizedBox(height: TermxSpacing.s4),
         Row(
           children: [

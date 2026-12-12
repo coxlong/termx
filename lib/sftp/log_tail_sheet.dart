@@ -13,7 +13,8 @@ final _ansiEscapePattern = RegExp(
 );
 
 /// Strips ANSI CSI/OSC escape sequences for clean log readability.
-String stripAnsiEscapes(String input) => input.replaceAll(_ansiEscapePattern, '');
+String stripAnsiEscapes(String input) =>
+    input.replaceAll(_ansiEscapePattern, '');
 
 /// Safe cross-shell `tail -f` command (immune to fish/csh shell injection).
 String buildLogTailCommand(String path) => buildShellSafeSingleArgCommand(
@@ -180,7 +181,9 @@ class _LogTailSheetState extends State<LogTailSheet> {
                   child: InkWell(
                     onTap: () {
                       TermxFeedback.selection(context);
-                      setState(() => _pausedText = _paused ? null : _displayText);
+                      setState(
+                        () => _pausedText = _paused ? null : _displayText,
+                      );
                     },
                     child: SizedBox(
                       width: TermxSizes.touchMin,
@@ -236,7 +239,7 @@ class _LogTailSheetState extends State<LogTailSheet> {
           Container(
             height: TermxSizes.previewMaxH,
             decoration: BoxDecoration(
-              color: palette.bg,
+              color: palette.sheetInput,
               borderRadius: TermxRadius.brMd,
               border: Border.all(color: palette.hairline),
             ),
@@ -257,9 +260,7 @@ class _LogTailSheetState extends State<LogTailSheet> {
                         else
                           Text(
                             l10n.sftpWaitingForLogs,
-                            style: TermxTypography.mono(
-                              color: palette.ink3,
-                            ),
+                            style: TermxTypography.mono(color: palette.ink3),
                           ),
                       ],
                     ),
@@ -272,6 +273,7 @@ class _LogTailSheetState extends State<LogTailSheet> {
                       child: SelectableText(
                         text,
                         style: TermxTypography.mono(
+                          fontSize: 13,
                           height: TermxTypography.lhProse,
                           color: palette.ink,
                         ),

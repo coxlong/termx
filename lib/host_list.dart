@@ -17,6 +17,7 @@ import 'terminal_page.dart';
 import 'theme/termx_theme.dart';
 import 'ui/common_widgets.dart';
 import 'ui/swipeable_host_row.dart';
+import 'ui/workspace_art.dart';
 
 enum _HostAction {
   newSession,
@@ -61,6 +62,15 @@ class _HostListState extends State<HostList> {
   bool _saving = false;
   bool _showingTerminals = false;
   String? _swipedHostId;
+  String? _search;
+
+  void _setSearch(String? query) {
+    setState(() {
+      _swipedHostId = null;
+      _search = query;
+    });
+  }
+
   Future<void> _pendingHostMutation = Future.value();
 
   SettingsController get _settings =>
@@ -116,6 +126,7 @@ class _HostListState extends State<HostList> {
     bool postFrame = false,
   }) {
     _clearSwipe();
+    if (_search != null) _setSearch(null);
     if (!postFrame) {
       final ws = _workspace.currentState;
       if (ws != null) action(ws);
@@ -422,8 +433,6 @@ class _HostListState extends State<HostList> {
                     child: TermxQuickActionTile(
                       icon: Icons.add_rounded,
                       label: l10n.hostActionOpenNew,
-                      iconBg: palette.chipBg,
-                      iconColor: palette.ink2,
                       onTap: () =>
                           Navigator.pop(sheetCtx, _HostAction.newSession),
                     ),
@@ -431,10 +440,8 @@ class _HostListState extends State<HostList> {
                   const SizedBox(width: TermxSpacing.itemGap),
                   Expanded(
                     child: TermxQuickActionTile(
-                      icon: Icons.monitor_heart_rounded,
+                      icon: Icons.monitor_heart_outlined,
                       label: l10n.serverMonitor,
-                      iconBg: palette.chipBg,
-                      iconColor: palette.ink2,
                       onTap: () =>
                           Navigator.pop(sheetCtx, _HostAction.openMonitor),
                     ),
@@ -442,10 +449,8 @@ class _HostListState extends State<HostList> {
                   const SizedBox(width: TermxSpacing.itemGap),
                   Expanded(
                     child: TermxQuickActionTile(
-                      icon: Icons.folder_rounded,
+                      icon: Icons.folder_outlined,
                       label: l10n.fileManager,
-                      iconBg: palette.chipBg,
-                      iconColor: palette.ink2,
                       onTap: () =>
                           Navigator.pop(sheetCtx, _HostAction.openSftp),
                     ),
@@ -593,6 +598,7 @@ class _HostListState extends State<HostList> {
           : null,
       confirmLabel: isDestructive ? l10n.delete : l10n.confirm,
       destructive: isDestructive,
+      destructiveIcon: Icons.delete_outline_rounded,
     );
     if (!confirmed || !mounted) return;
     await _update(() async {
@@ -648,9 +654,13 @@ class _HostListState extends State<HostList> {
 
   @override
   Widget build(BuildContext context) => PopScope(
-    canPop: !_showingTerminals,
+    canPop: !_showingTerminals && _search == null,
     onPopInvokedWithResult: (didPop, _) {
-      if (didPop || !_showingTerminals) return;
+      if (didPop) return;
+      if (!_showingTerminals) {
+        _setSearch(null);
+        return;
+      }
       if (_workspace.currentState?.handleBack() == true) return;
       _showHosts();
     },
@@ -710,46 +720,22 @@ class _HostListState extends State<HostList> {
                 _buildHomeHeader(palette, l10n),
                 Expanded(
                   child: switch (hosts) {
-                    null when _loadFailed => Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(TermxSpacing.s6),
-                        child: TermxCard(
-                          padding: TermxSpacing.cardPadding,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.error_outline_rounded,
-                                size: TermxSizes.iconLg,
-                                color: palette.danger,
-                              ),
-                              const SizedBox(height: TermxSpacing.s2),
-                              Text(
-                                l10n.loadHostsFailed,
-                                textAlign: TextAlign.center,
-                                style: TermxTypography.sub(palette.ink2),
-                              ),
-                              const SizedBox(height: TermxSpacing.s3),
-                              TermxSecondaryButton(
-                                label: l10n.retry,
-                                onPressed: _load,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
                     null => Center(
-                      child: SizedBox(
-                        width: TermxSizes.spinnerSm,
-                        height: TermxSizes.spinnerSm,
-                        child: CircularProgressIndicator(
-                          strokeWidth: TermxSizes.spinnerStroke,
-                          color: palette.ink2,
+                      child: SingleChildScrollView(
+                        child: TermxListState(
+                          message: _loadFailed
+                              ? l10n.loadHostsFailed
+                              : l10n.loading,
+                          icon: _loadFailed
+                              ? Icons.error_outline_rounded
+                              : null,
+                          onRetry: _loadFailed ? _load : null,
                         ),
                       ),
                     ),
-                    [] when (workspace?.tabSnapshots ?? const []).isEmpty =>
+                    []
+                        when _search == null &&
+                            (workspace?.tabSnapshots ?? const []).isEmpty =>
                       _EmptyHostState(
                         onAddHost: _edit,
                         onQuickConnect: _quickConnect,
@@ -758,12 +744,13 @@ class _HostListState extends State<HostList> {
                   },
                 ),
                 if (hosts != null &&
+                    _search == null &&
                     (hosts.isNotEmpty ||
                         workspace?.tabSnapshots.isNotEmpty == true))
                   Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: TermxSpacing.pagePx,
-                      vertical: TermxSpacing.s2,
+                      vertical: TermxSpacing.s4,
                     ),
                     child: Center(
                       child: _QuickConnectButton(
@@ -789,39 +776,77 @@ class _HostListState extends State<HostList> {
           TermxSpacing.pagePx,
           TermxSpacing.s3,
         ),
-        child: Row(
-          children: [
-            const TermxLogoMark(),
-            const SizedBox(width: 8),
-            Text(
-              'TermX',
-              style: TermxTypography.title(palette.ink)
-                  .copyWith(fontSize: 24, letterSpacing: -1),
-            ),
-            const Spacer(),
-            IconButton(
-              icon: const Icon(Icons.tune_rounded),
-              tooltip: l10n.settings,
-              onPressed: () {
-                _clearSwipe();
-                showSettingsSheet(
-                  context,
-                  controller: _settings,
-                  keyVault: _keyVault,
-                  vaultKeyCount: _vaultKeys.length,
-                  onVaultChanged: () => unawaited(_loadVaultKeys()),
-                  getHosts: () => _hosts ?? const [],
-                  onImportHosts: _importHosts,
-                );
-              },
-            ),
-            IconButton(
-              icon: const Icon(Icons.add_rounded),
-              tooltip: l10n.addHost,
-              onPressed: (_saving || _hosts == null) ? null : _edit,
-            ),
-          ],
-        ),
+        child: _search != null
+            ? SizedBox(
+                height: 48,
+                child: TextField(
+                  autofocus: true,
+                  autocorrect: false,
+                  onChanged: _setSearch,
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                    hintText: l10n.searchHosts,
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    suffixIcon: IconButton(
+                      tooltip: l10n.cancel,
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () => _setSearch(null),
+                    ),
+                  ),
+                ),
+              )
+            : Row(
+                children: [
+                  const TermxLogoMark(),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'TermX',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TermxTypography.title(palette.ink)
+                          .copyWith(fontSize: 24, letterSpacing: -.95),
+                    ),
+                  ),
+                  if ((_hosts?.isNotEmpty ?? false) ||
+                      _workspace.currentState?.tabSnapshots.isNotEmpty == true)
+                    IconButton(
+                      icon: const Icon(Icons.search_rounded, size: 24),
+                      tooltip: l10n.searchHosts,
+                      onPressed: () => _setSearch(''),
+                    ),
+                  IconButton(
+                    icon: const Icon(Icons.tune_rounded, size: 22),
+                    tooltip: l10n.settings,
+                    onPressed: () {
+                      _clearSwipe();
+                      showSettingsSheet(
+                        context,
+                        controller: _settings,
+                        keyVault: _keyVault,
+                        vaultKeyCount: _vaultKeys.length,
+                        onVaultChanged: () => unawaited(_loadVaultKeys()),
+                        getHosts: () => _hosts ?? const [],
+                        onImportHosts: _importHosts,
+                      );
+                    },
+                  ),
+                  const SizedBox(width: 6),
+                  IconButton.filled(
+                    style: IconButton.styleFrom(
+                      backgroundColor: palette.btnPrimaryBg,
+                      foregroundColor: palette.btnPrimaryInk,
+                      minimumSize: const Size.square(38),
+                      shape: const RoundedRectangleBorder(
+                        borderRadius: TermxRadius.brMd,
+                      ),
+                    ),
+                    icon: const Icon(Icons.add_rounded, size: 22),
+                    tooltip: l10n.addHost,
+                    onPressed: (_saving || _hosts == null) ? null : _edit,
+                  ),
+                ],
+              ),
       ),
     ),
   );
@@ -832,114 +857,128 @@ class _HostListState extends State<HostList> {
     TermxL10n l10n,
     TerminalWorkspaceState? workspace,
   ) {
-    final visible = _orderedHosts(hosts);
+    final query = _search?.trim().toLowerCase() ?? '';
+    bool matches(HostProfile host) =>
+        query.isEmpty ||
+        host.name.toLowerCase().contains(query) ||
+        host.address.toLowerCase().contains(query);
+    final visible = _orderedHosts(hosts.where(matches).toList());
     final snapshots = workspace?.tabSnapshots ?? const <WorkspaceTabSnapshot>[];
-    final sortedTabs = [...snapshots]
-      ..sort((a, b) => (b.isActive ? 1 : 0) - (a.isActive ? 1 : 0));
-
+    final sortedTabs =
+        snapshots
+            .where(
+              (tab) =>
+                  matches(tab.host) ||
+                  tab.sessionLabel.toLowerCase().contains(query),
+            )
+            .toList()
+          ..sort((a, b) => (b.isActive ? 1 : 0) - (a.isActive ? 1 : 0));
     final showGestureTip =
-        visible.isNotEmpty && !_settings.settings.gestureTipDismissed;
+        _search == null &&
+        visible.isNotEmpty &&
+        !_settings.settings.gestureTipDismissed;
 
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onTap: _clearSwipe,
-      child: NotificationListener<ScrollNotification>(
-        onNotification: (notification) {
-          if (notification is ScrollStartNotification &&
-              _swipedHostId != null) {
-            _clearSwipe();
-          }
+      child: NotificationListener<ScrollStartNotification>(
+        onNotification: (_) {
+          _clearSwipe();
           return false;
         },
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final horizontalPad =
-                ((constraints.maxWidth - TermxSizes.homeMaxW) / 2).clamp(
-                  0.0,
-                  double.infinity,
-                ) +
-                TermxSpacing.pagePx;
-            return CustomScrollView(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: TermxSizes.homeMaxW),
+            child: CustomScrollView(
+              key: _search == null ? const PageStorageKey('hosts') : null,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               slivers: [
                 SliverPadding(
-                  padding: EdgeInsets.fromLTRB(
-                    horizontalPad,
-                    TermxSpacing.s2,
-                    horizontalPad,
-                    0,
-                  ),
-                  sliver: SliverList(
-                    delegate: SliverChildListDelegate([
+                  padding: TermxSpacing.paneScrollPadding,
+                  sliver: SliverMainAxisGroup(
+                    slivers: [
                       if (sortedTabs.isNotEmpty) ...[
-                        _SectionLabel(l10n.sessions, sortedTabs.length),
-                        Material(
-                          color: palette.card,
-                          borderRadius: TermxRadius.brLg,
-                          clipBehavior: Clip.antiAlias,
-                          child: Column(
-                            children: [
-                              for (final tab in sortedTabs) ...[
-                                if (tab != sortedTabs.first)
-                                  Divider(
-                                    indent: 16,
-                                    endIndent: 16,
-                                    color: palette.hairline,
-                                  ),
-                                _SessionRow(
-                                  tab: tab,
-                                  onTap: () => _openTab(tab.tabId),
-                                ),
-                              ],
-                            ],
+                        SliverToBoxAdapter(
+                          child: _SectionLabel(
+                            l10n.sessions,
+                            sortedTabs.length,
                           ),
                         ),
-                        const SizedBox(height: 20),
+                        SliverList.separated(
+                          itemCount: sortedTabs.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
+                          itemBuilder: (_, index) {
+                            final tab = sortedTabs[index];
+                            return _SessionRow(
+                              tab: tab,
+                              onTap: () => _openTab(tab.tabId),
+                            );
+                          },
+                        ),
+                        const SliverToBoxAdapter(child: SizedBox(height: 24)),
                       ],
                       if (visible.isNotEmpty) ...[
-                        _SectionLabel(l10n.savedHosts, visible.length),
-                        for (final host in visible)
-                          _buildHostSheetRow(host, snapshots, palette, l10n),
-                      ] else
-                        TermxCard(
-                          padding: TermxSpacing.cardPadding,
-                          child: Column(
-                            children: [
-                              Text(
-                                l10n.emptyTitle,
-                                textAlign: TextAlign.center,
-                                style: TermxTypography.body(
-                                  palette.ink2,
-                                  weight: FontWeight.w500,
-                                ),
-                              ),
-                              const SizedBox(height: TermxSpacing.s3),
-                              TermxPrimaryButton(
-                                label: l10n.addHost,
-                                icon: Icons.add_rounded,
-                                onPressed: _saving ? null : _edit,
-                              ),
-                            ],
+                        SliverToBoxAdapter(
+                          child: _SectionLabel(l10n.savedHosts, visible.length),
+                        ),
+                        SliverList.builder(
+                          itemCount: visible.length,
+                          itemBuilder: (context, i) => TermxListTileSurface(
+                            key: ValueKey(visible[i].id),
+                            first: i == 0,
+                            last: i == visible.length - 1,
+                            indent: HostIdentity.compact(context) ? 14 : 64,
+                            child: _buildHostSheetRow(
+                              visible[i],
+                              snapshots,
+                              palette,
+                              l10n,
+                            ),
                           ),
                         ),
-                      if (showGestureTip) ...[
-                        const SizedBox(height: TermxSpacing.stackGap),
-                        _HomeGestureTipBanner(
-                          onOpenGuide: () {
-                            _clearSwipe();
-                            unawaited(showGestureGuideSheet(context));
-                          },
-                          onDismiss: () {
-                            TermxFeedback.selection(context);
-                            _settings.setGestureTipDismissed(true);
-                          },
+                      ] else if (_search == null)
+                        SliverToBoxAdapter(
+                          child: TermxSecondaryButton(
+                            label: l10n.addHost,
+                            icon: Icons.add_rounded,
+                            onPressed: _saving ? null : _edit,
+                          ),
+                        )
+                      else if (sortedTabs.isEmpty)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 44),
+                            child: Text(
+                              l10n.noMatches,
+                              textAlign: TextAlign.center,
+                              style: TermxTypography.body(palette.ink3),
+                            ),
+                          ),
                         ),
-                      ],
-                    ]),
+                      if (showGestureTip)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.only(
+                              top: TermxSpacing.stackGap,
+                            ),
+                            child: _HomeGestureTipBanner(
+                              onOpenGuide: () {
+                                _clearSwipe();
+                                unawaited(showGestureGuideSheet(context));
+                              },
+                              onDismiss: () {
+                                TermxFeedback.selection(context);
+                                _settings.setGestureTipDismissed(true);
+                              },
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ],
-            );
-          },
+            ),
+          ),
         ),
       ),
     );
@@ -956,62 +995,24 @@ class _HostListState extends State<HostList> {
     final isConnecting = !isLive && hostTabs.any((t) => t.isConnecting);
     final isOpen = hostTabs.isNotEmpty;
 
-    final hostDetails = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          children: [
-            if (isLive || isConnecting) ...[
-              TermxLiveDot(
-                tone: isLive ? TermxDotTone.live : TermxDotTone.warn,
-              ),
-              const SizedBox(width: TermxSpacing.s2),
-            ],
-            Flexible(
-              child: Text(
-                host.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TermxTypography.body(
-                  palette.ink,
-                  weight: FontWeight.w600,
-                ),
-              ),
-            ),
-            if (host.pinned) ...[
-              const SizedBox(width: TermxSpacing.s15),
-              Icon(
-                Icons.push_pin_rounded,
-                size: TermxSizes.iconXs,
-                color: palette.ink3,
-              ),
-            ],
-          ],
-        ),
-        const SizedBox(height: TermxSpacing.s05),
-        Text(
-          host.address,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TermxTypography.mono(
-            fontSize: TermxTypography.metaSize,
-            color: palette.ink3,
-          ),
-        ),
-      ],
-    );
-
     final rightContent = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         IconButton(
-          icon: const Icon(Icons.folder_outlined),
+          style: IconButton.styleFrom(
+            minimumSize: const Size.square(44),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          icon: Icon(Icons.folder_outlined, color: palette.ink3),
           tooltip: l10n.fileManager,
           onPressed: _saving ? null : () => _openHostSftp(host),
         ),
         IconButton(
-          icon: const Icon(Icons.more_horiz_rounded),
+          style: IconButton.styleFrom(
+            minimumSize: const Size.square(44),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          icon: Icon(Icons.more_horiz_rounded, color: palette.ink3),
           tooltip: l10n.swipeMore,
           onPressed: _saving ? null : () => _showHostActionsSheet(host),
         ),
@@ -1052,8 +1053,21 @@ class _HostListState extends State<HostList> {
         _showHostActionsSheet(host);
       },
       leftContent: Semantics(
-        label: isOpen ? l10n.switchWorkspace : l10n.connect,
-        child: hostDetails,
+        label: [
+          isOpen ? l10n.switchWorkspace : l10n.connect,
+          if (isLive)
+            l10n.connected
+          else if (isConnecting)
+            l10n.sshStageConnecting,
+        ].join(', '),
+        child: HostIdentity(
+          host: host,
+          status: isLive
+              ? palette.live
+              : isConnecting
+              ? palette.warn
+              : null,
+        ),
       ),
       rightContent: rightContent,
     );
@@ -1068,20 +1082,33 @@ class _QuickConnectButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: TermxSizes.homeMaxW),
-      child: SizedBox(
-        width: double.infinity,
-        height: TermxSizes.cta,
-        child: TextButton.icon(
-          style: TextButton.styleFrom(
-            backgroundColor: palette.card,
-            foregroundColor: palette.ink,
-            shape: const RoundedRectangleBorder(borderRadius: TermxRadius.brSm),
+    return TermxPressable(
+      enabled: onTap != null,
+      child: Material(
+        color: palette.ink,
+        borderRadius: TermxRadius.brPill,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.bolt_rounded, size: 20, color: palette.bg),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    context.l10n.quickConnect,
+                    style: TermxTypography.body(
+                      palette.bg,
+                      weight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-          onPressed: onTap,
-          icon: const Icon(Icons.bolt_outlined, size: 19),
-          label: Text(context.l10n.quickConnect),
         ),
       ),
     );
@@ -1095,18 +1122,18 @@ class _SectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = TermxPalette.of(context).ink3;
+    final p = TermxPalette.of(context);
     return Semantics(
       header: true,
       child: Padding(
-        padding: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.only(left: 3, bottom: 11),
         child: Row(
           children: [
-            Text(label, style: TermxTypography.sub(color)),
-            const SizedBox(width: 8),
+            Text(label, style: TermxTypography.section(p.ink)),
+            const SizedBox(width: 9),
             Text(
               '$count',
-              style: TermxTypography.mono(color: color, fontSize: 12),
+              style: TermxTypography.mono(color: p.ink3, fontSize: 13),
             ),
           ],
         ),
@@ -1124,76 +1151,110 @@ class _SessionRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
     final l10n = context.l10n;
-    final status = tab.isConnected
-        ? l10n.connected
+
+    final p = tab.isConnected || tab.isConnecting
+        ? TermxPalette.resolve(Brightness.dark, palette.colorway)
+        : palette;
+    final (status, statusColor) = tab.isConnected
+        ? (l10n.connected, p.live)
         : tab.isConnecting
-        ? l10n.sshStageConnecting
-        : l10n.disconnected;
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        child: Row(
-          children: [
-            Semantics(
-              label: status,
-              child: TermxLiveDot(
-                tone: tab.isConnected
-                    ? TermxDotTone.live
-                    : tab.isConnecting
-                    ? TermxDotTone.warn
-                    : TermxDotTone.idle,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
+        ? (l10n.sshStageConnecting, p.warn)
+        : (l10n.disconnected, p.ink3);
+    return Material(
+      color: p.card,
+      borderRadius: TermxRadius.brLg,
+      clipBehavior: Clip.antiAlias,
+      child: Ink(
+        decoration: BoxDecoration(
+          gradient: tab.isConnected
+              ? LinearGradient(
+                  colors: [p.card, Color.lerp(p.card, p.accent, .18)!],
+                  stops: const [.3, 1],
+                )
+              : null,
+        ),
+        child: InkWell(
+          onTap: onTap,
+          child: CustomPaint(
+            painter: tab.isConnected ? ConnectionTrace(p.accent) : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      Flexible(
-                        flex: 3,
-                        child: Text(
-                          tab.host.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TermxTypography.body(
-                            palette.ink,
-                            weight: FontWeight.w600,
-                          ),
-                        ),
+                      Semantics(
+                        label: status,
+                        child: TermxLiveDot(color: statusColor, size: 8),
                       ),
                       const SizedBox(width: 10),
-                      Flexible(
-                        flex: 2,
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Flexible(
+                              flex: 3,
+                              child: Text(
+                                tab.host.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TermxTypography.section(p.ink),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Flexible(
+                              flex: 2,
+                              child: Text(
+                                tab.sessionLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TermxTypography.mono(
+                                  color: p.ink3,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Icon(
+                        Icons.arrow_outward_rounded,
+                        size: 19,
+                        color: p.ink2,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      if (tab.isConnected) ...[
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 17,
+                          color: p.accent,
+                        ),
+                        const SizedBox(width: 2),
+                      ],
+                      Expanded(
                         child: Text(
-                          tab.sessionLabel,
+                          tab.isConnected ? tab.latestLine : status,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TermxTypography.mono(
-                            color: palette.ink3,
-                            fontSize: 12,
-                          ),
+                          style: tab.isConnected
+                              ? TermxTypography.mono(
+                                  color: p.ink2,
+                                  fontSize: 12.5,
+                                )
+                              : TermxTypography.sub(statusColor),
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    tab.isConnected ? tab.latestLine : status,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TermxTypography.mono(
-                      color: palette.ink3,
-                      fontSize: 12,
-                    ),
-                  ),
                 ],
               ),
             ),
-            Icon(Icons.arrow_outward_rounded, size: 18, color: palette.ink3),
-          ],
+          ),
         ),
       ),
     );
@@ -1231,16 +1292,28 @@ class _EmptyHostState extends StatelessWidget {
             child: Column(
               children: [
                 const Spacer(),
-                const TermxLogoMark(size: TermxSizes.iconXl),
+                const WorkspaceIllustration(),
                 const SizedBox(height: TermxSpacing.s5),
                 Text(
                   l10n.emptyTitle,
                   textAlign: TextAlign.center,
                   style: TermxTypography.title(palette.ink),
                 ),
-                const SizedBox(height: TermxSpacing.s5),
+                const SizedBox(height: 10),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 250),
+                  child: Text(
+                    l10n.emptyHint,
+                    textAlign: TextAlign.center,
+                    style: TermxTypography.body(
+                      palette.ink3,
+                      weight: FontWeight.w400,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 24),
                 SizedBox(
-                  width: TermxSizes.segW,
+                  width: 196,
                   child: TermxPrimaryButton(
                     label: l10n.addHost,
                     icon: Icons.add_rounded,
@@ -1274,7 +1347,7 @@ class _HomeGestureTipBanner extends StatelessWidget {
     final palette = TermxPalette.of(context);
     final l10n = context.l10n;
     return TermxCard(
-      color: palette.cardIdle,
+      color: palette.card,
       radius: TermxRadius.brMd,
       child: Row(
         children: [
