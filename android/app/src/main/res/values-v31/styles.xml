@@ -2,10 +2,10 @@
 <resources>
     <style name="LaunchTheme" parent="@android:style/Theme.Light.NoTitleBar">
         <item name="android:windowBackground">@drawable/launch_background</item>
-        <item name="android:windowSplashScreenBackground">#F6F6FB</item>
+        <item name="android:windowSplashScreenBackground">#FDFDFE</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_icon_v31</item>
     </style>
     <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
-        <item name="android:windowBackground">#F6F6FB</item>
+        <item name="android:windowBackground">#FDFDFE</item>
     </style>
 </resources>

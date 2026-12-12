@@ -9,7 +9,7 @@ import '../ui/common_widgets.dart';
 import 'virtual_keyboard.dart';
 
 /// Full-width docked terminal extra-keys bar with comfortable keycaps,
-/// one-shot/locked CTRL & ALT modifiers, paste, and pinned SFTP folder shortcut.
+/// one-shot/locked CTRL & ALT modifiers, paste, and keyboard toggle.
 class ExtraKeysBar extends StatefulWidget {
   const ExtraKeysBar({
     super.key,
@@ -22,7 +22,7 @@ class ExtraKeysBar extends StatefulWidget {
     this.chrome,
     this.bottomInset = 0,
     this.onPaste,
-    this.onOpenSftp,
+    this.onToggleKeyboard,
   });
 
   final VirtualKeyboardController controller;
@@ -34,7 +34,7 @@ class ExtraKeysBar extends StatefulWidget {
   final TermxTerminalChrome? chrome;
   final double bottomInset;
   final VoidCallback? onPaste;
-  final VoidCallback? onOpenSftp;
+  final VoidCallback? onToggleKeyboard;
 
   @override
   State<ExtraKeysBar> createState() => _ExtraKeysBarState();
@@ -97,6 +97,7 @@ class _ExtraKeysBarState extends State<ExtraKeysBar> {
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
     final l10n = context.l10n;
+    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
     final effectiveBrightness =
         widget.terminalBrightness ?? Theme.of(context).brightness;
     final c =
@@ -125,37 +126,44 @@ class _ExtraKeysBarState extends State<ExtraKeysBar> {
               child: Row(
                 children: [
                   Expanded(
-                    child: _fadeEdges(
-                      SingleChildScrollView(
-                        controller: _scroll,
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.only(
-                          left: TermxSpacing.s15,
-                          right: TermxSpacing.s3,
-                        ),
-                        child: Row(children: _buildKeys(c, l10n, ctrl, alt)),
-                      ),
+                    child: LayoutBuilder(
+                      builder: (context, bounds) {
+                        final keys = _buildKeys(c, l10n, ctrl, alt);
+                        final columns = (bounds.maxWidth / 48).floor().clamp(
+                          1,
+                          keys.length,
+                        );
+                        final width = bounds.maxWidth / columns;
+                        return _fadeEdges(
+                          SingleChildScrollView(
+                            controller: _scroll,
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [
+                                for (final key in keys)
+                                  SizedBox(width: width, child: key),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ),
-                  if (widget.onOpenSftp != null) ...[
-                    Container(
-                      width: 1,
-                      height: TermxSpacing.s5,
-                      color: c.line,
-                    ),
-                    const SizedBox(width: TermxSpacing.s05),
+                  if (widget.onToggleKeyboard != null)
                     _UtilityIconButton(
                       chrome: c,
-                      icon: Icons.folder_rounded,
-                      tooltip: l10n.keyFiles,
+                      icon: keyboardVisible
+                          ? Icons.keyboard_hide_outlined
+                          : Icons.keyboard_outlined,
+                      tooltip: keyboardVisible
+                          ? l10n.hideKeyboard
+                          : l10n.showKeyboard,
                       enabled: widget.enabled,
                       onTap: () {
                         _haptic();
-                        widget.onOpenSftp!();
+                        widget.onToggleKeyboard!();
                       },
                     ),
-                    const SizedBox(width: TermxSpacing.s1),
-                  ],
                 ],
               ),
             ),
@@ -216,20 +224,6 @@ class _ExtraKeysBarState extends State<ExtraKeysBar> {
         widget.controller.lockCtrl();
       },
     ),
-    _ModifierKeyCap(
-      chrome: c,
-      label: 'ALT',
-      state: alt,
-      enabled: widget.enabled,
-      onTap: () {
-        _haptic(strong: alt == ModifierState.armed);
-        widget.controller.cycleAlt();
-      },
-      onLongPress: () {
-        _haptic(strong: true);
-        widget.controller.lockAlt();
-      },
-    ),
     _KeyCap(
       chrome: c,
       icon: Icons.keyboard_arrow_up_rounded,
@@ -257,6 +251,20 @@ class _ExtraKeysBarState extends State<ExtraKeysBar> {
       tooltip: l10n.keyRight,
       enabled: widget.enabled,
       onTap: () => _sendKey(TerminalKey.arrowRight),
+    ),
+    _ModifierKeyCap(
+      chrome: c,
+      label: 'ALT',
+      state: alt,
+      enabled: widget.enabled,
+      onTap: () {
+        _haptic(strong: alt == ModifierState.armed);
+        widget.controller.cycleAlt();
+      },
+      onLongPress: () {
+        _haptic(strong: true);
+        widget.controller.lockAlt();
+      },
     ),
     if (widget.onPaste != null)
       _KeyCap(
@@ -374,23 +382,22 @@ class _KeyCap extends StatelessWidget {
               onTap: enabled ? onTap : null,
               child: Container(
                 height: TermxSizes.extraKeyH,
-                constraints: const BoxConstraints(
-                  minWidth: TermxSizes.extraKeyMinW,
-                ),
-                padding: EdgeInsets.symmetric(
-                  horizontal: icon != null
-                      ? TermxSpacing.s15
-                      : TermxSpacing.s25,
-                ),
                 alignment: Alignment.center,
                 child: icon != null
-                    ? Icon(icon, size: iconSize ?? TermxSizes.iconBar, color: fg)
-                    : Text(
-                        label!,
-                        style: TermxTypography.mono(
-                          fontSize: TermxTypography.codeSize,
-                          fontWeight: FontWeight.w600,
-                          color: fg,
+                    ? Icon(
+                        icon,
+                        size: iconSize ?? TermxSizes.iconBar,
+                        color: fg,
+                      )
+                    : FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          label!,
+                          style: TermxTypography.mono(
+                            fontSize: TermxTypography.codeSize,
+                            fontWeight: FontWeight.w600,
+                            color: fg,
+                          ),
                         ),
                       ),
               ),
@@ -451,12 +458,6 @@ class _ModifierKeyCap extends StatelessWidget {
                 duration: TermxMotion.fast,
                 curve: TermxMotion.ease,
                 height: TermxSizes.extraKeyH,
-                constraints: const BoxConstraints(
-                  minWidth: TermxSizes.extraKeyMinW,
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: TermxSpacing.s25,
-                ),
                 decoration: BoxDecoration(
                   color: bg,
                   borderRadius: TermxRadius.brXs,
@@ -466,35 +467,32 @@ class _ModifierKeyCap extends StatelessWidget {
                   ),
                 ),
                 alignment: Alignment.center,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+                child: Stack(
+                  alignment: Alignment.center,
                   children: [
-                    Text(
-                      label,
-                      style: TermxTypography.mono(
-                        fontSize: TermxTypography.codeSize,
-                        fontWeight: FontWeight.w600,
-                        color: fg,
-                      ),
-                    ),
-                    if (isArmed) ...[
-                      const SizedBox(width: TermxSpacing.s1),
-                      Container(
-                        width: TermxSpacing.s1,
-                        height: TermxSpacing.s1,
-                        decoration: BoxDecoration(
-                          color: chrome.accent,
-                          shape: BoxShape.circle,
+                    Center(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          label,
+                          style: TermxTypography.mono(
+                            fontSize: TermxTypography.codeSize,
+                            fontWeight: FontWeight.w600,
+                            color: fg,
+                          ),
                         ),
                       ),
-                    ] else if (isLocked) ...[
-                      const SizedBox(width: TermxSpacing.s1),
-                      Icon(
-                        Icons.lock_rounded,
-                        size: TermxSizes.iconXxs,
-                        color: fg,
+                    ),
+                    if (isLocked)
+                      Positioned(
+                        right: 2,
+                        top: 2,
+                        child: Icon(
+                          Icons.lock_rounded,
+                          size: TermxSizes.iconXxs,
+                          color: fg,
+                        ),
                       ),
-                    ],
                   ],
                 ),
               ),
@@ -536,8 +534,8 @@ class _UtilityIconButton extends StatelessWidget {
           child: InkWell(
             onTap: enabled ? onTap : null,
             child: SizedBox(
-              width: TermxSizes.circleBtn,
-              height: TermxSizes.circleBtn,
+              width: TermxSizes.topBar,
+              height: TermxSizes.topBar,
               child: Icon(
                 icon,
                 size: TermxSizes.iconBar,

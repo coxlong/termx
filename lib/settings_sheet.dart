@@ -176,17 +176,19 @@ class _SettingsSheet extends StatelessWidget {
                           onChanged: controller.setThemeMode,
                         ),
                       ),
-                      TermxSettingsRow(
-                        label: l10n.colorway,
-                        trailing: TermxPillSegmentedControl<TermxColorway>(
-                          width: segW,
-                          value: settings.colorway,
-                          options: [
-                            for (final c in TermxColorway.values)
-                              (c, l10n.colorwayLabel(c)),
-                          ],
-                          onChanged: controller.setColorway,
-                        ),
+                      _AppearancePicker(
+                        selected: settings.colorway,
+                        brightness: appBrightness,
+                        onSelect: (family, brightness) {
+                          controller.update(
+                            (value) => value.copyWith(
+                              colorway: family,
+                              themeMode: brightness == Brightness.dark
+                                  ? ThemeMode.dark
+                                  : ThemeMode.light,
+                            ),
+                          );
+                        },
                       ),
                       TermxSettingsRow(
                         label: l10n.language,
@@ -457,6 +459,99 @@ class _KeyVaultSettingsRowState extends State<_KeyVaultSettingsRow> {
   }
 }
 
+class _AppearancePicker extends StatelessWidget {
+  const _AppearancePicker({
+    required this.selected,
+    required this.brightness,
+    required this.onSelect,
+  });
+
+  final TermxColorway selected;
+  final Brightness brightness;
+  final void Function(TermxColorway, Brightness) onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TermxPalette.of(context);
+    return Padding(
+      padding: TermxSpacing.cardPadding,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(context.l10n.colorway, style: TermxTypography.body(palette.ink)),
+          for (final mode in Brightness.values) ...[
+            const SizedBox(height: 10),
+            Row(
+              spacing: 8,
+              children: [
+                for (final family in TermxColorway.values)
+                  Expanded(
+                    child: _tile(context, TermxPalette.resolve(mode, family)),
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _tile(BuildContext context, TermxPalette sample) {
+    final active =
+        selected == sample.colorway && brightness == sample.brightness;
+    final label = context.l10n.colorwayLabel(
+      sample.colorway,
+      sample.brightness,
+    );
+    return Semantics(
+      selected: active,
+      button: true,
+      child: Material(
+        color: sample.bg,
+        shape: RoundedRectangleBorder(
+          borderRadius: TermxRadius.brSm,
+          side: BorderSide(
+            color: active ? TermxPalette.of(context).accent : sample.hairline,
+            width: active ? 2 : 1,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => onSelect(sample.colorway, sample.brightness),
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: sample.accent,
+                    ),
+                    Container(width: 12, height: 3, color: sample.path),
+                    const Spacer(),
+                    if (active)
+                      Icon(Icons.check_rounded, size: 16, color: sample.ink),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TermxTypography.caption(sample.ink),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _PaletteGrid extends StatelessWidget {
   const _PaletteGrid({
     required this.selected,
@@ -582,12 +677,17 @@ class _AdaptiveSplitSwatch extends StatelessWidget {
 
   final TermxPalette palette;
 
+  TermxPalette get light =>
+      TermxPalette.resolve(Brightness.light, palette.colorway);
+  TermxPalette get dark =>
+      TermxPalette.resolve(Brightness.dark, palette.colorway);
+
   @override
   Widget build(BuildContext context) => Row(
     children: [
       Expanded(
         child: Container(
-          color: palette.palLtBg,
+          color: light.bg,
           padding: const EdgeInsets.symmetric(
             horizontal: TermxSpacing.s1,
             vertical: TermxSpacing.s15,
@@ -596,9 +696,9 @@ class _AdaptiveSplitSwatch extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _MiniBar(color: palette.palLtUser, width: TermxSpacing.s3),
+              _MiniBar(color: light.live, width: TermxSpacing.s3),
               const SizedBox(height: TermxSpacing.s1),
-              _MiniBar(color: palette.palLtAccent, width: TermxSpacing.s4),
+              _MiniBar(color: light.accent, width: TermxSpacing.s4),
             ],
           ),
         ),
@@ -606,7 +706,7 @@ class _AdaptiveSplitSwatch extends StatelessWidget {
       Container(width: 1, color: palette.palSplitDivider),
       Expanded(
         child: Container(
-          color: palette.palDkBg,
+          color: dark.bg,
           padding: const EdgeInsets.symmetric(
             horizontal: TermxSpacing.s1,
             vertical: TermxSpacing.s15,
@@ -615,9 +715,9 @@ class _AdaptiveSplitSwatch extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _MiniBar(color: palette.palDkUser, width: TermxSpacing.s3),
+              _MiniBar(color: dark.live, width: TermxSpacing.s3),
               const SizedBox(height: TermxSpacing.s1),
-              _MiniBar(color: palette.palDkAccent, width: TermxSpacing.s4),
+              _MiniBar(color: dark.accent, width: TermxSpacing.s4),
             ],
           ),
         ),

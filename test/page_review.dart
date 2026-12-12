@@ -181,6 +181,31 @@ void _pageReviewTests() {
       expect(find.text('edge-01'), findsOneWidget);
     });
 
+    review('active session preview across theme families', (r) async {
+      await r.home([
+        r.host,
+        _host('build-02'),
+        _host('api-prod', pinned: true),
+        _host('postgres'),
+        _host('nas-home'),
+      ]);
+      await r.label('edge-01');
+      await r.label('取消');
+      final pane = r.tester.widget<TerminalPane>(find.byType(TerminalPane));
+      pane.onStatusChanged(TerminalPaneStatus.connected);
+      final terminal = r.tester.widget<TerminalView>(find.byType(TerminalView));
+      terminal.terminal.write('09:40:56  DONE  Ready in 5.2s\r\n');
+      await r.settle();
+      await r.tip('返回主机');
+      for (final family in TermxColorway.values) {
+        r.settings.setColorway(family);
+        await r.text('70-${family.name}', '09:40:56  DONE  Ready in 5.2s');
+        final palette = TermxPalette.of(r.tester.element(find.byType(TermxLogoMark)));
+        expect(palette.colorway, family);
+        expect(palette.brightness, mode == ThemeMode.dark ? Brightness.dark : Brightness.light);
+      }
+    });
+
     review('settings, guide, vault and transfer', (r) async {
       await r.home([r.host]);
       await r.tip('设置');
@@ -601,7 +626,6 @@ Future<void> _reviewAsyncPages(_PageReview r) async {
       tmuxSession: null,
       isVisible: true,
       keepConnectionActive: true,
-      onOpenSftp: () {},
       onStatusChanged: (value) => status = value,
       onCloseTab: () {},
       prompt: <T>(show) => show(),
@@ -634,7 +658,7 @@ Future<void> _reviewAsyncPages(_PageReview r) async {
   await r.stage(
     ConnectionFailedOverlay(
       message: '连接超时',
-      chrome: TerminalPaletteId.termxDark.resolveChrome(
+      chrome: TerminalPaletteId.adaptive.resolveChrome(
         r.mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
       ),
       onRetry: () => retry = true,

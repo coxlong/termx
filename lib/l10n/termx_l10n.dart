@@ -66,12 +66,16 @@ class TermxL10n {
   String get themeSystem => _t('跟随系统', 'System');
   String get themeLight => _t('浅色', 'Light');
   String get themeDark => _t('深色', 'Dark');
-  String get colorway => _t('主题色', 'Colorway');
-  String colorwayLabel(TermxColorway c) => switch (c) {
-    TermxColorway.iris => _t('薰衣草', 'Iris'),
-    TermxColorway.sky => _t('晴空', 'Sky'),
-    TermxColorway.mint => _t('翠绿', 'Green'),
-  };
+  String get colorway => _t('应用主题', 'App theme');
+  String colorwayLabel(TermxColorway family, Brightness brightness) =>
+      switch ((family, brightness)) {
+        (TermxColorway.neutral, Brightness.dark) => _t('银盐', 'Silver'),
+        (TermxColorway.marine, Brightness.dark) => _t('深潜', 'Abyss'),
+        (TermxColorway.earth, Brightness.dark) => _t('焙茶', 'Hojicha'),
+        (TermxColorway.neutral, Brightness.light) => _t('白瓷', 'Porcelain'),
+        (TermxColorway.marine, Brightness.light) => _t('海雾', 'Sea mist'),
+        (TermxColorway.earth, Brightness.light) => _t('砂岩', 'Sandstone'),
+      };
   String get language => _t('语言', 'Language');
   String get languageSystem => _t('跟随系统', 'System');
   String get languageZh => '中文';
@@ -202,13 +206,13 @@ class TermxL10n {
   String get gestureHomeLongPress => _t('主机行长按', 'Long-Press Host');
   String get gestureHomeLongPressDesc =>
       _t('编辑主机、置顶、复制命令或清除凭据', 'Edit, pin, copy SSH command, or clear credentials');
-  String get gestureTopbarTap => _t('轻点顶栏胶囊', 'Tap Top Pill');
+  String get gestureTopbarTap => _t('轻点顶栏标题', 'Tap Session Title');
   String get gestureTopbarTapDesc =>
       _t('打开跨主机与多会话切换抽屉', 'Open cross-host session switcher');
-  String get gestureTopbarSwipe => _t('左右滑顶栏或正文', 'Swipe Pill or Screen');
+  String get gestureTopbarSwipe => _t('左右滑顶栏或正文', 'Swipe Header or Screen');
   String get gestureTopbarSwipeDesc =>
       _t('快速切换会话（左右 28px 边缘保留系统返回）', 'Switch sessions (28px edges keep OS back)');
-  String get gestureTopbarLongPress => _t('长按顶栏胶囊', 'Long-Press Top Pill');
+  String get gestureTopbarLongPress => _t('长按顶栏标题', 'Long-Press Session Title');
   String get gestureTopbarLongPressDesc =>
       _t('重命名当前 tmux 会话或关闭/结束会话', 'Rename, close, or kill remote tmux');
   String get gesturePinchZoom => _t('双指捏合终端', 'Pinch Terminal');
@@ -223,11 +227,10 @@ class TermxL10n {
 
   // Home
   String get addHost => _t('添加主机', 'Add Host');
-  String get workspace => _t('工作区', 'Workspace');
+  String get sessions => _t('会话', 'Sessions');
   String get savedHosts => _t('已保存的主机', 'Saved hosts');
   String get connected => _t('已连接', 'Connected');
   String get quickConnect => _t('临时连接', 'Quick Connect');
-  String get openSession => _t('新建会话', 'New Session');
   String get emptyTitle => _t('从第一台主机开始', 'Start with your first host');
   String get loadHostsFailed => _t('读取主机失败', 'Failed to load hosts');
   String get saveFailed => _t('保存失败，请重试', 'Failed to save');
@@ -373,7 +376,8 @@ class TermxL10n {
 
   // Extra Keys Tooltips
   String get keyPaste => _t('粘贴', 'Paste');
-  String get keyFiles => _t('文件管理', 'Files');
+  String get showKeyboard => _t('显示键盘', 'Show Keyboard');
+  String get hideKeyboard => _t('隐藏键盘', 'Hide Keyboard');
   String get keyUp => _t('上', 'Up');
   String get keyDown => _t('下', 'Down');
   String get keyLeft => _t('左', 'Left');

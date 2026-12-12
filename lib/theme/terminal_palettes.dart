@@ -90,7 +90,7 @@ class TermxTerminalChrome {
 }
 
 /// All 10 curated WCAG-verified terminal palettes (1 Adaptive + 5 Dark + 4 Light).
-/// Existing enum identifiers are preserved for seamless SharedPreferences migration.
+/// Only the adaptive preset inherits the app theme.
 enum TerminalPaletteId {
   adaptive(isAdaptive: true),
   termxDark(),
@@ -115,11 +115,14 @@ enum TerminalPaletteId {
 
   TermxTerminalChrome resolveChrome(
     Brightness appBrightness, [
-    TermxColorway colorway = TermxColorway.mint,
+    TermxColorway colorway = TermxColorway.neutral,
   ]) {
     return switch (this) {
-      TerminalPaletteId.adaptive || TerminalPaletteId.termxDark =>
-        _adaptiveChrome(resolvedBrightness(appBrightness), colorway),
+      TerminalPaletteId.adaptive => _adaptiveChrome(appBrightness, colorway),
+      TerminalPaletteId.termxDark => _adaptiveChrome(
+        Brightness.dark,
+        TermxColorway.neutral,
+      ),
       TerminalPaletteId.tokyoNight => _tokyoChrome,
       TerminalPaletteId.catppuccinMocha => _mochaChrome,
       TerminalPaletteId.gruvboxDark => _gruvboxChrome,
@@ -133,7 +136,7 @@ enum TerminalPaletteId {
 
   TerminalTheme resolve(
     Brightness appBrightness, [
-    TermxColorway colorway = TermxColorway.mint,
+    TermxColorway colorway = TermxColorway.neutral,
   ]) {
     return switch (this) {
       TerminalPaletteId.adaptive || TerminalPaletteId.termxDark => _shellTheme(
@@ -168,7 +171,7 @@ TerminalTheme _shellTheme(TermxTerminalChrome chrome) {
     red: chrome.err,
     green: chrome.user,
     yellow: chrome.warn,
-    blue: base.blue,
+    blue: chrome.path,
     magenta: base.magenta,
     cyan: base.cyan,
     white: base.white,
@@ -193,15 +196,15 @@ TermxTerminalChrome _adaptiveChrome(
   final palette = TermxPalette.resolve(brightness, colorway);
   return TermxTerminalChrome(
     brightness: brightness,
-    bg: palette.isDark ? palette.palDkBg : palette.palLtBg,
+    bg: palette.bg,
     ink: palette.ink,
     muted: palette.ink3,
     user: palette.okInk,
-    path: palette.accent,
+    path: palette.path,
     warn: palette.warn,
     err: palette.danger,
     accent: palette.accent,
-    dock: palette.isDark ? palette.palDkBg : palette.palLtBg,
+    dock: palette.bg,
     key: palette.bg,
     dockActive: palette.accentSoft,
     line: palette.hairline,

@@ -8,117 +8,60 @@ export 'termx_tokens.dart';
 /// Semantic colors shared across app surfaces, controls, and adaptive terminals.
 @immutable
 class TermxPalette extends ThemeExtension<TermxPalette> {
-  const TermxPalette({
+  const TermxPalette._({
     required this.brightness,
     required this.colorway,
     required this.bg,
     required this.card,
-    required this.cardIdle,
-    required this.sheetBg,
-    required this.sheetGroup,
-    required this.sheetInput,
-    required this.chipBg,
     required this.hairline,
-    required this.outline,
-    required this.scrim,
     required this.ink,
-    required this.ink2,
     required this.ink3,
-    required this.placeholder,
     required this.accent,
-    required this.accentSoft,
-    required this.toastAct,
-    required this.palLtBg,
-    required this.palLtUser,
-    required this.palLtAccent,
-    required this.palDkBg,
-    required this.palDkUser,
-    required this.palDkAccent,
-    required this.btnPrimaryBg,
-    required this.btnPrimaryInk,
-    required this.btnBg,
-    required this.segBg,
-    required this.segThumb,
-    required this.toggleOff,
+    required this.path,
     required this.live,
-    required this.liveSoft,
-    required this.okInk,
     required this.warn,
-    required this.warnSoft,
     required this.danger,
-    required this.onDanger,
-    required this.dangerSoft,
-    required this.heroBg,
-    required this.heroInk,
-    required this.heroMuted,
-    required this.heroPath,
-    required this.heroOk,
-    required this.heroCur,
-    required this.heroLine,
-    required this.heroRing,
-    required this.cardRingColor,
-    required this.floatShadowColor,
   });
 
   final Brightness brightness;
   final TermxColorway colorway;
-
   final Color bg;
   final Color card;
-  final Color cardIdle;
-  final Color sheetBg;
-  final Color sheetGroup;
-  final Color sheetInput;
-  final Color chipBg;
   final Color hairline;
-  final Color outline;
-  final Color scrim;
   final Color ink;
-  final Color ink2;
   final Color ink3;
-  final Color placeholder;
-
   final Color accent;
-  final Color accentSoft;
-  final Color toastAct;
-
-  final Color palLtBg;
-  final Color palLtUser;
-  final Color palLtAccent;
-  final Color palDkBg;
-  final Color palDkUser;
-  final Color palDkAccent;
-
-  final Color btnPrimaryBg;
-  final Color btnPrimaryInk;
-  final Color btnBg;
-
-  final Color segBg;
-  final Color segThumb;
-  final Color toggleOff;
-
+  final Color path;
   final Color live;
-  final Color liveSoft;
-  final Color okInk;
   final Color warn;
-  final Color warnSoft;
   final Color danger;
-  final Color onDanger;
-  final Color dangerSoft;
-
-  final Color heroBg;
-  final Color heroInk;
-  final Color heroMuted;
-  final Color heroPath;
-  final Color heroOk;
-  final Color heroCur;
-  final Color heroLine;
-  final Color heroRing;
-
-  final Color cardRingColor;
-  final Color floatShadowColor;
 
   bool get isDark => brightness == Brightness.dark;
+  Color get ink2 => Color.lerp(ink3, ink, .46)!;
+  Color get outline => Color.lerp(ink3, bg, .23)!;
+  Color get placeholder => ink3;
+  Color get cardIdle => card;
+  Color get sheetBg => bg;
+  Color get sheetGroup => card;
+  Color get sheetInput => bg;
+  Color get chipBg => Color.lerp(card, ink, .06)!;
+  Color get btnBg => card;
+  Color get btnPrimaryBg => accent;
+  Color get btnPrimaryInk => bg;
+  Color get segBg => bg;
+  Color get segThumb => card;
+  Color get toggleOff => outline;
+  Color get okInk => live;
+  Color get onDanger => bg;
+  Color get toastAct => bg;
+  Color get cardRingColor => hairline;
+  Color get scrim => Colors.black.withValues(alpha: isDark ? .62 : .36);
+  Color get floatShadowColor =>
+      Colors.black.withValues(alpha: isDark ? .4 : .12);
+  Color get accentSoft => Color.lerp(card, accent, isDark ? .12 : .04)!;
+  Color get liveSoft => Color.lerp(card, live, .08)!;
+  Color get dangerSoft => Color.lerp(card, danger, .08)!;
+  Color get warnSoft => Color.lerp(card, warn, .08)!;
 
   Color get switchThumb => const Color(0xFFFFFFFF);
   Color get palSplitDivider => hairline;
@@ -143,113 +86,98 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
   Border get cardBorder => Border.all(color: cardRingColor, width: 1);
   Border get hairlineBorder => Border.all(color: hairline, width: 1);
 
-  static TermxPalette _create(Brightness brightness, TermxColorway colorway) {
-    final dark = brightness == Brightness.dark;
-    final (lightAccent, darkAccent) = switch (colorway) {
-      TermxColorway.mint => (const Color(0xFF13743E), const Color(0xFF22C55E)),
-      TermxColorway.sky => (const Color(0xFF285EB0), const Color(0xFF9EBFFF)),
-      TermxColorway.iris => (const Color(0xFF6350A6), const Color(0xFFCCBFFF)),
-    };
-    final accent = dark ? darkAccent : lightAccent;
-    final bg = dark ? const Color(0xFF17191B) : const Color(0xFFFAFAFA);
-    final card = dark ? const Color(0xFF202326) : const Color(0xFFFFFFFF);
-    final mutedSurface = dark
-        ? const Color(0xFF292B2F)
-        : const Color(0xFFF0F1F2);
-    final ink = dark ? const Color(0xFFF1F2F3) : const Color(0xFF202225);
-    final ink2 = dark ? const Color(0xFFC3C7C9) : const Color(0xFF4D5154);
-    final ink3 = dark ? const Color(0xFFA8ADB0) : const Color(0xFF5E6264);
-    final line = dark ? const Color(0xFF35393D) : const Color(0xFFDDDFE1);
-    final outline = dark ? const Color(0xFF777C80) : const Color(0xFF82858A);
-    final accentSoft = Color.alphaBlend(
-      accent.withValues(alpha: dark ? .15 : .09),
-      card,
-    );
-    final live = dark ? const Color(0xFF8CCC9D) : const Color(0xFF397750);
-    final warn = dark ? const Color(0xFFF2BC77) : const Color(0xFF8C4C13);
-    final danger = dark ? const Color(0xFFFFA2A5) : const Color(0xFFAC293D);
-    final onSolid = dark ? const Color(0xFF151719) : Colors.white;
-    const terminalLight = Color(0xFFFFFFFF);
-    const terminalDark = Color(0xFF101214);
-
-    return TermxPalette(
-      brightness: brightness,
-      colorway: colorway,
-      bg: bg,
-      card: card,
-      cardIdle: mutedSurface,
-      sheetBg: bg,
-      sheetGroup: card,
-      sheetInput: mutedSurface,
-      chipBg: mutedSurface,
-      hairline: line,
-      outline: outline,
-      scrim: dark ? const Color(0xA0000000) : const Color(0x6617191B),
-      ink: ink,
-      ink2: ink2,
-      ink3: ink3,
-      placeholder: ink3,
-      accent: accent,
-      accentSoft: accentSoft,
-      toastAct: dark ? lightAccent : darkAccent,
-      palLtBg: terminalLight,
-      palLtUser: const Color(0xFF397750),
-      palLtAccent: lightAccent,
-      palDkBg: terminalDark,
-      palDkUser: const Color(0xFF8CCC9D),
-      palDkAccent: darkAccent,
-      btnPrimaryBg: ink,
-      btnPrimaryInk: bg,
-      btnBg: mutedSurface,
-      segBg: mutedSurface,
-      segThumb: card,
-      toggleOff: dark ? const Color(0xFF72777C) : const Color(0xFF717572),
-      live: live,
-      liveSoft: Color.alphaBlend(live.withValues(alpha: .13), card),
-      okInk: live,
-      warn: warn,
-      warnSoft: Color.alphaBlend(warn.withValues(alpha: .13), card),
-      danger: danger,
-      onDanger: onSolid,
-      dangerSoft: Color.alphaBlend(danger.withValues(alpha: .10), card),
-      heroBg: const Color(0xFF202326),
-      heroInk: const Color(0xFFF1F2F3),
-      heroMuted: const Color(0xFFBEC2C4),
-      heroPath: darkAccent,
-      heroCur: darkAccent,
-      heroOk: const Color(0xFF8CCC9D),
-      heroLine: const Color(0xFF3D4246),
-      heroRing: const Color(0xFF363A3D),
-      cardRingColor: line,
-      floatShadowColor: dark
-          ? const Color(0x66000000)
-          : const Color(0x2417191B),
-    );
-  }
-
-  static final lightIris = _create(Brightness.light, TermxColorway.iris);
-  static final darkIris = _create(Brightness.dark, TermxColorway.iris);
-  static final lightSky = _create(Brightness.light, TermxColorway.sky);
-  static final darkSky = _create(Brightness.dark, TermxColorway.sky);
-  static final lightMint = _create(Brightness.light, TermxColorway.mint);
-  static final darkMint = _create(Brightness.dark, TermxColorway.mint);
-
   static TermxPalette resolve(Brightness brightness, TermxColorway colorway) =>
-      switch ((brightness == Brightness.dark, colorway)) {
-        (false, TermxColorway.iris) => lightIris,
-        (true, TermxColorway.iris) => darkIris,
-        (false, TermxColorway.sky) => lightSky,
-        (true, TermxColorway.sky) => darkSky,
-        (false, TermxColorway.mint) => lightMint,
-        (true, TermxColorway.mint) => darkMint,
+      switch ((brightness, colorway)) {
+        (Brightness.dark, TermxColorway.neutral) => const TermxPalette._(
+          brightness: Brightness.dark,
+          colorway: TermxColorway.neutral,
+          bg: Color(0xFF101011),
+          card: Color(0xFF1D1D1F),
+          hairline: Color(0xFF323235),
+          ink: Color(0xFFE0E0E1),
+          ink3: Color(0xFFA0A0A6),
+          accent: Color(0xFFF5F5F6),
+          path: Color(0xFFA9BDD4),
+          live: Color(0xFF97CCBE),
+          warn: Color(0xFFF2BE6B),
+          danger: Color(0xFFFF8C89),
+        ),
+        (Brightness.dark, TermxColorway.marine) => const TermxPalette._(
+          brightness: Brightness.dark,
+          colorway: TermxColorway.marine,
+          bg: Color(0xFF081D2B),
+          card: Color(0xFF102D40),
+          hairline: Color(0xFF244458),
+          ink: Color(0xFFDDECF4),
+          ink3: Color(0xFF98B3C4),
+          accent: Color(0xFF67D7F8),
+          path: Color(0xFFA3C8FF),
+          live: Color(0xFFA0DBBA),
+          warn: Color(0xFFFFD37D),
+          danger: Color(0xFFFF9497),
+        ),
+        (Brightness.dark, TermxColorway.earth) => const TermxPalette._(
+          brightness: Brightness.dark,
+          colorway: TermxColorway.earth,
+          bg: Color(0xFF211B19),
+          card: Color(0xFF302824),
+          hairline: Color(0xFF493B34),
+          ink: Color(0xFFEEE1D6),
+          ink3: Color(0xFFBCA99E),
+          accent: Color(0xFFF2AE79),
+          path: Color(0xFFC6BADD),
+          live: Color(0xFFB9D2A2),
+          warn: Color(0xFFF7D46D),
+          danger: Color(0xFFFF9690),
+        ),
+        (Brightness.light, TermxColorway.neutral) => const TermxPalette._(
+          brightness: Brightness.light,
+          colorway: TermxColorway.neutral,
+          bg: Color(0xFFFDFDFE),
+          card: Color(0xFFEEF1F5),
+          hairline: Color(0xFFDDE1E8),
+          ink: Color(0xFF1D222A),
+          ink3: Color(0xFF586374),
+          accent: Color(0xFF234ECB),
+          path: Color(0xFF455C88),
+          live: Color(0xFF12674F),
+          warn: Color(0xFF8C5200),
+          danger: Color(0xFFB42742),
+        ),
+        (Brightness.light, TermxColorway.earth) => const TermxPalette._(
+          brightness: Brightness.light,
+          colorway: TermxColorway.earth,
+          bg: Color(0xFFF8F1E3),
+          card: Color(0xFFEFE4CF),
+          hairline: Color(0xFFDCD0BA),
+          ink: Color(0xFF332C26),
+          ink3: Color(0xFF685E51),
+          accent: Color(0xFF604029),
+          path: Color(0xFF62537C),
+          live: Color(0xFF32684D),
+          warn: Color(0xFF835000),
+          danger: Color(0xFFA21338),
+        ),
+        (Brightness.light, TermxColorway.marine) => const TermxPalette._(
+          brightness: Brightness.light,
+          colorway: TermxColorway.marine,
+          bg: Color(0xFFEFF5F7),
+          card: Color(0xFFE0EBF0),
+          hairline: Color(0xFFC9D8E0),
+          ink: Color(0xFF172E3A),
+          ink3: Color(0xFF465E6C),
+          accent: Color(0xFF006483),
+          path: Color(0xFF375789),
+          live: Color(0xFF25624E),
+          warn: Color(0xFF884903),
+          danger: Color(0xFFA82136),
+        ),
       };
 
   static TermxPalette of(BuildContext context) {
-    final extension = Theme.of(context).extension<TermxPalette>();
-    if (extension != null) return extension;
-    return Theme.of(context).brightness == Brightness.dark
-        ? darkMint
-        : lightMint;
+    final theme = Theme.of(context);
+    return theme.extension<TermxPalette>() ??
+        resolve(theme.brightness, TermxColorway.neutral);
   }
 
   @override
@@ -257,72 +185,35 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
 
   @override
   TermxPalette lerp(covariant ThemeExtension<TermxPalette>? other, double t) {
-    if (other is! TermxPalette) return this;
-    Color c(Color a, Color b) => Color.lerp(a, b, t) ?? (t < 0.5 ? a : b);
-    return TermxPalette(
-      brightness: t < 0.5 ? brightness : other.brightness,
-      colorway: t < 0.5 ? colorway : other.colorway,
-      bg: c(bg, other.bg),
-      card: c(card, other.card),
-      cardIdle: c(cardIdle, other.cardIdle),
-      sheetBg: c(sheetBg, other.sheetBg),
-      sheetGroup: c(sheetGroup, other.sheetGroup),
-      sheetInput: c(sheetInput, other.sheetInput),
-      chipBg: c(chipBg, other.chipBg),
-      hairline: c(hairline, other.hairline),
-      outline: c(outline, other.outline),
-      scrim: c(scrim, other.scrim),
-      ink: c(ink, other.ink),
-      ink2: c(ink2, other.ink2),
-      ink3: c(ink3, other.ink3),
-      placeholder: c(placeholder, other.placeholder),
-      accent: c(accent, other.accent),
-      accentSoft: c(accentSoft, other.accentSoft),
-      toastAct: c(toastAct, other.toastAct),
-      palLtBg: c(palLtBg, other.palLtBg),
-      palLtUser: c(palLtUser, other.palLtUser),
-      palLtAccent: c(palLtAccent, other.palLtAccent),
-      palDkBg: c(palDkBg, other.palDkBg),
-      palDkUser: c(palDkUser, other.palDkUser),
-      palDkAccent: c(palDkAccent, other.palDkAccent),
-      btnPrimaryBg: c(btnPrimaryBg, other.btnPrimaryBg),
-      btnPrimaryInk: c(btnPrimaryInk, other.btnPrimaryInk),
-      btnBg: c(btnBg, other.btnBg),
-      segBg: c(segBg, other.segBg),
-      segThumb: c(segThumb, other.segThumb),
-      toggleOff: c(toggleOff, other.toggleOff),
-      live: c(live, other.live),
-      liveSoft: c(liveSoft, other.liveSoft),
-      okInk: c(okInk, other.okInk),
-      warn: c(warn, other.warn),
-      warnSoft: c(warnSoft, other.warnSoft),
-      danger: c(danger, other.danger),
-      onDanger: c(onDanger, other.onDanger),
-      dangerSoft: c(dangerSoft, other.dangerSoft),
-      heroBg: c(heroBg, other.heroBg),
-      heroInk: c(heroInk, other.heroInk),
-      heroMuted: c(heroMuted, other.heroMuted),
-      heroPath: c(heroPath, other.heroPath),
-      heroOk: c(heroOk, other.heroOk),
-      heroCur: c(heroCur, other.heroCur),
-      heroLine: c(heroLine, other.heroLine),
-      heroRing: c(heroRing, other.heroRing),
-      cardRingColor: c(cardRingColor, other.cardRingColor),
-      floatShadowColor: c(floatShadowColor, other.floatShadowColor),
+    if (other is! TermxPalette || identical(this, other)) return this;
+    if (brightness != other.brightness) return t < .5 ? this : other;
+    return TermxPalette._(
+      brightness: brightness,
+      colorway: t < .5 ? colorway : other.colorway,
+      bg: Color.lerp(bg, other.bg, t)!,
+      card: Color.lerp(card, other.card, t)!,
+      hairline: Color.lerp(hairline, other.hairline, t)!,
+      ink: Color.lerp(ink, other.ink, t)!,
+      ink3: Color.lerp(ink3, other.ink3, t)!,
+      accent: Color.lerp(accent, other.accent, t)!,
+      path: Color.lerp(path, other.path, t)!,
+      live: Color.lerp(live, other.live, t)!,
+      warn: Color.lerp(warn, other.warn, t)!,
+      danger: Color.lerp(danger, other.danger, t)!,
     );
   }
 }
 
 class TermxTheme {
-  static ThemeData light([TermxColorway colorway = TermxColorway.mint]) =>
+  static ThemeData light([TermxColorway colorway = TermxColorway.neutral]) =>
       _build(TermxPalette.resolve(Brightness.light, colorway));
 
-  static ThemeData dark([TermxColorway colorway = TermxColorway.mint]) =>
+  static ThemeData dark([TermxColorway colorway = TermxColorway.neutral]) =>
       _build(TermxPalette.resolve(Brightness.dark, colorway));
 
   static SystemUiOverlayStyle overlayStyleFor(
     Brightness brightness, [
-    TermxColorway colorway = TermxColorway.mint,
+    TermxColorway colorway = TermxColorway.neutral,
   ]) {
     final palette = TermxPalette.resolve(brightness, colorway);
     final isDark = brightness == Brightness.dark;

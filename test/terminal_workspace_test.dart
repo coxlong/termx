@@ -367,7 +367,7 @@ void main() {
       ]);
       await tester.pumpWidget(_app(HostList(store: store)));
       await tester.pumpAndSettle();
-      await _tap(tester, find.text('连接').first);
+      await _tap(tester, find.text('alpha'));
       await _tap(tester, find.text('取消'));
       var view = tester.widget<TerminalView>(find.byType(TerminalView));
       final alpha = view.terminal;
@@ -413,7 +413,7 @@ void main() {
       );
 
       await _tap(tester, find.byTooltip('返回主机'));
-      await _tap(tester, find.text('连接'));
+      await _tap(tester, find.text('beta'));
       await _tap(tester, find.text('取消'));
       view = tester.widget<TerminalView>(find.byType(TerminalView));
       tester
@@ -597,21 +597,21 @@ void main() {
   });
 
   test('adaptive terminal palette follows brightness and colorway tokens', () {
-    final lightIris = TerminalPaletteId.adaptive.resolve(
+    final sandstone = TerminalPaletteId.adaptive.resolve(
       Brightness.light,
-      TermxColorway.iris,
+      TermxColorway.earth,
     );
-    final darkIris = TerminalPaletteId.adaptive.resolve(
+    final hojicha = TerminalPaletteId.adaptive.resolve(
       Brightness.dark,
-      TermxColorway.iris,
+      TermxColorway.earth,
     );
-    final lightSky = TerminalPaletteId.adaptive.resolveChrome(
+    final seaMist = TerminalPaletteId.adaptive.resolveChrome(
       Brightness.light,
-      TermxColorway.sky,
+      TermxColorway.marine,
     );
-    final darkMint = TerminalPaletteId.adaptive.resolveChrome(
+    final silver = TerminalPaletteId.adaptive.resolveChrome(
       Brightness.dark,
-      TermxColorway.mint,
+      TermxColorway.neutral,
     );
     expect(TerminalPaletteId.values.length, 10);
     expect(
@@ -622,15 +622,15 @@ void main() {
       TerminalPaletteId.adaptive.resolvedBrightness(Brightness.dark),
       Brightness.dark,
     );
-    expect(lightIris.background.computeLuminance(), greaterThan(0.8));
-    expect(darkIris.background.computeLuminance(), lessThan(0.1));
-    expect(lightSky.accent, TermxPalette.lightSky.accent);
-    expect(darkMint.accent, const Color(0xFF22C55E));
-    expect(const AppSettings().colorway, TermxColorway.mint);
+    expect(sandstone.background.computeLuminance(), greaterThan(0.8));
+    expect(hojicha.background.computeLuminance(), lessThan(0.1));
+    expect(seaMist.accent, TermxPalette.resolve(Brightness.light, TermxColorway.marine).accent);
+    expect(silver.accent, const Color(0xFFF5F5F6));
+    expect(const AppSettings().colorway, TermxColorway.neutral);
     final light = TerminalPaletteId.adaptive.resolve(Brightness.light);
     final dark = TerminalPaletteId.adaptive.resolve(Brightness.dark);
-    expect(light.cursor, const Color(0xFF13743E));
-    expect(dark.cursor, const Color(0xFF22C55E));
+    expect(light.cursor, const Color(0xFF234ECB));
+    expect(dark.cursor, const Color(0xFFF5F5F6));
   });
 
   testWidgets('the host editor persists the tmux default', (tester) async {
@@ -652,7 +652,7 @@ void main() {
     await tester.pumpWidget(_app(HostList(store: store)));
     await tester.pumpAndSettle();
 
-    await _tap(tester, find.text('连接').first);
+    await _tap(tester, find.text('alpha'));
     await _tap(tester, find.text('取消'));
     final firstView = tester.widget<TerminalView>(find.byType(TerminalView));
     expect(firstView.keyboardType, TextInputType.text);
@@ -672,7 +672,7 @@ void main() {
     await _tap(tester, find.byTooltip('返回主机'));
     expect(find.text('termx-2'), findsWidgets);
 
-    await _tap(tester, find.text('连接'));
+    await _tap(tester, find.text('beta'));
     await _tap(tester, find.text('取消'));
     expect(find.text('SSH'), findsOneWidget);
 
@@ -716,32 +716,42 @@ void main() {
 
       await _tap(tester, find.byTooltip('设置'));
       expect(find.text('外观'), findsOneWidget);
-      expect(find.text('主题色'), findsOneWidget);
+      expect(find.text('应用主题'), findsOneWidget);
       expect(find.text('语言'), findsOneWidget);
-      expect(find.text('薰衣草'), findsOneWidget);
-      expect(find.text('晴空'), findsOneWidget);
-      expect(find.text('翠绿'), findsOneWidget);
+      expect(find.text('焙茶'), findsOneWidget);
+      expect(find.text('海雾'), findsOneWidget);
+      expect(find.text('银盐'), findsOneWidget);
 
-      // Switch to Light + Sky
+      for (final (name, family, mode) in [
+        ('白瓷', TermxColorway.neutral, ThemeMode.light),
+        ('焙茶', TermxColorway.earth, ThemeMode.dark),
+        ('砂岩', TermxColorway.earth, ThemeMode.light),
+        ('深潜', TermxColorway.marine, ThemeMode.dark),
+      ]) {
+        await _tap(tester, find.text(name));
+        expect(settings.settings.colorway, family);
+        expect(settings.settings.themeMode, mode);
+      }
+      // Switch to Sea mist
       await _tap(tester, find.text('浅色'));
-      await _tap(tester, find.text('晴空'));
+      await _tap(tester, find.text('海雾'));
       expect(settings.settings.themeMode, ThemeMode.light);
-      expect(settings.settings.colorway, TermxColorway.sky);
+      expect(settings.settings.colorway, TermxColorway.marine);
       var scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
       expect(
         TermxPalette.of(tester.element(find.byWidget(scaffold))).accent,
-        TermxPalette.lightSky.accent,
+        TermxPalette.resolve(Brightness.light, TermxColorway.marine).accent,
       );
 
-      // Switch to Dark + Mint
+      // Switch to Silver
       await _tap(tester, find.text('深色'));
-      await _tap(tester, find.text('翠绿'));
+      await _tap(tester, find.text('银盐'));
       expect(settings.settings.themeMode, ThemeMode.dark);
-      expect(settings.settings.colorway, TermxColorway.mint);
+      expect(settings.settings.colorway, TermxColorway.neutral);
       scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
       expect(
         TermxPalette.of(tester.element(find.byWidget(scaffold))).bg,
-        TermxPalette.darkMint.bg,
+        TermxPalette.resolve(Brightness.dark, TermxColorway.neutral).bg,
       );
 
       // Switch live to English
@@ -749,24 +759,24 @@ void main() {
       expect(settings.settings.language, TermxLanguage.en);
       expect(find.text('Settings'), findsOneWidget);
       expect(find.text('Appearance'), findsOneWidget);
-      expect(find.text('Iris'), findsOneWidget);
-      expect(find.text('Sky'), findsOneWidget);
-      expect(find.text('Green'), findsOneWidget);
+      expect(find.text('Hojicha'), findsOneWidget);
+      expect(find.text('Sea mist'), findsOneWidget);
+      expect(find.text('Silver'), findsOneWidget);
       expect(find.text('Terminal Theme'), findsOneWidget);
 
       await _tap(tester, find.byTooltip('Close'));
       expect(find.text('Quick Connect'), findsOneWidget);
-      expect(find.text('Connect'), findsOneWidget);
+      expect(find.text('prod-sg'), findsOneWidget);
     },
   );
 
-  testWidgets('docked ExtraKeysBar supports main-style keys, modifiers, Paste, and SFTP folder shortcut', (
+  testWidgets('docked ExtraKeysBar supports main-style keys, modifiers, Paste, and keyboard toggle', (
     tester,
   ) async {
     final controller = VirtualKeyboardController();
     final sentKeys = <TerminalKey>[];
     final sentText = <String>[];
-    var sftpOpened = false;
+    var keyboardToggled = false;
     var pasteCount = 0;
 
     await tester.pumpWidget(
@@ -777,7 +787,7 @@ void main() {
             enabled: true,
             hapticsEnabled: false,
             onPaste: () => pasteCount++,
-            onOpenSftp: () => sftpOpened = true,
+            onToggleKeyboard: () => keyboardToggled = true,
             onSendKey: sentKeys.add,
             onSendText: sentText.add,
           ),
@@ -785,8 +795,7 @@ void main() {
       ),
     );
 
-    expect(find.byTooltip('文件管理'), findsOneWidget);
-    expect(find.byTooltip('显示键盘'), findsNothing);
+    expect(find.byTooltip('显示键盘'), findsOneWidget);
     expect(find.byTooltip('收起快捷键'), findsNothing);
 
     await _tap(tester, find.text('ESC'));
@@ -798,11 +807,11 @@ void main() {
 
     await _tap(tester, find.text('^C'));
     await _tap(tester, find.byTooltip('粘贴'));
-    await _tap(tester, find.byTooltip('文件管理'));
+    await _tap(tester, find.byTooltip('显示键盘'));
     expect(sentKeys, [TerminalKey.escape, TerminalKey.arrowUp]);
     expect(sentText, ['\x03']);
     expect(pasteCount, 1);
-    expect(sftpOpened, isTrue);
+    expect(keyboardToggled, isTrue);
   });
 
   testWidgets(
@@ -1081,7 +1090,7 @@ Darwin 24.1.0
         ),
       );
       expect(canvasBoxes.first.color.a, 1.0);
-      expect(find.text('3 项'), findsOneWidget);
+      expect(find.text('SFTP · 3 项'), findsOneWidget);
       expect(find.text('config'), findsOneWidget);
       expect(find.text('docker-compose.yml'), findsOneWidget);
       expect(find.text('.git'), findsNothing);
@@ -1089,7 +1098,7 @@ Darwin 24.1.0
 
       // Eye toggle reveals dotfiles
       await _tap(tester, find.byTooltip('隐藏文件'));
-      expect(find.text('5 项'), findsOneWidget);
+      expect(find.text('SFTP · 5 项'), findsOneWidget);
       expect(find.text('.git'), findsOneWidget);
       expect(find.text('.env'), findsOneWidget);
 
@@ -1399,7 +1408,7 @@ Darwin 24.1.0
 
       final loadFuture = controller.load();
       controller.setThemeMode(ThemeMode.dark);
-      controller.setColorway(TermxColorway.sky);
+      controller.setColorway(TermxColorway.marine);
       controller.setLanguage(TermxLanguage.en);
       controller.setFontSize(15.0);
       controller.setFontSize(17.0);
@@ -1410,7 +1419,7 @@ Darwin 24.1.0
       );
       await loadFuture;
       expect(controller.settings.themeMode, ThemeMode.dark);
-      expect(controller.settings.colorway, TermxColorway.sky);
+      expect(controller.settings.colorway, TermxColorway.marine);
       expect(controller.settings.language, TermxLanguage.en);
       expect(controller.settings.fontSize, 19.0);
 
@@ -1483,7 +1492,7 @@ Darwin 24.1.0
     await tester.pumpWidget(_app(HostList(store: store)));
     await tester.pumpAndSettle();
 
-    await _tap(tester, find.text('连接'));
+    await _tap(tester, find.text('alpha'));
     await _tap(tester, find.text('取消'));
     expect(find.text('alpha'), findsWidgets);
 
@@ -1560,7 +1569,7 @@ Darwin 24.1.0
       final store = _HostStore([_host('alpha')])..failToForgetPassword = true;
       await tester.pumpWidget(_app(HostList(store: store)));
       await tester.pumpAndSettle();
-      await _tap(tester, find.text('连接'));
+      await _tap(tester, find.text('alpha'));
       await _tap(tester, find.text('取消'));
       await _tap(tester, find.byTooltip('返回主机'));
       await tester.longPress(find.text('alpha').last);
@@ -1606,7 +1615,7 @@ Darwin 24.1.0
         ),
       );
       await tester.pumpAndSettle();
-      await _tap(tester, find.text('连接').first);
+      await _tap(tester, find.text('alpha'));
       await _tap(tester, find.text('取消'));
       final alpha = tester.widget<TerminalView>(find.byType(TerminalView));
       alpha.focusNode!.requestFocus();
@@ -1622,7 +1631,7 @@ Darwin 24.1.0
 
       await _tap(tester, find.byTooltip('返回主机'));
       alpha.terminal.onClipboardStore!('c', 'host list');
-      await _tap(tester, find.text('连接').first);
+      await _tap(tester, find.text('bravo'));
       await _tap(tester, find.text('取消'));
       alpha.terminal.onClipboardStore!('c', 'hidden tab');
       final bravo = tester
@@ -1848,7 +1857,7 @@ Darwin 24.1.0
       settingsController: settings,
     ));
     await tester.pumpAndSettle();
-    await _tap(tester, find.text('Connect'));
+    await _tap(tester, find.text('with-a-long-hostname-for-compact-terminal'));
     await _tap(tester, find.text('Cancel'));
     final console = find.byType(TerminalView);
     final terminal = tester.widget<TerminalView>(console).terminal;
@@ -1866,6 +1875,13 @@ Darwin 24.1.0
       final padding = tester.widget<TerminalView>(console).padding as EdgeInsets;
       expect(padding.left + padding.right, 16);
       expect(find.byTooltip('More').hitTestable(), findsOneWidget);
+      final files = find.byTooltip('Files').hitTestable();
+      final fileButton = tester.getRect(files);
+      settings.setShowExtraKeys(false);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(files), fileButton);
+      settings.setShowExtraKeys(true);
+      await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     }
   });
@@ -2192,9 +2208,12 @@ docker0 99999999 99999999
     final gruvbox = TerminalPaletteId.gruvboxDark.resolveChrome(Brightness.dark);
     expect(gruvbox.onAccent, gruvbox.bg);
 
-    // Accent choices share the same neutral surfaces and readable text.
-    expect(TermxPalette.darkSky.bg, TermxPalette.darkIris.bg);
-    expect(TermxPalette.darkMint.ink2, TermxPalette.darkIris.ink2);
+    final surfaces = {
+      for (final b in Brightness.values)
+        for (final c in TermxColorway.values) TermxPalette.resolve(b, c).bg,
+    };
+    expect(surfaces, hasLength(6));
+    expect(const AppSettings().terminalPalette, TerminalPaletteId.adaptive);
     for (final b in Brightness.values) {
       for (final c in TermxColorway.values) {
         final p = TermxPalette.resolve(b, c);
@@ -2304,7 +2323,7 @@ docker0 99999999 99999999
       await _tap(tester, find.byTooltip('关闭'));
 
       // Enter terminal (dark Tokyo Night) and open Workspace More -> dark sheet!
-      await _tap(tester, find.text('连接'));
+      await _tap(tester, find.text('night-box'));
       await _tap(tester, find.text('取消'));
       await _tap(tester, find.byTooltip('更多'));
       final moreCtx = tester.element(find.text('会话菜单'));

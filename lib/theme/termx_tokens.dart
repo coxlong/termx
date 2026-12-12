@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Accent options for the shared light and dark surfaces.
-enum TermxColorway { iris, sky, mint }
+/// Each family has a light and dark theme for system appearance changes.
+enum TermxColorway { neutral, marine, earth }
 
 /// 4px spatial rhythm & global alignment spine.
 abstract final class TermxSpacing {
@@ -88,7 +88,6 @@ abstract final class TermxSizes {
   static const double touchMin = 36;
   static const double dockKey = 34;
   static const double extraKeyH = 44;
-  static const double extraKeyMinW = 42;
   static const double switchW = 46;
   static const double switchH = 28;
   static const double switchThumb = 22;
@@ -114,7 +113,7 @@ abstract final class TermxSizes {
   static const double iconLg = 24;
   static const double iconXl = 36;
   static const double logoFooter = 18;
-  static const double logoHome = 28;
+  static const double logoHome = 32;
   static const double emptyLogo = 76;
   static const double spinnerSm = 24;
   static const double spinnerLg = 40;

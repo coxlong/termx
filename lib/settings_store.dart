@@ -11,9 +11,9 @@ import 'theme/termx_tokens.dart';
 class AppSettings {
   const AppSettings({
     this.themeMode = ThemeMode.system,
-    this.colorway = TermxColorway.mint,
+    this.colorway = TermxColorway.neutral,
     this.language = TermxLanguage.system,
-    this.terminalPalette = TerminalPaletteId.termxDark,
+    this.terminalPalette = TerminalPaletteId.adaptive,
     this.fontSize = 13.5,
     this.hapticFeedback = true,
     this.showExtraKeys = true,
@@ -79,9 +79,9 @@ class SettingsController extends ChangeNotifier {
   }) : _settings = initial;
 
   static const _themeModeKey = 'termx.settings.themeMode';
-  static const _colorwayKey = 'termx.settings.colorway';
+  static const _colorwayKey = 'termx.settings.themeFamily';
   static const _languageKey = 'termx.settings.language';
-  static const _paletteKey = 'termx.settings.terminalPalette';
+  static const _paletteKey = 'termx.settings.ansiPalette';
   static const _fontSizeKey = 'termx.settings.fontSize';
   static const _hapticKey = 'termx.settings.hapticFeedback';
   static const _extraKeysKey = 'termx.settings.showExtraKeys';

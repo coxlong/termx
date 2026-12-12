@@ -236,9 +236,9 @@ class _LogTailSheetState extends State<LogTailSheet> {
           Container(
             height: TermxSizes.previewMaxH,
             decoration: BoxDecoration(
-              color: palette.heroBg,
+              color: palette.bg,
               borderRadius: TermxRadius.brMd,
-              border: Border.all(color: palette.heroRing),
+              border: Border.all(color: palette.hairline),
             ),
             child: text.isEmpty && !_ended
                 ? Center(
@@ -258,7 +258,7 @@ class _LogTailSheetState extends State<LogTailSheet> {
                           Text(
                             l10n.sftpWaitingForLogs,
                             style: TermxTypography.mono(
-                              color: palette.heroMuted,
+                              color: palette.ink3,
                             ),
                           ),
                       ],
@@ -273,7 +273,7 @@ class _LogTailSheetState extends State<LogTailSheet> {
                         text,
                         style: TermxTypography.mono(
                           height: TermxTypography.lhProse,
-                          color: palette.heroInk,
+                          color: palette.ink,
                         ),
                       ),
                     ),

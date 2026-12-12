@@ -35,7 +35,7 @@ class WorkspaceTabSnapshot {
     required this.isActive,
     required this.isConnected,
     required this.isConnecting,
-    required this.previewLines,
+    required this.latestLine,
     this.remoteTitle,
   });
 
@@ -45,12 +45,10 @@ class WorkspaceTabSnapshot {
   final bool isActive;
   final bool isConnected;
   final bool isConnecting;
-  final List<String> previewLines;
+  final String latestLine;
   final String? remoteTitle;
 
   String get sessionLabel => remoteTitle ?? tmuxSession ?? 'SSH';
-  String get latestLine =>
-      previewLines.isNotEmpty ? previewLines.last : host.address;
 }
 
 class TerminalWorkspace extends StatefulWidget {
@@ -216,7 +214,7 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
         isConnecting:
             tab.status == TerminalPaneStatus.connecting ||
             tab.status == TerminalPaneStatus.preparing,
-        previewLines: tab.pane.currentState?.extractPreviewLines() ?? const [],
+        latestLine: tab.pane.currentState?.latestOutput ?? tab.host.address,
         remoteTitle: tab.remoteTitle,
       ),
   ];
@@ -1324,7 +1322,7 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
           height: TermxSizes.topBar,
           child: Row(
             children: [
-              action(Icons.arrow_back_rounded, l10n.backToHosts, () {
+              action(Icons.chevron_left_rounded, l10n.backToHosts, () {
                 _active?.pane.currentState?.closeSoftKeyboard();
                 widget.onShowHosts();
               }),
@@ -1333,12 +1331,11 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                     ? const SizedBox.shrink()
                     : _buildSessionSelector(chrome, active, shellLabel),
               ),
-              if (!widget.settingsController.settings.showExtraKeys)
-                action(
-                  Icons.folder_outlined,
-                  l10n.fileManager,
-                  active == null ? null : () => _setPane(_WorkspacePane.sftp),
-                ),
+              action(
+                Icons.folder_outlined,
+                l10n.fileManager,
+                active == null ? null : () => _setPane(_WorkspacePane.sftp),
+              ),
               action(
                 Icons.add_rounded,
                 l10n.newSession,
@@ -1441,26 +1438,34 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                 ),
                 const SizedBox(width: TermxSpacing.s15),
               ],
-              Flexible(
-                flex: 3,
-                child: Text(
-                  active.host.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TermxTypography.body(
-                    chrome.chrome,
-                    weight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              const SizedBox(width: TermxSpacing.s2),
-              Flexible(
-                flex: 2,
-                child: Text(
-                  active.sessionLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TermxTypography.mono(color: chrome.chromeMuted),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        active.host.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TermxTypography.body(
+                          chrome.chrome,
+                          weight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    Flexible(
+                      child: Text(
+                        active.sessionLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TermxTypography.mono(
+                          color: chrome.chromeMuted,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               Icon(
@@ -1544,7 +1549,6 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                             _pane == _WorkspacePane.term &&
                             tab == active,
                         keepConnectionActive: widget.isVisible && tab == active,
-                        onOpenSftp: () => _setPane(_WorkspacePane.sftp),
                         onStatusChanged: (status) =>
                             _onPaneStatusChanged(tab, status),
                         onTitleChanged: (title) {

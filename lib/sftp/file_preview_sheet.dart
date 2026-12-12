@@ -453,9 +453,9 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
         return Container(
           padding: TermxSpacing.compactCardPadding,
           decoration: BoxDecoration(
-            color: palette.heroBg,
+            color: palette.bg,
             borderRadius: TermxRadius.brMd,
-            border: Border.all(color: palette.heroRing),
+            border: Border.all(color: palette.hairline),
           ),
           child: TextField(
             controller: _editor,
@@ -467,10 +467,10 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
             smartQuotesType: SmartQuotesType.disabled,
             smartDashesType: SmartDashesType.disabled,
             keyboardAppearance: Brightness.dark,
-            cursorColor: palette.heroCur,
+            cursorColor: palette.accent,
             style: TermxTypography.mono(
               height: TermxTypography.lhProse,
-              color: palette.heroInk,
+              color: palette.ink,
             ),
             decoration: const InputDecoration(
               border: InputBorder.none,
@@ -502,9 +502,9 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
               maxHeight: TermxSizes.previewMaxH,
             ),
             decoration: BoxDecoration(
-              color: palette.heroBg,
+              color: palette.bg,
               borderRadius: TermxRadius.brMd,
-              border: Border.all(color: palette.heroRing),
+              border: Border.all(color: palette.hairline),
             ),
             child: SingleChildScrollView(
               padding: TermxSpacing.compactCardPadding,
@@ -516,7 +516,7 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
                       gutterText,
                       style: TermxTypography.mono(
                         height: TermxTypography.lhProse,
-                        color: palette.heroMuted,
+                        color: palette.ink3,
                         tabular: true,
                       ),
                     ),
@@ -529,7 +529,7 @@ class _FilePreviewSheetState extends State<_FilePreviewSheet> {
                         codeText,
                         style: TermxTypography.mono(
                           height: TermxTypography.lhProse,
-                          color: palette.heroInk,
+                          color: palette.ink,
                         ),
                       ),
                     ),

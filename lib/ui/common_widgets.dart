@@ -632,11 +632,51 @@ class TermxLogoMark extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) => Icon(
-    Icons.terminal_rounded,
-    size: size,
-    color: TermxPalette.of(context).ink,
-  );
+  Widget build(BuildContext context) {
+    final palette = TermxPalette.of(context);
+    return CustomPaint(
+      size: Size.square(size),
+      painter: _PromptMark(palette.ink, palette.accent),
+    );
+  }
+}
+
+class _PromptMark extends CustomPainter {
+  const _PromptMark(this.ink, this.accent);
+
+  final Color ink;
+  final Color accent;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 64, size.height / 64);
+    final prompt = Path()
+      ..moveTo(3, 10)
+      ..lineTo(23, 10)
+      ..lineTo(42, 32)
+      ..lineTo(23, 54)
+      ..lineTo(3, 54)
+      ..lineTo(22, 32)
+      ..close();
+    final cursor = Path()
+      ..moveTo(48, 10)
+      ..lineTo(64, 10)
+      ..lineTo(49, 28)
+      ..lineTo(44, 28)
+      ..lineTo(38, 22)
+      ..close()
+      ..moveTo(42, 42)
+      ..lineTo(62, 42)
+      ..lineTo(62, 54)
+      ..lineTo(32, 54)
+      ..close();
+    canvas.drawPath(prompt, Paint()..color = ink);
+    canvas.drawPath(cursor, Paint()..color = accent);
+  }
+
+  @override
+  bool shouldRepaint(_PromptMark oldDelegate) =>
+      oldDelegate.ink != ink || oldDelegate.accent != accent;
 }
 
 /// Top grab handle shared by every bottom sheet.
@@ -1646,7 +1686,7 @@ class TermxSessionChip extends StatelessWidget {
                         child: Icon(
                           Icons.close_rounded,
                           size: TermxSizes.iconXs,
-                          color: isActive ? palette.btnPrimaryInk : palette.ink2,
+                          color: fg,
                         ),
                       ),
                     ),

@@ -34,7 +34,6 @@ class TerminalPane extends StatefulWidget {
     required this.tmuxSession,
     required this.isVisible,
     required this.keepConnectionActive,
-    required this.onOpenSftp,
     required this.onStatusChanged,
     required this.onCloseTab,
     required this.prompt,
@@ -58,7 +57,6 @@ class TerminalPane extends StatefulWidget {
   final String? tmuxSession;
   final bool isVisible;
   final bool keepConnectionActive;
-  final VoidCallback onOpenSftp;
   final ValueChanged<TerminalPaneStatus> onStatusChanged;
   final VoidCallback onCloseTab;
   final Future<T?> Function<T>(Future<T?> Function() show) prompt;
@@ -117,14 +115,24 @@ class TerminalPaneState extends State<TerminalPane>
       _state == TerminalPaneStatus.connected ? _connection : null;
   String? get reportedDirectory => _reportedDirectory;
 
-  List<String> extractPreviewLines({int maxLines = 3}) {
-    final result = <String>[];
-    final buf = _terminal.buffer;
-    for (var i = buf.lines.length - 1; i >= 0 && i >= buf.lines.length - _terminal.viewHeight - maxLines && result.length < maxLines; i--) {
-      final line = buf.lines[i].getText().trimRight();
-      if (line.trim().isNotEmpty) result.add(line);
+  /// Read one logical line, including continuations wrapped by the terminal.
+  String? get latestOutput {
+    final lines = _terminal.buffer.lines;
+    final first = (lines.length - _terminal.viewHeight).clamp(0, lines.length);
+    for (var end = lines.length - 1; end >= first; end--) {
+      final text = lines[end].getText().trimRight();
+      if (text.isEmpty) continue;
+      var start = end;
+      while (start > first && lines[start].isWrapped) {
+        start--;
+      }
+      final output = StringBuffer();
+      for (var i = start; i < end; i++) {
+        output.write(lines[i].getText());
+      }
+      return (output..write(text)).toString();
     }
-    return result.reversed.toList(growable: false);
+    return null;
   }
 
   void closeSoftKeyboard() {
@@ -867,7 +875,13 @@ class TerminalPaneState extends State<TerminalPane>
     chrome: chrome,
     bottomInset: bottomInset,
     onPaste: pasteClipboard,
-    onOpenSftp: widget.onOpenSftp,
+    onToggleKeyboard: () {
+      if (MediaQuery.viewInsetsOf(context).bottom > 0) {
+        closeSoftKeyboard();
+      } else {
+        _terminalViewKey.currentState?.requestKeyboard();
+      }
+    },
     onSendKey: _sendTerminalKey,
     onSendText: _sendTerminalText,
   );
