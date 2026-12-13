@@ -4,7 +4,7 @@ import '../theme/termx_theme.dart';
 import 'sftp_service.dart';
 
 class FileGlyph extends StatelessWidget {
-  const FileGlyph(this.entry, {super.key, this.size = 36});
+  const FileGlyph(this.entry, {super.key, this.size = 24});
 
   final SftpEntry entry;
   final double size;
@@ -20,14 +20,6 @@ class FileGlyph extends StatelessWidget {
       SftpEntryKind.archive => (Icons.inventory_2_outlined, p.warn),
       SftpEntryKind.file => (Icons.insert_drive_file_outlined, p.ink3),
     };
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: Color.lerp(p.card, tint, p.isDark ? .13 : .085),
-        borderRadius: TermxRadius.brSm,
-      ),
-      child: Icon(icon, size: size * .59, color: tint),
-    );
+    return Icon(icon, size: size, color: tint);
   }
 }

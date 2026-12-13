@@ -11,13 +11,15 @@ import '../l10n/termx_l10n.dart';
 import '../ssh_connection.dart';
 import '../theme/termx_theme.dart';
 import '../ui/common_widgets.dart';
+import 'document_editor.dart';
 import 'file_glyph.dart';
-import 'file_preview_sheet.dart';
+import 'file_scaffold.dart';
+import 'file_page.dart';
 import 'sftp_service.dart';
 
 enum _RemoteItemAction { folder, file, rename }
 
-enum _SftpItemAction { download, rename, copyPath, delete }
+enum _SftpItemAction { follow, download, rename, copyPath, delete }
 
 /// Full-Screen Depth-Slide SFTP Workspace: unified list (folders -> files),
 /// hidden dotfiles toggle (default OFF), native upload/download, rename/delete.
@@ -29,7 +31,7 @@ class SftpPane extends StatefulWidget {
     required this.onBackToTerminal,
     this.isConnecting = false,
     this.onReconnect,
-    this.onTailInTerminal,
+    this.onFollowLog,
     this.backendOverride,
     this.pickLocalFileOverride,
     this.saveDownloadedFileOverride,
@@ -41,7 +43,7 @@ class SftpPane extends StatefulWidget {
   final VoidCallback onBackToTerminal;
   final bool isConnecting;
   final VoidCallback? onReconnect;
-  final void Function(String remotePath)? onTailInTerminal;
+  final void Function(String remotePath)? onFollowLog;
   final SftpBackend? backendOverride;
   final ({String path, Object requestId})? requestedDirectory;
   final Future<PickedLocalFile?> Function()? pickLocalFileOverride;
@@ -519,34 +521,40 @@ class SftpPaneState extends State<SftpPane> {
         ? _currentPath
         : parentRemotePath(entry.fullPath);
     final l10n = context.l10n;
-    final result = await showTermxSheet<String>(
-      context,
-      enableDrag: false,
-      builder: (_) => _RemoteItemSheet(
-        action: action,
-        directory: directory,
-        initialName: entry?.name,
-        submit: (name, content) async {
-          if (!mounted || !identical(backend, _connectedBackend)) {
-            throw StateError('SFTP session changed');
-          }
-          final target = joinRemotePath(directory, name);
-          switch (action) {
-            case _RemoteItemAction.file:
-              await backend.createFileBytes(
-                target,
-                Uint8List.fromList(utf8.encode(content)),
-              );
-            case _RemoteItemAction.folder:
-              await backend.makeDirectory(target);
-            case _RemoteItemAction.rename:
-              if (entry!.fullPath != target) {
-                await backend.rename(entry.fullPath, target);
-              }
-          }
-        },
-      ),
+    Widget builder(BuildContext _) => _RemoteItemEditor(
+      action: action,
+      hostName: widget.host.name,
+      directory: directory,
+      initialName: entry?.name,
+      isDirectory: entry?.isDirectory ?? false,
+      submit: (name, content) async {
+        if (!mounted || !identical(backend, _connectedBackend)) {
+          throw StateError('SFTP session changed');
+        }
+        final target = joinRemotePath(directory, name);
+        switch (action) {
+          case _RemoteItemAction.file:
+            await backend.createFileBytes(
+              target,
+              Uint8List.fromList(utf8.encode(content)),
+            );
+          case _RemoteItemAction.folder:
+            await backend.makeDirectory(target);
+          case _RemoteItemAction.rename:
+            if (entry!.fullPath != target) {
+              await backend.rename(entry.fullPath, target);
+            }
+        }
+      },
     );
+    final result = action == _RemoteItemAction.file
+        ? await Navigator.of(context)
+              .push<String>(MaterialPageRoute<String>(builder: builder))
+        : await showTermxSheet<String>(
+            context,
+            enableDrag: false,
+            builder: builder,
+          );
     if (result == null || !mounted || !identical(backend, _connectedBackend)) {
       return;
     }
@@ -570,12 +578,28 @@ class SftpPaneState extends State<SftpPane> {
         return TermxSheetFrame(
           title: entry.name,
           titleLeading: FileGlyph(entry, size: 28),
-          subtitle: entry.fullPath,
+          subtitle: [
+            entry.permissions,
+            parentRemotePath(entry.fullPath),
+          ].where((v) => v.isNotEmpty).join(' · '),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               TermxSettingsGroup(
                 children: [
+                  if (entry.kind == SftpEntryKind.log &&
+                      !entry.isSpecialFile &&
+                      widget.onFollowLog != null)
+                    TermxSettingsRow(
+                      label: l10n.tailInTerminal,
+                      leading: Icon(
+                        Icons.play_arrow_rounded,
+                        size: TermxSizes.iconBar,
+                        color: sp.accent,
+                      ),
+                      onTap: () =>
+                          Navigator.pop(sheetCtx, _SftpItemAction.follow),
+                    ),
                   if (!entry.isDirectory && !entry.isSpecialFile)
                     TermxSettingsRow(
                       label: l10n.download,
@@ -624,6 +648,8 @@ class SftpPaneState extends State<SftpPane> {
       return;
     }
     switch (action) {
+      case _SftpItemAction.follow:
+        widget.onFollowLog?.call(entry.fullPath);
       case _SftpItemAction.download:
         await _downloadEntry(entry);
       case _SftpItemAction.copyPath:
@@ -676,14 +702,18 @@ class SftpPaneState extends State<SftpPane> {
     final backend = _connectedBackend;
     if (backend == null) return;
     unawaited(
-      showSftpFilePreviewSheet(
+      openSftpFile(
         context,
+        hostName: widget.host.name,
         entry: entry,
         backend: backend,
         onDownload: (entry) async {
-          if (identical(backend, _connectedBackend)) {
-            await _downloadEntry(entry);
+          if (!mounted) return;
+          if (!identical(backend, _connectedBackend)) {
+            showTermxToast(context, context.l10n.sftpNotConnected);
+            return;
           }
+          await _downloadEntry(entry);
         },
         onSaveEdited: (entry, bytes, {expectedVersion}) => _saveEditedEntry(
           backend,
@@ -691,12 +721,15 @@ class SftpPaneState extends State<SftpPane> {
           bytes,
           expectedVersion: expectedVersion,
         ),
-        onTailInTerminal: widget.onTailInTerminal == null
+        onFollowLog: widget.onFollowLog == null
             ? null
             : (e) {
-                if (identical(backend, _connectedBackend)) {
-                  widget.onTailInTerminal?.call(e.fullPath);
+                if (!mounted) return;
+                if (!identical(backend, _connectedBackend)) {
+                  showTermxToast(context, context.l10n.sftpOfflineCannotTail);
+                  return;
                 }
+                widget.onFollowLog?.call(e.fullPath);
               },
       ),
     );
@@ -1159,7 +1192,7 @@ class SftpPaneState extends State<SftpPane> {
           key: ValueKey(entry.fullPath),
           first: index == 0,
           last: index == visible.length - 1,
-          indent: 62,
+          indent: 50,
           child: _FileRow(
             entry: entry,
             onTap: () => _openEntry(entry),
@@ -1236,7 +1269,7 @@ class _FileRow extends StatelessWidget {
     final mtime = entry.modifiedLabel(l10n);
     final metaLine = [
       if (mtime.isNotEmpty) mtime,
-      if (entry.permissions.isNotEmpty) entry.permissions,
+      if (entry.sizeLabel.isNotEmpty) entry.sizeLabel,
     ].join(' · ');
 
     return InkWell(
@@ -1245,7 +1278,7 @@ class _FileRow extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: TermxSizes.fileRow),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 9, 2, 9),
+          padding: const EdgeInsets.fromLTRB(14, 8, 2, 8),
           child: Row(
             children: [
               FileGlyph(entry),
@@ -1270,10 +1303,9 @@ class _FileRow extends StatelessWidget {
                         metaLine,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TermxTypography.mono(
-                          fontSize: TermxTypography.metaSize,
-                          color: palette.ink3,
-                          tabular: true,
+                        style: TermxTypography.caption(
+                          palette.ink3,
+                          weight: FontWeight.w400,
                         ),
                       ),
                     ],
@@ -1281,11 +1313,6 @@ class _FileRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: TermxSpacing.s15),
-              if (entry.sizeLabel.isNotEmpty)
-                Text(
-                  entry.sizeLabel,
-                  style: TermxTypography.caption(palette.ink3),
-                ),
               IconButton(
                 tooltip: l10n.swipeMore,
                 icon: Icon(Icons.more_horiz_rounded, color: palette.ink3),
@@ -1405,24 +1432,28 @@ class _TransferPill extends StatelessWidget {
   }
 }
 
-class _RemoteItemSheet extends StatefulWidget {
-  const _RemoteItemSheet({
+class _RemoteItemEditor extends StatefulWidget {
+  const _RemoteItemEditor({
     required this.action,
+    required this.hostName,
+    required this.isDirectory,
     required this.directory,
     required this.submit,
     this.initialName,
   });
   final _RemoteItemAction action;
+  final String hostName;
+  final bool isDirectory;
   final String directory;
   final String? initialName;
   final Future<void> Function(String name, String content) submit;
   @override
-  State<_RemoteItemSheet> createState() => _RemoteItemSheetState();
+  State<_RemoteItemEditor> createState() => _RemoteItemEditorState();
 }
 
-class _RemoteItemSheetState extends State<_RemoteItemSheet> {
+class _RemoteItemEditorState extends State<_RemoteItemEditor> {
   late final _name = TextEditingController(text: widget.initialName);
-  final _content = TextEditingController();
+  final _content = DocumentController();
   bool _busy = false;
   String? _error;
   @override
@@ -1483,64 +1514,104 @@ class _RemoteItemSheetState extends State<_RemoteItemSheet> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final file = widget.action == _RemoteItemAction.file;
-    final title = switch (widget.action) {
-      _RemoteItemAction.folder => l10n.newFolder,
-      _RemoteItemAction.file => l10n.newTextFile,
-      _RemoteItemAction.rename => l10n.renameItem,
-    };
-    return PopScope(
-      canPop: !_busy && !file,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && !_busy) unawaited(_requestClose());
-      },
+    if (widget.action == _RemoteItemAction.file) {
+      final p = TermxPalette.of(context);
+      return PopScope<String>(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) unawaited(_requestClose());
+        },
+        child: FileScaffold(
+          title: l10n.newTextFile,
+          nameField: TextField(
+            controller: _name,
+            autofocus: true,
+            readOnly: _busy,
+            autocorrect: false,
+            enableSuggestions: false,
+            textInputAction: TextInputAction.next,
+            onSubmitted: (_) => _content.startEditing(),
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
+            style: TermxTypography.section(p.ink),
+            decoration: InputDecoration(
+              hintText: l10n.fileName,
+              isDense: true,
+              filled: false,
+              contentPadding: const EdgeInsets.only(bottom: 3),
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+            ),
+          ),
+          subtitle: '${widget.hostName} · ${widget.directory}',
+          onBack: _requestClose,
+          actions: [
+            TextButton(
+              onPressed: _busy ? null : _save,
+              child: Text(
+                l10n.create,
+                style: TermxTypography.body(p.accent, weight: FontWeight.w600),
+              ),
+            ),
+          ],
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_busy) const LinearProgressIndicator(minHeight: 2),
+              if (_error != null)
+                ColoredBox(
+                  color: p.dangerSoft,
+                  child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Text(
+                      _error!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TermxTypography.sub(p.danger),
+                    ),
+                  ),
+                ),
+              Expanded(
+                child: Semantics(
+                  label: l10n.fileContent,
+                  child: DocumentEditor(controller: _content, editable: !_busy),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    final folder = widget.action == _RemoteItemAction.folder;
+    return PopScope<String>(
+      canPop: !_busy,
       child: TermxSheetFrame(
-        title: title,
+        title: folder ? l10n.newFolder : l10n.renameItem,
         subtitle: widget.directory,
-        onClose: () => unawaited(_requestClose()),
         closeEnabled: !_busy,
         footer: TermxPrimaryButton(
-          label: widget.action == _RemoteItemAction.rename
-              ? l10n.save
-              : l10n.create,
+          label: folder ? l10n.create : l10n.save,
           onPressed: _busy ? null : _save,
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: TermxSettingsGroup(
           children: [
-            TermxSettingsGroup(
-              children: [
-                TermxFormField(
-                  label: widget.action == _RemoteItemAction.folder
-                      ? l10n.folderName
-                      : l10n.fileName,
-                  controller: _name,
-                  enabled: !_busy,
-                  errorText: _error,
-                  mono: true,
-                  autofocus: true,
-                  textInputAction: file
-                      ? TextInputAction.next
-                      : TextInputAction.done,
-                  onSubmitted: file ? null : (_) => _save(),
-                  onChanged: (_) {
-                    if (_error != null) setState(() => _error = null);
-                  },
-                ),
-                if (file)
-                  TermxFormField(
-                    label: l10n.fileContent,
-                    controller: _content,
-                    enabled: !_busy,
-                    mono: true,
-                    minLines: 4,
-                    maxLines: 8,
-                    keyboardType: TextInputType.multiline,
-                    textInputAction: TextInputAction.newline,
-                  ),
-              ],
+            TermxFormField(
+              label: folder || widget.isDirectory
+                  ? l10n.folderName
+                  : l10n.fileName,
+              controller: _name,
+              enabled: !_busy,
+              errorText: _error,
+              mono: true,
+              autofocus: true,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _save(),
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
             ),
-            if (_busy) const LinearProgressIndicator(),
           ],
         ),
       ),

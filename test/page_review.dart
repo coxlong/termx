@@ -53,14 +53,14 @@ class _PageReview {
     ),
   );
 
-  Future<void> stage(Widget body) => pump(
+  Future<void> stage(Widget body, {Locale locale = const Locale('zh')}) => pump(
     MaterialApp(
       debugShowCheckedModeBanner: false,
       navigatorKey: navigator,
       themeMode: mode,
       theme: TermxTheme.light(),
       darkTheme: TermxTheme.dark(),
-      locale: const Locale('zh'),
+      locale: locale,
       supportedLocales: TermxL10n.supportedLocales,
       localizationsDelegates: TermxL10n.localizationsDelegates,
       home: Scaffold(body: body),
@@ -80,6 +80,10 @@ class _PageReview {
   Future<void> label(String value) => tap(find.text(value).last);
   Future<void> tip(String value) => tap(find.byTooltip(value).last);
   Future<void> close() => tip('关闭');
+  Future<void> back() async {
+    await tester.binding.handlePopRoute();
+    await settle();
+  }
 
   Future<void> check(String name, Finder anchor) async {
     await settle();
@@ -171,7 +175,8 @@ void _pageReviewTests() {
     review('workspace and host management', (r) async {
       await r.home([]);
       await r.text('01-空工作区', '从第一台主机开始');
-      await r.tip('添加主机');
+      expect(find.byTooltip('添加主机'), findsNothing);
+      await r.label('添加主机');
       await r.text('02-添加主机', '地址');
       await r.label('保存');
       await r.text('03-地址校验', '请输入 user@host 或 user@host:port');
@@ -182,7 +187,7 @@ void _pageReviewTests() {
       await r.check('05-私钥连接', find.byType(TermxPemKeyField));
       await r.close();
       await r.home([r.host, _host('build-02'), _host('lab-03')]);
-      await r.text('06-工作区', '已保存的主机');
+      await r.text('06-工作区', '主机');
       await r.tester.longPress(find.text('edge-01'));
       await r.text('07-主机操作', '复制 SSH 命令');
       await r.label('编辑');
@@ -217,7 +222,7 @@ void _pageReviewTests() {
       await r.tip('搜索主机或会话');
       await r.tester.enterText(input, 'termx');
       await r.text('74-查找会话', 'termx');
-      expect(find.text('已保存的主机'), findsNothing);
+      expect(find.text('主机'), findsNothing);
       await r.label('termx');
       await r.tip('返回主机');
       expect(input, findsNothing);
@@ -364,6 +369,8 @@ void _pageReviewTests() {
       await r.label('取消');
       await r.tip('返回主机');
       await r.text('64-多会话工作区', 'SSH');
+      expect(find.text('edge-01'), findsOneWidget);
+      expect(find.text('termx'), findsOneWidget);
       final rowY = r.tester.getCenter(find.text('build-02')).dy;
       await r.tester.dragFrom(Offset(255, rowY), const Offset(-185, 0));
       await r.check('65-主机滑动操作', find.text('文件').hitTestable());
@@ -455,6 +462,37 @@ void _pageReviewTests() {
     });
 
     review('file manager and preview', _reviewFilePages);
+    review('long document and directory position', _reviewLongDocument);
+    review('narrow English file preview', (r) async {
+      r.tester.view.physicalSize = const Size(640, 1136);
+      final entry = _reviewEntry('production-service-worker-2026.log');
+      final backend = _FakeSftpBackend(
+        {
+          '/srv/app': [entry],
+        },
+        contents: {
+          entry.fullPath: 'INFO  Started worker pool\nWARN  First request exceeded the configured timeout of 5 seconds\nINFO  Retry succeeded',
+        },
+      );
+      await r.stage(
+        SftpPane(
+          host: r.host,
+          lease: null,
+          backendOverride: backend,
+          onBackToTerminal: () {},
+          onFollowLog: (_) {},
+        ),
+        locale: const Locale('en'),
+      );
+      await r.label(entry.name);
+      await r.check('85-英文日志预览', find.byTooltip('Follow Log'));
+      await r.tip('Find in file');
+      await r.tester.enterText(find.byType(TextField).first, 'worker');
+      await r.text('86-窄屏查找', '1/1');
+      await r.back();
+      await r.back();
+      expect(find.text(entry.name), findsOneWidget);
+    });
     review('connection and transfer states', _reviewAsyncPages);
     review('load recovery and image preview', _reviewRecoveryPages);
   }
@@ -500,17 +538,23 @@ Future<void> _reviewFilePages(_PageReview r) async {
       lease: null,
       backendOverride: backend,
       onBackToTerminal: () {},
-      onTailInTerminal: (path) => unawaited(
-        showTermxSheet<void>(
+      onFollowLog: (path) => unawaited(
+        openLogTail(
           r.context,
-          builder: (_) => LogTailSheet(
-            lease: null,
-            path: path,
-            initialLines: const [
-              '15:24:01  Release started',
-              '15:24:03  Health check passed',
-            ],
-          ),
+          lease: null,
+          hostName: r.host.name,
+          path: path,
+          initialLines: const [
+            '15:24:01  Release started',
+            '15:24:01  Loading /srv/app/app.conf',
+            '15:24:01  Worker pool ready (4)',
+            '15:24:02  Listening on :8080',
+            '15:24:02  GET /healthz  200  2ms',
+            '15:24:03  Health check passed',
+            '15:24:03  Route switched to web-02',
+            '15:24:04  GET /api/v1/projects  200  12ms',
+            '15:24:05  Release complete',
+          ],
         ),
       ),
     ),
@@ -534,7 +578,8 @@ Future<void> _reviewFilePages(_PageReview r) async {
   await r.tip('新建');
   await r.label('新建文本文件');
   await r.check('43-创建文件', find.byType(TextField).last);
-  await r.close();
+  expect(find.byType(TermxSheetFrame), findsNothing);
+  await r.back();
   Future<void> actions() async {
     await r.tester.longPress(find.text('app.conf'));
     await r.settle();
@@ -551,32 +596,51 @@ Future<void> _reviewFilePages(_PageReview r) async {
   await r.label('取消');
   await r.label('app.conf');
   await r.text('47-文本预览', '编辑');
+  expect(find.byType(TermxSheetFrame), findsNothing);
+  await r.tip('在文件中查找');
+  await r.tester.enterText(find.byType(TextField).first, 'port');
+  await r.text('81-文件查找', '1/1');
+  await r.back();
+  await r.tip('更多');
+  await r.text('82-文件详情', '复制内容');
+  await r.back();
   await r.label('编辑');
   await r.tester.enterText(find.byType(TextField), '[server]\nport = 8081');
   await r.check('48-编辑文件', find.byType(TextField));
-  await r.close();
+  await r.back();
   await r.text('49-放弃草稿确认', '放弃未保存的修改？');
   await r.label('取消');
   expect(
     r.tester.widget<TextField>(find.byType(TextField)).controller!.text,
     contains('8081'),
   );
-  await r.close();
+  await r.back();
   await r.label('放弃');
+  await r.back();
   await r.label('large.txt');
   await r.check('50-截断只读预览', find.textContaining('仅显示前'));
   expect(find.text('编辑'), findsNothing);
-  await r.close();
+  await r.back();
   await r.label('data.bin');
   await r.check('51-二进制预览', find.textContaining('二进制文件'));
-  await r.close();
+  await r.back();
   await r.label('bundle.zip');
   await r.text('52-归档预览', '下载到本地');
-  await r.close();
+  await r.back();
   await r.label('deploy.log');
   await r.text('53-日志文件预览', '追踪日志');
   await r.label('追踪日志');
   await r.check('54-实时日志', find.textContaining('Health check passed'));
+  await r.back();
+  expect(find.text('追踪日志'), findsOneWidget);
+  await r.back();
+  expect(find.text('.env'), findsOneWidget);
+  await r.tester.longPress(find.text('deploy.log'));
+  await r.settle();
+  await r.label('追踪日志');
+  expect(find.byType(LogPage), findsOneWidget);
+  await r.back();
+  expect(find.text('.env'), findsOneWidget);
 }
 
 class _ReviewTransfer extends _FakeSftpBackend {
@@ -840,16 +904,7 @@ Future<void> _reviewRecoveryPages(_PageReview r) async {
   backend.failRead = false;
   // Warm the same resized provider used by the preview, so the native decoder
   // finishes before the test frame is captured.
-  await r.tester.runAsync(
-    () => precacheImage(
-      ResizeImage.resizeIfNeeded(
-        null,
-        (TermxSizes.imagePreviewH * r.tester.view.devicePixelRatio).round(),
-        MemoryImage(png),
-      ),
-      r.context,
-    ),
-  );
+  await r.tester.runAsync(() => precacheImage(previewImage(png), r.context));
   await r.label('重试');
   final image = find.descendant(
     of: find.byType(Image),
@@ -857,4 +912,86 @@ Future<void> _reviewRecoveryPages(_PageReview r) async {
   );
   await r.check('69-图片预览', image);
   expect(r.tester.widget<RawImage>(image).image, isNotNull);
+}
+
+Future<void> _reviewLongDocument(_PageReview r) async {
+  final content = [
+    for (var i = 1; i <= 28; i++) ...[
+      '[worker.$i]',
+      '# Worker group $i',
+      'name = web-$i',
+      'host = 10.0.0.$i',
+      'port = ${8100 + i}',
+      'pool_size = 8',
+      'enabled = true',
+      'mode = ${i == 1 || i == 26 ? "standby" : "active"}',
+      'timeout = 30',
+      '',
+    ],
+  ].join('\n');
+  final backend = _FakeSftpBackend(
+    {
+      '/srv/app': [
+        for (var i = 0; i < 40; i++)
+          _reviewEntry('config-${i.toString().padLeft(2, '0')}.conf'),
+      ],
+    },
+    contents: {'/srv/app/config-26.conf': '\uFEFF$content'},
+  );
+  final tester = r.tester;
+  await r.stage(
+    SftpPane(
+      host: r.host,
+      lease: null,
+      onBackToTerminal: () {},
+      backendOverride: backend,
+    ),
+  );
+  final file = find.text('config-26.conf');
+  await tester.scrollUntilVisible(
+    file,
+    320,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await r.settle();
+  final before = tester.getRect(file);
+  await r.tap(file);
+  TextField editor() => tester.widget<TextField>(find.byType(TextField).last);
+  expect(tester.getSize(find.byType(TextField)).height, greaterThan(700));
+  expect(editor().readOnly, isTrue);
+  expect(editor().controller!.text, content);
+  expect(find.byType(TermxSheetFrame), findsNothing);
+  await r.tip('在文件中查找');
+  await tester.enterText(find.byType(TextField).first, 'STANDBY');
+  await r.settle();
+  expect(find.text('1/2'), findsOneWidget);
+  await r.tip('上一个匹配项');
+  await r.text('83-长文件定位', '2/2');
+  final offset = editor().scrollController!.offset;
+  expect(offset, greaterThan(4000));
+  await r.tip('下一个匹配项');
+  expect(find.text('1/2'), findsOneWidget);
+  expect(editor().scrollController!.offset, lessThan(400));
+  await r.tip('下一个匹配项');
+  await r.back();
+  expect(editor().scrollController!.offset, closeTo(offset, 1));
+  await r.label('编辑');
+  expect(editor().readOnly, isFalse);
+  expect(
+    editor().controller!.selection.extentOffset,
+    content.lastIndexOf('standby'),
+  );
+  expect(editor().scrollController!.offset, greaterThan(4000));
+  expect(tester.testTextInput.isVisible, isTrue);
+  tester.view.viewInsets = const FakeViewPadding(bottom: 640);
+  await r.settle();
+  expect(tester.getRect(find.byType(TextField)).bottom, lessThanOrEqualTo(524));
+  await tester.enterText(find.byType(TextField), '$content\n# updated');
+  await r.text('84-长文件编辑', '保存上传');
+  await r.label('保存上传');
+  tester.view.resetViewInsets();
+  await r.settle();
+  expect(backend.lastWrite, utf8.encode('\uFEFF$content\n# updated'));
+  expect(tester.getRect(file).top, closeTo(before.top, 1));
+  expect(backend.listedDirectories, ['/srv/app', '/srv/app']);
 }

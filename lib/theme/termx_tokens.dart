@@ -81,7 +81,7 @@ abstract final class TermxSizes {
   static const double extraKeysBar = 48;
   static const double bar = 50;
   static const double fileRow = 54;
-  static const double hostRow = 70;
+  static const double hostRow = 64;
 
   // Component geometry
   static const double touchMin = 36;
@@ -117,10 +117,6 @@ abstract final class TermxSizes {
   static const double progressTrackH = 6;
   static const double meterTrackH = 7;
   static const double sparklineH = 34;
-  static const double previewMaxH = 280;
-  static const double imagePreviewH = 200;
-  static const double emptyBoxH = 160;
-
   // Responsive wide-screen (tablet / foldable / landscape) max content widths
   static const double sheetMaxW = 560;
   static const double homeMaxW = 640;

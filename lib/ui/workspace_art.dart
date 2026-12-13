@@ -9,21 +9,16 @@ class HostIdentity extends StatelessWidget {
   final HostProfile host;
   final Color? status;
 
-  static bool compact(BuildContext context) =>
-      MediaQuery.sizeOf(context).width < 360 ||
-      MediaQuery.textScalerOf(context).scale(12) > 15;
-
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
-    final small = compact(context);
-    final hostDetails = Column(
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
         Row(
           children: [
-            if (small && status != null) ...[
+            if (status != null) ...[
               Container(
                 width: 7,
                 height: 7,
@@ -42,6 +37,10 @@ class HostIdentity extends StatelessWidget {
                 style: TermxTypography.section(palette.ink),
               ),
             ),
+            if (host.isTemporary) ...[
+              const SizedBox(width: 4),
+              Icon(Icons.bolt_rounded, size: 16, color: palette.accent),
+            ],
             if (host.pinned) ...[
               const SizedBox(width: TermxSpacing.s15),
               Icon(
@@ -64,124 +63,7 @@ class HostIdentity extends StatelessWidget {
         ),
       ],
     );
-
-    return Row(
-      children: [
-        if (!small) ...[_HostGlyph(status: status), const SizedBox(width: 12)],
-        Expanded(child: hostDetails),
-      ],
-    );
   }
-}
-
-/// A rack with a separate status lamp. The name and address stay aligned
-/// whether or not the host has a live connection.
-class _HostGlyph extends StatelessWidget {
-  const _HostGlyph({this.status});
-
-  final Color? status;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = TermxPalette.of(context);
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        Container(
-          width: 38,
-          height: 38,
-          decoration: BoxDecoration(
-            color: status != null ? p.accentSoft : p.cardIdle,
-            borderRadius: TermxRadius.brSm,
-          ),
-          alignment: Alignment.center,
-          child: CustomPaint(
-            size: const Size.square(22),
-            painter: _Rack(status != null ? p.accent : p.ink2),
-          ),
-        ),
-        if (status != null)
-          Positioned(
-            bottom: -2,
-            right: -2,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: status,
-                shape: BoxShape.circle,
-                border: Border.all(color: p.card, width: 2),
-              ),
-              child: const SizedBox.square(dimension: 12),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _Rack extends CustomPainter {
-  const _Rack(this.color);
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final edge = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.55
-      ..color = color;
-    final fill = Paint()..color = color;
-    for (final y in [3.0, 12.5]) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(2, y, 18, 6.5),
-          const Radius.circular(2.1),
-        ),
-        edge,
-      );
-      canvas.drawCircle(Offset(5.7, y + 3.25), 1.05, fill);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_Rack oldDelegate) => oldDelegate.color != color;
-}
-
-/// Static detail confined to the trailing edge of a session preview.
-class ConnectionTrace extends CustomPainter {
-  const ConnectionTrace(this.color);
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.translate(size.width, size.height / 2);
-    final dot = Paint();
-    for (var x = 8.0; x < 168; x += 10) {
-      dot.color = color.withValues(alpha: .33 * (1 - x / 168));
-      for (var y = -40.0; y <= 40; y += 10) {
-        canvas.drawCircle(Offset(-x, y), .85, dot);
-      }
-    }
-    for (final (x, y) in [(-78.0, 10.0), (-118.0, 20.0), (-48.0, 30.0)]) {
-      final trace = Path()
-        ..moveTo(x, y)
-        ..lineTo(x + 20, y)
-        ..relativeLineTo(20, -20)
-        ..lineTo(0, y - 20);
-      canvas.drawPath(
-        trace,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..color = color.withValues(alpha: .20),
-      );
-      canvas.drawCircle(
-        Offset(x, y),
-        2,
-        Paint()..color = color.withValues(alpha: .5),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(ConnectionTrace oldDelegate) => oldDelegate.color != color;
 }
 
 /// A terminal connected to two endpoints. Drawn at logical pixel scale so

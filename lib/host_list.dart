@@ -22,7 +22,6 @@ import 'ui/workspace_art.dart';
 enum _HostAction {
   newSession,
   openMonitor,
-  openSftp,
   togglePin,
   copyAddress,
   edit,
@@ -215,8 +214,13 @@ class _HostListState extends State<HostList> {
     if (!mounted || _workspace.currentState?.hasTab(tabId) != true) {
       return;
     }
-    Navigator.of(context).popUntil((route) => route.isFirst);
-    _openTab(tabId);
+    // A notification must not discard a draft or interrupt a file save.
+    final navigator = Navigator.of(context);
+    navigator.popUntil(
+      (route) =>
+          route.isFirst || route.popDisposition == RoutePopDisposition.doNotPop,
+    );
+    if (!navigator.canPop()) _openTab(tabId);
   }
 
   @override
@@ -427,39 +431,28 @@ class _HostListState extends State<HostList> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: TermxQuickActionTile(
-                      icon: Icons.add_rounded,
-                      label: l10n.hostActionOpenNew,
-                      onTap: () =>
-                          Navigator.pop(sheetCtx, _HostAction.newSession),
-                    ),
-                  ),
-                  const SizedBox(width: TermxSpacing.itemGap),
-                  Expanded(
-                    child: TermxQuickActionTile(
-                      icon: Icons.monitor_heart_outlined,
-                      label: l10n.serverMonitor,
-                      onTap: () =>
-                          Navigator.pop(sheetCtx, _HostAction.openMonitor),
-                    ),
-                  ),
-                  const SizedBox(width: TermxSpacing.itemGap),
-                  Expanded(
-                    child: TermxQuickActionTile(
-                      icon: Icons.folder_outlined,
-                      label: l10n.fileManager,
-                      onTap: () =>
-                          Navigator.pop(sheetCtx, _HostAction.openSftp),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: TermxSpacing.stackGap),
               TermxSettingsGroup(
                 children: [
+                  TermxSettingsRow(
+                    label: l10n.newSession,
+                    leading: Icon(
+                      Icons.add_rounded,
+                      size: TermxSizes.iconBar,
+                      color: palette.ink2,
+                    ),
+                    onTap: () =>
+                        Navigator.pop(sheetCtx, _HostAction.newSession),
+                  ),
+                  TermxSettingsRow(
+                    label: l10n.serverMonitor,
+                    leading: Icon(
+                      Icons.monitor_heart_outlined,
+                      size: TermxSizes.iconBar,
+                      color: palette.ink2,
+                    ),
+                    onTap: () =>
+                        Navigator.pop(sheetCtx, _HostAction.openMonitor),
+                  ),
                   TermxSettingsRow(
                     label: l10n.edit,
                     leading: Icon(
@@ -545,9 +538,6 @@ class _HostListState extends State<HostList> {
         return;
       case _HostAction.openMonitor:
         _openHostMonitor(host);
-        return;
-      case _HostAction.openSftp:
-        _openHostSftp(host);
         return;
       case _HostAction.copyAddress:
         await Clipboard.setData(ClipboardData(text: host.sshCommand));
@@ -637,21 +627,6 @@ class _HostListState extends State<HostList> {
     });
   }
 
-  List<HostProfile> _orderedHosts(List<HostProfile> hosts) {
-    int compareRecency(HostProfile a, HostProfile b) {
-      final at = a.lastConnectedAt;
-      final bt = b.lastConnectedAt;
-      if (at == null && bt == null) return 0;
-      if (at == null) return 1;
-      if (bt == null) return -1;
-      return bt.compareTo(at);
-    }
-
-    final pinned = hosts.where((h) => h.pinned).toList()..sort(compareRecency);
-    final rest = hosts.where((h) => !h.pinned).toList()..sort(compareRecency);
-    return [...pinned, ...rest];
-  }
-
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !_showingTerminals && _search == null,
@@ -706,7 +681,9 @@ class _HostListState extends State<HostList> {
     final hosts = _hosts;
     final palette = TermxPalette.of(context);
     final l10n = context.l10n;
-    final workspace = _workspace.currentState;
+    final tabs =
+        _workspace.currentState?.tabSnapshots ?? const <WorkspaceTabSnapshot>[];
+    final hasContent = hosts != null && (hosts.isNotEmpty || tabs.isNotEmpty);
 
     return ListenableBuilder(
       listenable: _settings,
@@ -717,7 +694,7 @@ class _HostListState extends State<HostList> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _buildHomeHeader(palette, l10n),
+                _buildHomeHeader(palette, l10n, hasContent),
                 Expanded(
                   child: switch (hosts) {
                     null => Center(
@@ -733,31 +710,13 @@ class _HostListState extends State<HostList> {
                         ),
                       ),
                     ),
-                    []
-                        when _search == null &&
-                            (workspace?.tabSnapshots ?? const []).isEmpty =>
-                      _EmptyHostState(
-                        onAddHost: _edit,
-                        onQuickConnect: _quickConnect,
-                      ),
-                    _ => _buildHomeContent(hosts, palette, l10n, workspace),
+                    [] when _search == null && tabs.isEmpty => _EmptyHostState(
+                      onAddHost: _edit,
+                      onQuickConnect: _quickConnect,
+                    ),
+                    _ => _buildHomeContent(hosts, palette, l10n, tabs),
                   },
                 ),
-                if (hosts != null &&
-                    _search == null &&
-                    (hosts.isNotEmpty ||
-                        workspace?.tabSnapshots.isNotEmpty == true))
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: TermxSpacing.pagePx,
-                      vertical: TermxSpacing.s4,
-                    ),
-                    child: Center(
-                      child: _QuickConnectButton(
-                        onTap: _saving ? null : _quickConnect,
-                      ),
-                    ),
-                  ),
               ],
             ),
           ),
@@ -766,7 +725,11 @@ class _HostListState extends State<HostList> {
     );
   }
 
-  Widget _buildHomeHeader(TermxPalette palette, TermxL10n l10n) => Center(
+  Widget _buildHomeHeader(
+    TermxPalette palette,
+    TermxL10n l10n,
+    bool hasContent,
+  ) => Center(
     child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: TermxSizes.homeMaxW),
       child: Padding(
@@ -774,7 +737,7 @@ class _HostListState extends State<HostList> {
           TermxSpacing.pagePx,
           TermxSpacing.s2,
           TermxSpacing.pagePx,
-          TermxSpacing.s3,
+          TermxSpacing.s1,
         ),
         child: _search != null
             ? SizedBox(
@@ -808,8 +771,7 @@ class _HostListState extends State<HostList> {
                           .copyWith(fontSize: 24, letterSpacing: -.95),
                     ),
                   ),
-                  if ((_hosts?.isNotEmpty ?? false) ||
-                      _workspace.currentState?.tabSnapshots.isNotEmpty == true)
+                  if (hasContent)
                     IconButton(
                       icon: const Icon(Icons.search_rounded, size: 24),
                       tooltip: l10n.searchHosts,
@@ -831,20 +793,22 @@ class _HostListState extends State<HostList> {
                       );
                     },
                   ),
-                  const SizedBox(width: 6),
-                  IconButton.filled(
-                    style: IconButton.styleFrom(
-                      backgroundColor: palette.btnPrimaryBg,
-                      foregroundColor: palette.btnPrimaryInk,
-                      minimumSize: const Size.square(38),
-                      shape: const RoundedRectangleBorder(
-                        borderRadius: TermxRadius.brMd,
+                  if (hasContent) ...[
+                    const SizedBox(width: 6),
+                    IconButton.filled(
+                      style: IconButton.styleFrom(
+                        backgroundColor: palette.btnPrimaryBg,
+                        foregroundColor: palette.btnPrimaryInk,
+                        minimumSize: const Size.square(38),
+                        shape: const RoundedRectangleBorder(
+                          borderRadius: TermxRadius.brMd,
+                        ),
                       ),
+                      icon: const Icon(Icons.add_rounded, size: 22),
+                      tooltip: l10n.addHost,
+                      onPressed: _saving ? null : _edit,
                     ),
-                    icon: const Icon(Icons.add_rounded, size: 22),
-                    tooltip: l10n.addHost,
-                    onPressed: (_saving || _hosts == null) ? null : _edit,
-                  ),
+                  ],
                 ],
               ),
       ),
@@ -855,27 +819,51 @@ class _HostListState extends State<HostList> {
     List<HostProfile> hosts,
     TermxPalette palette,
     TermxL10n l10n,
-    TerminalWorkspaceState? workspace,
+    List<WorkspaceTabSnapshot> tabs,
   ) {
     final query = _search?.trim().toLowerCase() ?? '';
     bool matches(HostProfile host) =>
         query.isEmpty ||
         host.name.toLowerCase().contains(query) ||
         host.address.toLowerCase().contains(query);
-    final visible = _orderedHosts(hosts.where(matches).toList());
-    final snapshots = workspace?.tabSnapshots ?? const <WorkspaceTabSnapshot>[];
-    final sortedTabs =
-        snapshots
-            .where(
-              (tab) =>
-                  matches(tab.host) ||
-                  tab.sessionLabel.toLowerCase().contains(query),
-            )
-            .toList()
-          ..sort((a, b) => (b.isActive ? 1 : 0) - (a.isActive ? 1 : 0));
+
+    final byId = {for (final host in hosts) host.id: host};
+    final sessions = <String, List<WorkspaceTabSnapshot>>{};
+    for (final tab in tabs) {
+      final host = byId.putIfAbsent(tab.host.id, () => tab.host);
+      if (!matches(host) && !tab.sessionLabel.toLowerCase().contains(query)) {
+        continue;
+      }
+      final group = sessions.putIfAbsent(host.id, () => []);
+      if (tab.isActive) {
+        group.insert(0, tab);
+      } else {
+        group.add(tab);
+      }
+    }
+    // A host appears only once, including quick connections and results
+    // that matched just one of its session names.
+    final visible = byId.values
+        .where((h) => matches(h) || sessions.containsKey(h.id))
+        .toList();
+    int priority(HostProfile host) {
+      if (host.pinned) return 0;
+      final group = sessions[host.id];
+      if (group == null) return 3;
+      return group.first.isActive ? 1 : 2;
+    }
+
+    final index = {for (final (i, h) in visible.indexed) h.id: i};
+    visible.sort((a, b) {
+      final order = priority(a).compareTo(priority(b));
+      if (order != 0) return order;
+      final recency = (b.lastConnectedAt?.microsecondsSinceEpoch ?? 0)
+          .compareTo(a.lastConnectedAt?.microsecondsSinceEpoch ?? 0);
+      return recency == 0 ? index[a.id]!.compareTo(index[b.id]!) : recency;
+    });
     final showGestureTip =
         _search == null &&
-        visible.isNotEmpty &&
+        hosts.isNotEmpty &&
         !_settings.settings.gestureTipDismissed;
 
     return GestureDetector(
@@ -897,54 +885,88 @@ class _HostListState extends State<HostList> {
                   padding: TermxSpacing.paneScrollPadding,
                   sliver: SliverMainAxisGroup(
                     slivers: [
-                      if (sortedTabs.isNotEmpty) ...[
+                      if (_search == null)
                         SliverToBoxAdapter(
-                          child: _SectionLabel(
-                            l10n.sessions,
-                            sortedTabs.length,
-                          ),
-                        ),
-                        SliverList.separated(
-                          itemCount: sortedTabs.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 8),
-                          itemBuilder: (_, index) {
-                            final tab = sortedTabs[index];
-                            return _SessionRow(
-                              tab: tab,
-                              onTap: () => _openTab(tab.tabId),
-                            );
-                          },
-                        ),
-                        const SliverToBoxAdapter(child: SizedBox(height: 24)),
-                      ],
-                      if (visible.isNotEmpty) ...[
-                        SliverToBoxAdapter(
-                          child: _SectionLabel(l10n.savedHosts, visible.length),
-                        ),
-                        SliverList.builder(
-                          itemCount: visible.length,
-                          itemBuilder: (context, i) => TermxListTileSurface(
-                            key: ValueKey(visible[i].id),
-                            first: i == 0,
-                            last: i == visible.length - 1,
-                            indent: HostIdentity.compact(context) ? 14 : 64,
-                            child: _buildHostSheetRow(
-                              visible[i],
-                              snapshots,
-                              palette,
-                              l10n,
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: 3, bottom: 4),
+                            child: Row(
+                              children: [
+                                Semantics(
+                                  header: true,
+                                  child: Text(
+                                    l10n.hosts,
+                                    style: TermxTypography.section(palette.ink),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  '${visible.length}',
+                                  style: TermxTypography.mono(
+                                    color: palette.ink3,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                Expanded(
+                                  child: Align(
+                                    alignment: Alignment.centerRight,
+                                    child: _QuickConnectButton(
+                                      onTap: _saving ? null : _quickConnect,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
-                      ] else if (_search == null)
-                        SliverToBoxAdapter(
-                          child: TermxSecondaryButton(
-                            label: l10n.addHost,
-                            icon: Icons.add_rounded,
-                            onPressed: _saving ? null : _edit,
-                          ),
+                      if (visible.isNotEmpty)
+                        SliverList.builder(
+                          itemCount: visible.length,
+                          itemBuilder: (context, i) {
+                            final host = visible[i];
+                            final group =
+                                sessions[host.id] ??
+                                const <WorkspaceTabSnapshot>[];
+                            return TermxListTileSurface(
+                              key: ValueKey(host.id),
+                              first: i == 0,
+                              last: i == visible.length - 1,
+                              indent: 16,
+                              child: Column(
+                                children: [
+                                  _hostRow(host, group, palette, l10n),
+                                  if (group.isNotEmpty)
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        12,
+                                        0,
+                                        12,
+                                        12,
+                                      ),
+                                      child: Material(
+                                        color:
+                                            group.any((tab) => tab.isConnected)
+                                            ? palette.accentSoft
+                                            : palette.cardIdle,
+                                        borderRadius: TermxRadius.brSm,
+                                        clipBehavior: Clip.antiAlias,
+                                        child: Column(
+                                          children: [
+                                            for (final tab in group)
+                                              _SessionRow(
+                                                tab: tab,
+                                                onTap: () =>
+                                                    _openTab(tab.tabId),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            );
+                          },
                         )
-                      else if (sortedTabs.isEmpty)
+                      else
                         SliverToBoxAdapter(
                           child: Padding(
                             padding: const EdgeInsets.only(top: 44),
@@ -984,15 +1006,12 @@ class _HostListState extends State<HostList> {
     );
   }
 
-  Widget _buildHostSheetRow(
+  Widget _hostRow(
     HostProfile host,
-    List<WorkspaceTabSnapshot> allTabs,
+    List<WorkspaceTabSnapshot> hostTabs,
     TermxPalette palette,
     TermxL10n l10n,
   ) {
-    final hostTabs = allTabs.where((t) => t.host.id == host.id).toList();
-    final isLive = hostTabs.any((t) => t.isConnected);
-    final isConnecting = !isLive && hostTabs.any((t) => t.isConnecting);
     final isOpen = hostTabs.isNotEmpty;
 
     final rightContent = Row(
@@ -1007,15 +1026,16 @@ class _HostListState extends State<HostList> {
           tooltip: l10n.fileManager,
           onPressed: _saving ? null : () => _openHostSftp(host),
         ),
-        IconButton(
-          style: IconButton.styleFrom(
-            minimumSize: const Size.square(44),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        if (!host.isTemporary)
+          IconButton(
+            style: IconButton.styleFrom(
+              minimumSize: const Size.square(44),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            icon: Icon(Icons.more_horiz_rounded, color: palette.ink3),
+            tooltip: l10n.swipeMore,
+            onPressed: _saving ? null : () => _showHostActionsSheet(host),
           ),
-          icon: Icon(Icons.more_horiz_rounded, color: palette.ink3),
-          tooltip: l10n.swipeMore,
-          onPressed: _saving ? null : () => _showHostActionsSheet(host),
-        ),
       ],
     );
 
@@ -1035,39 +1055,26 @@ class _HostListState extends State<HostList> {
       },
       onOpenMonitor: () => _openHostMonitor(host),
       onOpenSftp: () => _openHostSftp(host),
-      onOpenMore: () => _showHostActionsSheet(host),
+      onOpenMore: host.isTemporary ? null : () => _showHostActionsSheet(host),
       onTapRow: () {
         TermxFeedback.tap(context);
         if (isOpen) {
-          final preferred =
-              hostTabs.where((t) => t.isActive).firstOrNull ?? hostTabs.first;
-          _openTab(preferred.tabId);
+          _openTab(hostTabs.first.tabId);
         } else {
           _openHost(host);
         }
       },
-      onLongPressRow: () {
-        if (_settings.settings.hapticFeedback) {
-          HapticFeedback.mediumImpact();
-        }
-        _showHostActionsSheet(host);
-      },
+      onLongPressRow: host.isTemporary
+          ? null
+          : () {
+              if (_settings.settings.hapticFeedback) {
+                HapticFeedback.mediumImpact();
+              }
+              _showHostActionsSheet(host);
+            },
       leftContent: Semantics(
-        label: [
-          isOpen ? l10n.switchWorkspace : l10n.connect,
-          if (isLive)
-            l10n.connected
-          else if (isConnecting)
-            l10n.sshStageConnecting,
-        ].join(', '),
-        child: HostIdentity(
-          host: host,
-          status: isLive
-              ? palette.live
-              : isConnecting
-              ? palette.warn
-              : null,
-        ),
+        label: isOpen ? l10n.switchWorkspace : l10n.connect,
+        child: HostIdentity(host: host),
       ),
       rightContent: rightContent,
     );
@@ -1082,61 +1089,18 @@ class _QuickConnectButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
-    return TermxPressable(
-      enabled: onTap != null,
-      child: Material(
-        color: palette.ink,
-        borderRadius: TermxRadius.brPill,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.bolt_rounded, size: 20, color: palette.bg),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    context.l10n.quickConnect,
-                    style: TermxTypography.body(
-                      palette.bg,
-                      weight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+    return TextButton.icon(
+      style: TextButton.styleFrom(
+        foregroundColor: palette.accent,
+        minimumSize: const Size(44, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 6),
       ),
-    );
-  }
-}
-
-class _SectionLabel extends StatelessWidget {
-  const _SectionLabel(this.label, this.count);
-  final String label;
-  final int count;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = TermxPalette.of(context);
-    return Semantics(
-      header: true,
-      child: Padding(
-        padding: const EdgeInsets.only(left: 3, bottom: 11),
-        child: Row(
-          children: [
-            Text(label, style: TermxTypography.section(p.ink)),
-            const SizedBox(width: 9),
-            Text(
-              '$count',
-              style: TermxTypography.mono(color: p.ink3, fontSize: 13),
-            ),
-          ],
-        ),
+      onPressed: onTap,
+      icon: const Icon(Icons.bolt_rounded, size: 18),
+      label: Text(
+        context.l10n.quickConnect,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
       ),
     );
   }
@@ -1149,111 +1113,60 @@ class _SessionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = TermxPalette.of(context);
+    final p = TermxPalette.of(context);
     final l10n = context.l10n;
-
-    final p = tab.isConnected || tab.isConnecting
-        ? TermxPalette.resolve(Brightness.dark, palette.colorway)
-        : palette;
-    final (status, statusColor) = tab.isConnected
+    final (status, color) = tab.isConnected
         ? (l10n.connected, p.live)
         : tab.isConnecting
         ? (l10n.sshStageConnecting, p.warn)
         : (l10n.disconnected, p.ink3);
-    return Material(
-      color: p.card,
-      borderRadius: TermxRadius.brLg,
-      clipBehavior: Clip.antiAlias,
-      child: Ink(
-        decoration: BoxDecoration(
-          gradient: tab.isConnected
-              ? LinearGradient(
-                  colors: [p.card, Color.lerp(p.card, p.accent, .18)!],
-                  stops: const [.3, 1],
-                )
-              : null,
-        ),
-        child: InkWell(
-          onTap: onTap,
-          child: CustomPaint(
-            painter: tab.isConnected ? ConnectionTrace(p.accent) : null,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Semantics(
-                        label: status,
-                        child: TermxLiveDot(color: statusColor, size: 8),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Row(
-                          children: [
-                            Flexible(
-                              flex: 3,
-                              child: Text(
-                                tab.host.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TermxTypography.section(p.ink),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Flexible(
-                              flex: 2,
-                              child: Text(
-                                tab.sessionLabel,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TermxTypography.mono(
-                                  color: p.ink3,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Icon(
-                        Icons.arrow_outward_rounded,
-                        size: 19,
-                        color: p.ink2,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      if (tab.isConnected) ...[
-                        Icon(
-                          Icons.chevron_right_rounded,
-                          size: 17,
-                          color: p.accent,
-                        ),
-                        const SizedBox(width: 2),
-                      ],
-                      Expanded(
-                        child: Text(
-                          tab.isConnected ? tab.latestLine : status,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: tab.isConnected
-                              ? TermxTypography.mono(
-                                  color: p.ink2,
-                                  fontSize: 12.5,
-                                )
-                              : TermxTypography.sub(statusColor),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+    final output =
+        tab.isConnected &&
+        tab.latestLine != tab.host.address &&
+        tab.latestLine.isNotEmpty;
+    return InkWell(
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 44),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Row(
+            children: [
+              Semantics(
+                label: output ? status : null,
+                child: TermxLiveDot(color: color, size: 7),
               ),
-            ),
+              const SizedBox(width: 9),
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth:
+                      MediaQuery.sizeOf(context).width.clamp(0, 600) * .32,
+                ),
+                child: Text(
+                  tab.sessionLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TermxTypography.mono(
+                    color: p.ink,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  output ? tab.latestLine : status,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: output
+                      ? TermxTypography.mono(color: p.ink2, fontSize: 12)
+                      : TermxTypography.caption(p.ink3),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(Icons.chevron_right_rounded, size: 17, color: p.ink3),
+            ],
           ),
         ),
       ),
@@ -1320,9 +1233,9 @@ class _EmptyHostState extends StatelessWidget {
                     onPressed: onAddHost,
                   ),
                 ),
-                const Spacer(),
-                const SizedBox(height: TermxSpacing.s5),
+                const SizedBox(height: 4),
                 _QuickConnectButton(onTap: onQuickConnect),
+                const Spacer(),
               ],
             ),
           ),

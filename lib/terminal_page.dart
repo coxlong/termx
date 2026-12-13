@@ -13,7 +13,7 @@ import 'monitor/server_monitor_sheet.dart';
 import 'platform/terminal_platform.dart';
 import 'settings_sheet.dart';
 import 'settings_store.dart';
-import 'sftp/log_tail_sheet.dart';
+import 'sftp/log_page.dart';
 import 'sftp/sftp_pane.dart';
 import 'ssh_connection.dart';
 import 'terminal/terminal_overlays.dart';
@@ -880,46 +880,21 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: TermxQuickActionTile(
-                        icon: Icons.add_rounded,
-                        label: l10n.newSession,
-                        onTap: () {
-                          Navigator.pop(sheetCtx);
-                          unawaited(openNewSessionForHost(active.host));
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: TermxSpacing.itemGap),
-                    Expanded(
-                      child: TermxQuickActionTile(
-                        icon: Icons.monitor_heart_outlined,
-                        label: l10n.serverMonitor,
-                        onTap: () {
-                          Navigator.pop(sheetCtx);
-                          _openMonitorSheet();
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: TermxSpacing.itemGap),
-                    Expanded(
-                      child: TermxQuickActionTile(
-                        icon: Icons.folder_outlined,
-                        label: l10n.fileManager,
-                        onTap: () {
-                          Navigator.pop(sheetCtx);
-                          _setPane(_WorkspacePane.sftp);
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: TermxSpacing.stackGap),
                 TermxSettingsGroup(
                   children: [
-                    if (hasTmux)
+                    TermxSettingsRow(
+                      label: l10n.serverMonitor,
+                      leading: Icon(
+                        Icons.monitor_heart_outlined,
+                        size: TermxSizes.iconMd,
+                        color: palette.ink2,
+                      ),
+                      onTap: () {
+                        Navigator.pop(sheetCtx);
+                        _openMonitorSheet();
+                      },
+                    ),
+                    if (hasTmux && isConnected)
                       TermxSettingsRow(
                         label: l10n.renameSession,
                         leading: Icon(
@@ -1234,7 +1209,7 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                               tab.status == TerminalPaneStatus.preparing,
                           onBackToTerminal: () => _setPane(_WorkspacePane.term),
                           onReconnect: () => tab.pane.currentState?.reconnect(),
-                          onTailInTerminal: (remotePath) {
+                          onFollowLog: (remotePath) {
                             final lease = _stableSftpLeaseFor(tab.host, tab);
                             if (lease == null || !lease.isAlive) {
                               showTermxToast(
@@ -1244,8 +1219,9 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                               return;
                             }
                             unawaited(
-                              showLogTailSheet(
+                              openLogTail(
                                 context,
+                                hostName: tab.host.name,
                                 lease: lease,
                                 path: remotePath,
                               ),

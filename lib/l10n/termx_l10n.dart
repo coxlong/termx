@@ -58,7 +58,6 @@ class TermxL10n {
   String get showPassword => _t('显示密码', 'Show password');
   String get hidePassword => _t('隐藏密码', 'Hide password');
   String get loading => _t('读取中…', 'Loading…');
-  String get unavailable => _t('不可用', 'Unavailable');
 
   // Settings
   String get settings => _t('设置', 'Settings');
@@ -239,14 +238,13 @@ class TermxL10n {
 
   // Home
   String get addHost => _t('添加主机', 'Add Host');
-  String get sessions => _t('会话', 'Sessions');
+  String get hosts => _t('主机', 'Hosts');
   String get searchHosts => _t('搜索主机或会话', 'Search hosts or sessions');
   String get noMatches => _t('没有匹配的主机或会话', 'No matching hosts or sessions');
   String get emptyHint => _t(
     '保存常用的 SSH 地址，随时连接终端或管理文件。',
     'Save an SSH host for quick access to its shell and files.',
   );
-  String get savedHosts => _t('已保存的主机', 'Saved hosts');
   String get connected => _t('已连接', 'Connected');
   String get quickConnect => _t('临时连接', 'Quick Connect');
   String get emptyTitle => _t('从第一台主机开始', 'Start with your first host');
@@ -254,7 +252,6 @@ class TermxL10n {
   String get saveFailed => _t('保存失败，请重试', 'Failed to save');
   String get updatedHostOldCredFailed =>
       _t('主机已更新，旧凭据清除失败', 'Host updated, old credentials kept');
-  String get hostActionOpenNew => _t('新建会话', 'New Session');
   String get hostActionPin => _t('置顶主机', 'Pin Host');
   String get hostActionUnpin => _t('取消置顶', 'Unpin Host');
   String get hostActionCopySsh => _t('复制 SSH 命令', 'Copy SSH Command');
@@ -313,7 +310,6 @@ class TermxL10n {
   String get defaultTmux => _t('启用 tmux', 'Use tmux');
   String get defaultTmuxSession => _t('默认会话名', 'Default Session');
   String get quickSessionName => _t('会话名', 'Session Name');
-  String get pinHost => _t('置顶主机', 'Pin Host');
   String get saveHost => _t('保存', 'Save');
   String get validateUsernameEmpty => _t('请输入用户名', 'Enter a username');
   String get validateUsernameWhitespace =>
@@ -343,8 +339,6 @@ class TermxL10n {
   String get useTmux => _t('使用 tmux', 'Use tmux');
   String get useTmuxSubtitle =>
       _t('断网重连可无损恢复运行中的任务', 'Keep running tasks alive across reconnects');
-  String get sessionNameHint =>
-      _t('会话名（留空自动命名）', 'Session name (auto if empty)');
   String get createAndEnter => _t('创建并进入', 'Create & Open');
   String get sessionsLoadFailed => _t('无法获取会话列表', 'Could not list sessions');
   String windowsStatus(int count, {required bool attached}) => _t(
@@ -525,8 +519,13 @@ class TermxL10n {
   String get previewNonUtf8ReadOnly =>
       _t('非 UTF-8（只读）', 'Non-UTF-8 (Read-only)');
   String previewTruncated(String size) => _t('仅显示前 $size', 'First $size');
-  String previewLinesTruncated(int shown, int total) =>
-      _t('仅显示前 $shown / $total 行', 'First $shown of $total lines');
+  String get findInFile => _t('在文件中查找', 'Find in file');
+  String get nextMatch => _t('下一个匹配项', 'Next match');
+  String get previousMatch => _t('上一个匹配项', 'Previous match');
+  String get copyContent => _t('复制内容', 'Copy content');
+  String get previewArchive => _t('归档文件需下载后解压', 'Download to extract this archive');
+  String get paused => _t('已暂停', 'Paused');
+  String get editing => _t('编辑中', 'Editing');
   String get confirmDiscardEditTitle =>
       _t('放弃未保存的修改？', 'Discard unsaved changes?');
   String get download => _t('下载', 'Download');

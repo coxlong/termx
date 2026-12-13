@@ -82,7 +82,6 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
 
   late AuthMethod _auth = widget.host?.authMethod ?? AuthMethod.password;
   late bool _useTmux = widget.host?.useTmuxByDefault ?? widget.defaultUseTmux;
-  late bool _pinned = widget.host?.pinned ?? false;
   late bool _remoteNotifications = widget.host?.remoteNotifications ?? false;
   late bool _hasSavedKey = widget.hasSavedPrivateKey;
   late bool _hasSavedPassword = widget.hasSavedPassword;
@@ -195,7 +194,7 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
       authMethod: _auth,
       useTmuxByDefault: _useTmux,
       defaultTmuxSession: tmuxName.isEmpty ? 'termx' : tmuxName,
-      pinned: _pinned,
+      pinned: widget.host?.pinned ?? false,
       lastConnectedAt: widget.host?.lastConnectedAt,
       note: widget.host?.note,
       keyId: resolvedVaultKeyId,
@@ -574,18 +573,6 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
                       ? TextInputAction.next
                       : TextInputAction.done,
                   onSubmitted: hasNextAfterName ? null : (_) => _submit(),
-                ),
-              if (_isEdit)
-                TermxSettingsRow(
-                  label: l10n.pinHost,
-                  onTap: () {
-                    TermxFeedback.selection(context);
-                    setState(() => _pinned = !_pinned);
-                  },
-                  trailing: TermxSpringSwitch(
-                    value: _pinned,
-                    onChanged: (v) => setState(() => _pinned = v),
-                  ),
                 ),
             ],
           ),

@@ -988,21 +988,16 @@ class _AppVersionFooterState extends State<_AppVersionFooter> {
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
-    final l10n = context.l10n;
     return FutureBuilder<PackageInfo>(
       future: _packageInfo,
       builder: (context, snapshot) {
         final info = snapshot.data;
-        final String version;
-        if (info != null && info.version.isNotEmpty) {
-          version = info.buildNumber.isEmpty
-              ? info.version
-              : '${info.version} (${info.buildNumber})';
-        } else {
-          version = snapshot.connectionState == ConnectionState.done
-              ? l10n.unavailable
-              : l10n.loading;
+        if (info == null || info.version.isEmpty) {
+          return const SizedBox.shrink();
         }
+        final version = info.buildNumber.isEmpty
+            ? info.version
+            : '${info.version} (${info.buildNumber})';
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: TermxSpacing.s2),
           child: Row(

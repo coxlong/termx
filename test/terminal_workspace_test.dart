@@ -25,8 +25,8 @@ import 'package:termx/monitor/server_monitor_sheet.dart';
 import 'package:termx/platform/session_keep_alive.dart';
 import 'package:termx/platform/terminal_platform.dart';
 import 'package:termx/settings_store.dart';
-import 'package:termx/sftp/file_preview_sheet.dart';
-import 'package:termx/sftp/log_tail_sheet.dart';
+import 'package:termx/sftp/file_page.dart';
+import 'package:termx/sftp/log_page.dart';
 import 'package:termx/sftp/sftp_pane.dart';
 import 'package:termx/sftp/sftp_service.dart';
 import 'package:termx/ssh_connection.dart';
@@ -163,6 +163,7 @@ class _FakeSftpBackend implements SftpBackend {
   final renamed = <(String, String)>[];
   final removed = <String>[];
   final uploaded = <String>[];
+  Uint8List? lastWrite;
 
   @override
   Future<String> resolveInitialPath() async => '/srv/app';
@@ -222,6 +223,7 @@ class _FakeSftpBackend implements SftpBackend {
     SftpFileVersion? expectedVersion,
   }) async {
     onProgress?.call(1.0);
+    lastWrite = bytes;
     contents[path] = utf8.decode(bytes);
     uploaded.add(path);
   }
@@ -1109,13 +1111,18 @@ Darwin 24.1.0
 
       // Truncated file preview disables Edit button to prevent data loss
       await _tap(tester, find.text('huge.json'));
+      await _tap(tester, find.byTooltip('更多'));
       expect(find.text('下载到本地'), findsOneWidget);
       expect(find.text('编辑'), findsNothing);
-      await _tap(tester, find.byTooltip('关闭'));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
 
       // Download docker-compose.yml
       await _tap(tester, find.text('docker-compose.yml'));
       expect(find.text('编辑'), findsOneWidget);
+      await _tap(tester, find.byTooltip('更多'));
       await _tap(tester, find.text('下载到本地'));
       expect(downloadedNames, ['docker-compose.yml']);
 
@@ -1175,6 +1182,7 @@ Darwin 24.1.0
     );
     await tester.pumpAndSettle();
     await _tap(tester, find.text(name));
+    await _tap(tester, find.byTooltip('更多'));
     await _tap(tester, find.text('下载到本地'));
     expect(savedName, name);
   });
@@ -1241,7 +1249,7 @@ Darwin 24.1.0
       tester.widget<TextField>(find.byType(TextField).last).controller!.text,
       'release notes',
     );
-    await _tap(tester, find.byTooltip('关闭'));
+    await _tap(tester, find.byIcon(Icons.arrow_back_rounded));
     await _tap(tester, find.text('放弃'));
     expect(find.byType(TextField), findsNothing);
     expect(backend.contents, isEmpty);
@@ -1304,8 +1312,9 @@ Darwin 24.1.0
     String? sent;
     await tester.pumpWidget(_app(Scaffold(
       body: Builder(builder: (context) => TextButton(
-        onPressed: () => showSftpFilePreviewSheet(
+        onPressed: () => openSftpFile(
           context,
+          hostName: 'alpha',
           entry: entry,
           backend: backend,
           onDownload: (_) async {},
@@ -1321,6 +1330,7 @@ Darwin 24.1.0
     await _tap(tester, find.text('编辑'));
     final editor = find.byType(TextField);
     await tester.enterText(editor, 'draft');
+    await tester.pump();
     await tester.ensureVisible(find.text('保存上传'));
     await tester.tap(find.text('保存上传'));
     await tester.pump();
@@ -1824,10 +1834,12 @@ Darwin 24.1.0
       await _tap(tester, find.text('dev-workstation'));
       await _tap(tester, find.text('Cancel'));
       await _tap(tester, find.byTooltip('More'));
-      expect(find.text('New Session'), findsOneWidget);
+      expect(find.text('New Session'), findsNothing);
+      expect(find.byTooltip('New Session'), findsOneWidget);
       expect(find.text('Monitor'), findsOneWidget);
-      expect(find.text('Files'), findsOneWidget);
-      expect(find.text('Rename Session'), findsOneWidget);
+      expect(find.text('Files'), findsNothing);
+      expect(find.byTooltip('Files'), findsOneWidget);
+      expect(find.text('Rename Session'), findsNothing); // Disconnected
       expect(find.descendant(of: find.byType(TermxSheetFrame), matching: find.text('Reconnect')), findsOneWidget);
       expect(find.text('Extra Keys'), findsOneWidget);
       expect(find.text('Close Session'), findsOneWidget);
@@ -2108,13 +2120,14 @@ docker0 99999999 99999999
     expect(find.text('将使用此主机已保存的私钥连接'), findsOneWidget);
   });
 
-  testWidgets('LogTailSheet renders stripped ANSI lines and toggles pause/resume', (
+  testWidgets('LogPage renders stripped ANSI lines and toggles pause/resume', (
     tester,
   ) async {
     await tester.pumpWidget(
       _app(
         Scaffold(
-          body: LogTailSheet(
+          body: LogPage(
+            hostName: 'alpha',
             path: '/var/log/app.log',
             lease: null,
             initialLines: const ['\x1b[32mINFO\x1b[0m server ready', 'GET /health 200'],
@@ -2123,7 +2136,7 @@ docker0 99999999 99999999
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('/var/log/app.log'), findsOneWidget);
+    expect(find.text('app.log'), findsOneWidget);
     expect(find.textContaining('INFO server ready'), findsOneWidget);
     await _tap(tester, find.byTooltip('暂停'));
     expect(find.byTooltip('继续'), findsOneWidget);

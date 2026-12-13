@@ -184,7 +184,7 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
                       child: TermxFormField(
                         label: l10n.quickSessionName,
                         controller: _name,
-                        hintText: l10n.sessionNameHint,
+                        hintText: suggested,
                         errorText: _error,
                         mono: true,
                         textInputAction: TextInputAction.done,
