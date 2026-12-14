@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'connection_credentials.dart';
@@ -57,9 +56,12 @@ class _HostListState extends State<HostList> {
   bool _showingTerminals = false;
   String? _swipedHostId;
   String? _search;
+  final _query = TextEditingController();
+  final _queryFocus = FocusNode();
   bool _overflowing = false;
 
   void _setSearch(String? query) {
+    if (query == null) _query.clear();
     setState(() {
       _swipedHostId = null;
       _search = query;
@@ -151,10 +153,8 @@ class _HostListState extends State<HostList> {
     _workspace.currentState?.showLauncher();
   }
 
-  Future<void> _copyHost(HostProfile host) async {
-    await Clipboard.setData(ClipboardData(text: host.address));
-    if (mounted) showTermxToast(context, context.l10n.copied);
-  }
+  Future<void> _copyHost(HostProfile host) =>
+      copyTermxText(context, host.address);
 
   Future<void> _enqueueHostMutation(Future<void> Function() action) {
     final run = _pendingHostMutation.then((_) => action());
@@ -254,6 +254,8 @@ class _HostListState extends State<HostList> {
     TerminalPlatform.channel.setMethodCallHandler(null);
     _settings.removeListener(_onSettingsChanged);
     unawaited(_keepAlive.dispose());
+    _query.dispose();
+    _queryFocus.dispose();
     _fallbackSettings?.dispose();
     super.dispose();
   }
@@ -566,8 +568,8 @@ class _HostListState extends State<HostList> {
       case _HostAction.delete:
         final confirmed = await showTermxConfirmSheet(
           context,
-          title: l10n.confirmDeleteHostTitle(host.name),
-          subtitle: host.address,
+          title: l10n.confirmDeleteHostTitle,
+          subtitle: '${host.name} · ${host.address}',
           confirmLabel: l10n.delete,
           destructive: true,
           destructiveIcon: Icons.delete_outline_rounded,
@@ -698,23 +700,43 @@ class _HostListState extends State<HostList> {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(21, 9, 10, 6),
         child: _search != null
-            ? SizedBox(
-                height: 48,
-                child: TextField(
-                  autofocus: true,
-                  autocorrect: false,
-                  onChanged: _setSearch,
-                  textInputAction: TextInputAction.search,
-                  decoration: InputDecoration(
-                    hintText: l10n.searchHosts,
-                    prefixIcon: const Icon(Icons.search_rounded),
-                    suffixIcon: IconButton(
-                      tooltip: l10n.cancel,
-                      icon: const Icon(Icons.close_rounded),
-                      onPressed: () => _setSearch(null),
+            ? Row(
+                children: [
+                  Expanded(
+                    child: TermxFormField(
+                      label: l10n.searchHosts,
+                      showLabel: false,
+                      controller: _query,
+                      focusNode: _queryFocus,
+                      autofocus: true,
+                      hintText: l10n.searchHosts,
+                      onChanged: _setSearch,
+                      textInputAction: TextInputAction.search,
+                      trailing: _search!.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: l10n.clearSearch,
+                              icon: Icon(
+                                Icons.cancel_rounded,
+                                size: 18,
+                                color: palette.ink3,
+                              ),
+                              onPressed: () {
+                                _query.clear();
+                                _setSearch('');
+                                _queryFocus.requestFocus();
+                              },
+                            ),
                     ),
                   ),
-                ),
+                  TextButton(
+                    onPressed: () => _setSearch(null),
+                    child: Text(
+                      l10n.cancel,
+                      style: TermxTypography.body(palette.ink2),
+                    ),
+                  ),
+                ],
               )
             : Row(
                 children: [
@@ -1197,11 +1219,18 @@ class _SessionRow extends StatelessWidget {
                 ],
                 if (!tab.isConnected || type != tab.sessionLabel) ...[
                   const SizedBox(width: 10),
-                  Text(
-                    tab.isConnected ? type : status,
-                    style: TermxTypography.caption(
-                      tab.isConnecting ? p.warn : p.ink3,
-                    ).copyWith(fontSize: 11.5),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: MediaQuery.sizeOf(context).width * .33,
+                    ),
+                    child: Text(
+                      tab.isConnected ? type : status,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TermxTypography.caption(
+                        tab.isConnecting ? p.warn : p.ink3,
+                      ).copyWith(fontSize: 11.5),
+                    ),
                   ),
                 ],
               ],
@@ -1357,8 +1386,6 @@ class _HomeGestureTipBanner extends StatelessWidget {
                     Expanded(
                       child: Text(
                         l10n.homeGestureTip,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
                         style: TermxTypography.caption(palette.ink2),
                       ),
                     ),

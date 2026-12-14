@@ -136,14 +136,14 @@ class TermxL10n {
         ? 'Manage reusable SSH private keys'
         : (count == 1 ? '1 shared key saved' : '$count shared keys saved'),
   );
+  String get keyVaultLoadFailed => _t('无法读取密钥库', 'Could not load key vault');
   String get keyVaultEmpty => _t('暂无共享密钥，添加后可跨主机一键复用', 'No shared keys yet');
   String get addKey => _t('添加密钥', 'Add Key');
   String get keyName => _t('密钥名称', 'Key Name');
   String get keyNameHint => _t('例如：生产运维密钥', 'e.g. Prod Deploy Key');
   String get validateKeyNameEmpty => _t('请输入密钥名称', 'Enter a key name');
   String get renameKey => _t('重命名密钥', 'Rename Key');
-  String confirmDeleteKeyTitle(String name) =>
-      _t('删除密钥「$name」？', 'Delete key "$name"?');
+  String get confirmDeleteKeyTitle => _t('删除密钥？', 'Delete key?');
   String get confirmDeleteKeyBody => _t(
     '使用此密钥的主机将在下次连接时要求重新提供凭据。',
     'Hosts linked to this key will ask for credentials on next connect.',
@@ -176,18 +176,31 @@ class TermxL10n {
     '仅导出主机连接元数据，绝不包含密码与私钥。',
     'Exports host metadata only — passwords and private keys are excluded.',
   );
-  String get importPasteHint => _t(
-    '粘贴 ~/.ssh/config 或 TermX JSON 内容',
-    'Paste ~/.ssh/config or TermX JSON',
-  );
-  String get importFromFile => _t('从文件选择', 'Pick File');
+  String get importPasteHint =>
+      _t('粘贴 SSH 配置或 TermX JSON', 'Paste ~/.ssh/config or TermX JSON');
+  String get importFromFile => _t('选文件', 'Pick file');
   String importPreviewSummary(int added, int skipped) => _t(
     skipped > 0 ? '可导入 $added 台新主机（跳过 $skipped 台重复）' : '可导入 $added 台新主机',
     skipped > 0
         ? '$added new hosts ($skipped duplicates skipped)'
         : (added == 1 ? '1 new host ready' : '$added new hosts ready'),
   );
-  String get importNothingNew => _t('未识别到可导入的新主机', 'No new hosts found');
+  String get importInvalid => _t(
+    '未找到有效主机，请检查 SSH 配置或 JSON 格式',
+    'No valid hosts. Check the SSH config or TermX JSON.',
+  );
+  String get importTooLarge =>
+      _t('导入内容不能超过 1 MB', 'Import size must be 1 MB or less');
+  String get copyFailed => _t('无法写入剪贴板', 'Could not copy to the clipboard');
+  String get pasteFailed => _t('无法读取剪贴板', 'Could not read the clipboard');
+  String importInvalidCount(int count) => _t(
+    '已跳过 $count 条无效记录',
+    count == 1 ? 'Skipped 1 invalid entry' : 'Skipped $count invalid entries',
+  );
+  String importDuplicates(int count) => _t(
+    '$count 台主机已存在',
+    count == 1 ? '1 host already exists' : '$count hosts already exist',
+  );
   String importConfirm(int count) =>
       _t('导入 $count 台主机', count == 1 ? 'Import 1 Host' : 'Import $count Hosts');
   String importedHosts(int count) => _t(
@@ -267,8 +280,7 @@ class TermxL10n {
       _t('现有连接将断开，重连需核对指纹', 'Open connections will close');
   String get confirmForgetFingerprintTitle =>
       _t('清除主机指纹？', 'Forget host fingerprint?');
-  String confirmDeleteHostTitle(String name) =>
-      _t('删除「$name」？', 'Delete "$name"?');
+  String get confirmDeleteHostTitle => _t('删除主机？', 'Delete host?');
   String activeConnectionsCount(int count) =>
       _t('$count 个连接', count == 1 ? '1 live' : '$count live');
   String get swipeMonitor => _t('资源', 'Monitor');
@@ -301,8 +313,8 @@ class TermxL10n {
   );
   String get keyTooLong => _t('私钥内容过长', 'Key is too large');
   String get keyValidEncrypted =>
-      _t('私钥有效（需口令）', 'Valid key (passphrase required)');
-  String get keyValidPlain => _t('私钥有效', 'Valid key');
+      _t('已识别加密私钥，连接时需口令', 'Encrypted key detected. Passphrase required.');
+  String get keyValidPlain => _t('已识别私钥格式', 'Key format recognized');
   String get keyInvalid => _t('私钥格式无效', 'Invalid key format');
   String get keyIncompleteToast => _t('私钥格式不完整', 'Incomplete private key');
   String get clipboardEmpty => _t('剪贴板为空', 'Clipboard is empty');
@@ -370,8 +382,8 @@ class TermxL10n {
   String get sessionRenameOffline => _t('请先连接后再重命名', 'Connect before renaming');
   String get closeTab => _t('关闭会话', 'Close Session');
   String get killRemoteTmux => _t('结束远端 tmux', 'Kill Remote tmux');
-  String confirmKillRemoteTmuxTitle(String name) =>
-      _t('结束远端 tmux「$name」？', 'Kill remote tmux "$name"?');
+  String get confirmKillRemoteTmuxTitle =>
+      _t('结束远端 tmux？', 'Kill remote tmux?');
   String get confirmKillRemoteTmuxBody => _t(
     '该会话内运行中的进程将立即终止，且无法恢复。',
     'Running processes inside this session will terminate immediately.',
@@ -462,6 +474,8 @@ class TermxL10n {
   String get sortByName => _t('按名称', 'Name');
   String get sizeLabel => _t('大小', 'Size');
   String get sortBySize => _t('按大小', 'Size');
+  String get invalidPath => _t('请输入有效的目录路径', 'Enter a valid folder path');
+  String get clearSearch => _t('清空搜索', 'Clear search');
   String get goToDirectory => _t('前往目录', 'Go to folder');
   String get toggleHiddenFiles => _t('隐藏文件', 'Hidden Files');
   String get newItem => _t('新建', 'New');
@@ -473,8 +487,7 @@ class TermxL10n {
   String get fileContent => _t('内容', 'Content');
   String sftpNameExists(String name) =>
       _t('已存在同名项目：$name', '$name already exists');
-  String sftpOverwriteTitle(String name) =>
-      _t('覆盖「$name」？', 'Overwrite "$name"?');
+  String get sftpOverwriteTitle => _t('覆盖远端文件？', 'Overwrite remote file?');
   String get sftpOverwriteBody => _t(
     '远端已存在同名文件，继续上传将替换原文件。',
     'A file with the same name already exists. Uploading will replace it.',
@@ -487,7 +500,15 @@ class TermxL10n {
   String get sftpPickFailed => _t('无法读取所选文件', 'Could not read file');
   String get sftpSafeReplaceUnavailable =>
       _t('文件已变更或不支持安全保存，请重新打开', 'File changed or safe save unsupported');
-  String get invalidName => _t('名称无效', 'Invalid name');
+  String invalidName(String name) {
+    if (name.trim().isEmpty) return _t('请输入名称', 'Enter a name');
+    if (name == '.' || name == '..') {
+      return _t('不能使用 . 或 .. 作为名称', 'The names . and .. are reserved');
+    }
+    if (name.contains('/')) return _t('名称不能包含斜杠 /', 'Remove / from the name');
+    return _t('名称不能包含控制字符', 'Remove control characters from the name');
+  }
+
   String get create => _t('创建', 'Create');
   String uploading(String name) => _t('上传 $name', 'Uploading $name');
   String downloading(String name) => _t('下载 $name', 'Downloading $name');
@@ -505,7 +526,9 @@ class TermxL10n {
   String renamed(String name) => _t('已重命名为 $name', 'Renamed to $name');
   String renameFailed(String name) =>
       _t('重命名 $name 失败', 'Failed to rename $name');
-  String confirmDeleteItem(String name) => _t('删除「$name」？', 'Delete "$name"?');
+  String get confirmDeleteFile => _t('删除文件？', 'Delete file?');
+  String get confirmDeleteFolder => _t('删除目录？', 'Delete folder?');
+  String get confirmDeleteLink => _t('删除符号链接？', 'Delete symbolic link?');
   String deleted(String name) => _t('已删除 $name', 'Deleted $name');
   String deleteFailed(String name) =>
       _t('删除 $name 失败', 'Failed to delete $name');
@@ -529,6 +552,9 @@ class TermxL10n {
     '系统特殊文件不支持预览或下载。',
     'Special system files cannot be previewed or downloaded.',
   );
+  String get previewSymlinkReadOnly =>
+      _t('符号链接（只读）', 'Symbolic link (read-only)');
+  String get previewEmpty => _t('文件内容为空', 'This file is empty');
   String get previewNonUtf8ReadOnly =>
       _t('非 UTF-8（只读）', 'Non-UTF-8 (Read-only)');
   String previewTruncated(String size) => _t('仅显示前 $size', 'First $size');

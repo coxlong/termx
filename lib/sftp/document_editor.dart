@@ -207,6 +207,7 @@ class DocumentEditor extends StatelessWidget {
                 keyboardType: TextInputType.multiline,
                 autocorrect: false,
                 enableSuggestions: false,
+                enableIMEPersonalizedLearning: false,
                 smartQuotesType: SmartQuotesType.disabled,
                 smartDashesType: SmartDashesType.disabled,
                 keyboardAppearance: p.brightness,

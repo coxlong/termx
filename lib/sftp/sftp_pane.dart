@@ -81,6 +81,8 @@ class SftpPaneState extends State<SftpPane> {
   final _history = <({String path, double offset})>[];
   final _directoryScroll = ScrollController();
   bool _editingPath = false;
+  bool _invalidPath = false;
+  final _pathFocus = FocusNode();
   bool _hasListing = false;
   final _pathInput = TextEditingController();
   List<SftpEntry>? _visibleEntries;
@@ -130,6 +132,7 @@ class SftpPaneState extends State<SftpPane> {
     _activeCancelToken?.cancel();
     _breadcrumbScroll.dispose();
     _pathInput.dispose();
+    _pathFocus.dispose();
     _directoryScroll.dispose();
     if (widget.backendOverride == null) unawaited(_backend?.close());
     super.dispose();
@@ -432,7 +435,7 @@ class SftpPaneState extends State<SftpPane> {
         throw StateError('The SFTP connection changed');
       }
       if (!isRemoteFileName(picked.name)) {
-        showTermxToast(context, l10n.invalidName);
+        showTermxToast(context, l10n.invalidName(picked.name));
         return;
       }
       final remotePath = joinRemotePath(directory, picked.name);
@@ -444,7 +447,8 @@ class SftpPaneState extends State<SftpPane> {
         setState(() => _activeCancelToken = null);
         final confirmed = await showTermxConfirmSheet(
           context,
-          title: l10n.sftpOverwriteTitle(picked.name),
+          title: l10n.sftpOverwriteTitle,
+          subtitle: '${widget.host.name} · $remotePath',
           message: l10n.sftpOverwriteBody,
           confirmLabel: l10n.overwrite,
           destructive: true,
@@ -668,8 +672,7 @@ class SftpPaneState extends State<SftpPane> {
       case _SftpItemAction.download:
         await _downloadEntry(entry);
       case _SftpItemAction.copyPath:
-        await Clipboard.setData(ClipboardData(text: entry.fullPath));
-        if (mounted) showTermxToast(context, l10n.pathCopied);
+        await copyTermxText(context, entry.fullPath, success: l10n.pathCopied);
       case _SftpItemAction.rename:
         await _editRemoteItem(_RemoteItemAction.rename, entry: entry);
       case _SftpItemAction.delete:
@@ -683,7 +686,12 @@ class SftpPaneState extends State<SftpPane> {
     final l10n = context.l10n;
     final ok = await showTermxConfirmSheet(
       context,
-      title: l10n.confirmDeleteItem(entry.name),
+      title: entry.isSymlink
+          ? l10n.confirmDeleteLink
+          : entry.isDirectory
+          ? l10n.confirmDeleteFolder
+          : l10n.confirmDeleteFile,
+      subtitle: '${widget.host.name} · ${entry.fullPath}',
       confirmLabel: l10n.delete,
       destructiveIcon: Icons.delete_outline_rounded,
       destructive: true,
@@ -988,28 +996,49 @@ class SftpPaneState extends State<SftpPane> {
   Widget _buildPathBar(TermxPalette palette) {
     final l10n = context.l10n;
     if (_editingPath) {
-      return TextField(
+      void go() {
+        if (_loading) return;
+        final value = _pathInput.text;
+        if (value.isEmpty || value.contains('\x00')) {
+          setState(() => _invalidPath = true);
+          _pathFocus.requestFocus();
+          return;
+        }
+        final target = value.startsWith('/')
+            ? value
+            : joinRemotePath(_currentPath, value);
+        unawaited(_navigateTo(normalizeRemotePath(target)));
+      }
+
+      return TermxFormField(
+        label: l10n.goToDirectory,
+        showLabel: false,
+        hintText: l10n.goToDirectory,
         controller: _pathInput,
+        focusNode: _pathFocus,
+        mono: true,
         autofocus: true,
-        autocorrect: false,
-        enableSuggestions: false,
-        style: TermxTypography.mono(color: palette.ink),
-        textInputAction: TextInputAction.go,
-        decoration: InputDecoration(
-          labelText: l10n.goToDirectory,
-          suffixIcon: IconButton(
-            tooltip: l10n.cancel,
-            icon: const Icon(Icons.close),
-            onPressed: () => setState(() => _editingPath = false),
-          ),
-        ),
-        onSubmitted: (value) {
-          if (value.isEmpty || value.contains('\x00')) return;
-          final target = value.startsWith('/')
-              ? value
-              : joinRemotePath(_currentPath, value);
-          unawaited(_navigateTo(normalizeRemotePath(target)));
+        errorText: _invalidPath ? l10n.invalidPath : null,
+        onChanged: (_) {
+          if (_invalidPath) setState(() => _invalidPath = false);
         },
+        textInputAction: TextInputAction.go,
+        onSubmitted: (_) => go(),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              tooltip: l10n.cancel,
+              icon: LineIcon(Glyph.close, size: 16, color: palette.ink2),
+              onPressed: () => setState(() => _editingPath = false),
+            ),
+            IconButton(
+              tooltip: l10n.goToDirectory,
+              icon: const Icon(Icons.arrow_forward_rounded, size: 20),
+              onPressed: _loading ? null : go,
+            ),
+          ],
+        ),
       );
     }
     final crumbs = buildBreadcrumbs(_currentPath);
@@ -1051,7 +1080,10 @@ class SftpPaneState extends State<SftpPane> {
                       extentOffset: _currentPath.length,
                     ),
                   );
-                  setState(() => _editingPath = true);
+                  setState(() {
+                    _editingPath = true;
+                    _invalidPath = false;
+                  });
                 }
               : null,
         ),
@@ -1459,12 +1491,28 @@ class _RemoteItemEditor extends StatefulWidget {
 }
 
 class _RemoteItemEditorState extends State<_RemoteItemEditor> {
-  late final _name = TextEditingController(text: widget.initialName);
+  final _nameFocus = FocusNode();
+  late final _name = TextEditingController(text: widget.initialName)
+    ..selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: _initialSelectionEnd,
+    );
+
+  // Keep a filename extension when the selected stem is replaced.
+  int get _initialSelectionEnd {
+    final name = widget.initialName ?? '';
+    final dot = name.lastIndexOf('.');
+    return !widget.isDirectory && dot > 0 && dot < name.length - 1
+        ? dot
+        : name.length;
+  }
+
   final _content = DocumentController();
   bool _busy = false;
   String? _error;
   @override
   void dispose() {
+    _nameFocus.dispose();
     _name.dispose();
     _content.dispose();
     super.dispose();
@@ -1492,8 +1540,13 @@ class _RemoteItemEditorState extends State<_RemoteItemEditor> {
     if (_busy) return;
     final name = _name.text;
     final l10n = context.l10n;
+    if (name == widget.initialName) {
+      Navigator.pop(context);
+      return;
+    }
     if (!isRemoteFileName(name)) {
-      setState(() => _error = l10n.invalidName);
+      setState(() => _error = l10n.invalidName(_name.text));
+      _nameFocus.requestFocus();
       return;
     }
     setState(() {
@@ -1515,6 +1568,11 @@ class _RemoteItemEditorState extends State<_RemoteItemEditor> {
                 _RemoteItemAction.rename => l10n.renameFailed(name),
               };
       });
+      if (error is SftpDestinationExists) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _nameFocus.requestFocus();
+        });
+      }
     }
   }
 
@@ -1534,12 +1592,22 @@ class _RemoteItemEditorState extends State<_RemoteItemEditor> {
           saving: () => _busy,
           nameField: TextField(
             controller: _name,
+            focusNode: _nameFocus,
             autofocus: true,
             readOnly: _busy,
+            enableIMEPersonalizedLearning: false,
             autocorrect: false,
+            smartDashesType: SmartDashesType.disabled,
+            smartQuotesType: SmartQuotesType.disabled,
             enableSuggestions: false,
             textInputAction: TextInputAction.next,
-            onSubmitted: (_) => _content.startEditing(),
+            onEditingComplete: () {
+              if (!isRemoteFileName(_name.text)) {
+                setState(() => _error = l10n.invalidName(_name.text));
+                return;
+              }
+              _content.startEditing();
+            },
             onChanged: (_) {
               if (_error != null) setState(() => _error = null);
             },
@@ -1565,23 +1633,12 @@ class _RemoteItemEditorState extends State<_RemoteItemEditor> {
               ),
             ),
           ],
+          notice: _error,
+          isError: true,
           body: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (_busy) const LinearProgressIndicator(minHeight: 2),
-              if (_error != null)
-                ColoredBox(
-                  color: p.dangerSoft,
-                  child: Padding(
-                    padding: const EdgeInsets.all(10),
-                    child: Text(
-                      _error!,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TermxTypography.sub(p.danger),
-                    ),
-                  ),
-                ),
               Expanded(
                 child: Semantics(
                   label: l10n.fileContent,
@@ -1604,13 +1661,15 @@ class _RemoteItemEditorState extends State<_RemoteItemEditor> {
           label: folder ? l10n.create : l10n.save,
           onPressed: _busy ? null : _save,
         ),
-        child: TermxSettingsGroup(
+        child: TermxFormGroup(
           children: [
+            if (_busy) const LinearProgressIndicator(minHeight: 2),
             TermxFormField(
               label: folder || widget.isDirectory
                   ? l10n.folderName
                   : l10n.fileName,
               controller: _name,
+              focusNode: _nameFocus,
               enabled: !_busy,
               errorText: _error,
               mono: true,

@@ -24,6 +24,7 @@ class ExtraKeysBar extends StatefulWidget {
     this.bottomInset = 0,
     this.onPaste,
     this.onToggleKeyboard,
+    this.keyboardVisible,
   });
 
   final VirtualKeyboardController controller;
@@ -36,6 +37,7 @@ class ExtraKeysBar extends StatefulWidget {
   final double bottomInset;
   final VoidCallback? onPaste;
   final VoidCallback? onToggleKeyboard;
+  final bool? keyboardVisible;
 
   @override
   State<ExtraKeysBar> createState() => _ExtraKeysBarState();
@@ -98,7 +100,8 @@ class _ExtraKeysBarState extends State<ExtraKeysBar> {
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
     final l10n = context.l10n;
-    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final keyboardVisible =
+        widget.keyboardVisible ?? (MediaQuery.viewInsetsOf(context).bottom > 0);
     final effectiveBrightness =
         widget.terminalBrightness ?? Theme.of(context).brightness;
     final c =

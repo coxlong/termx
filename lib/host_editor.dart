@@ -87,6 +87,11 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
   late final _tmuxSession = TextEditingController(
     text: widget.host != null ? widget.host!.effectiveTmuxSession : '',
   );
+  final _addressFocus = FocusNode();
+  final _nameFocus = FocusNode();
+  final _passwordFocus = FocusNode();
+  final _keyFocus = FocusNode();
+  final _tmuxFocus = FocusNode();
   final _password = TextEditingController();
   final _privateKey = TextEditingController();
 
@@ -127,6 +132,13 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
 
   bool get _isEdit => widget.host != null;
   bool get _isQuick => !_isEdit && widget.quickConnect;
+
+  void _clearMemoryCredentials(bool value) {
+    setState(() {
+      _forgetSavedKey = value && _auth == AuthMethod.privateKey;
+      _forgetSavedPassword = value && _auth == AuthMethod.password;
+    });
+  }
 
   void _setRemoteNotifications(bool enabled) {
     setState(() => _remoteNotifications = enabled);
@@ -185,6 +197,12 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
         if (badKey) _keyShake++;
         if (tmuxErr != null) _tmuxShake++;
       });
+      (parsed == null
+              ? _addressFocus
+              : badKey
+              ? _keyFocus
+              : _tmuxFocus)
+          .requestFocus();
       return;
     }
 
@@ -241,74 +259,99 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
     _address.dispose();
     _name.dispose();
     _tmuxSession.dispose();
+    _addressFocus.dispose();
+    _nameFocus.dispose();
+    _passwordFocus.dispose();
+    _keyFocus.dispose();
+    _tmuxFocus.dispose();
     _password.dispose();
     _privateKey.dispose();
     super.dispose();
   }
 
-  Widget _buildSavedCredActions({
-    required TermxPalette palette,
-    required TermxL10n l10n,
+  Widget _choice<T>({
+    required String label,
+    required T value,
+    required List<(T, String)> options,
+    required ValueChanged<T> onChanged,
+  }) {
+    final palette = TermxPalette.of(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    final scale = scaler.scale(13) / 13;
+    final width = (context.l10n.isEnglish ? 170 : 146) * scale + 6;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final stacked =
+            constraints.maxWidth <
+            width + (context.l10n.isEnglish ? 98 : 78) * scale;
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              Text(label, style: TermxTypography.body(palette.ink)),
+              TermxPillSegmentedControl<T>(
+                width: stacked ? constraints.maxWidth : width,
+                value: value,
+                options: options,
+                onChanged: onChanged,
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _savedCredentials({
+    required String label,
     required VoidCallback onReplace,
     required VoidCallback onRemove,
-  }) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      TermxPressable(
-        pressedScale: 0.93,
-        child: Material(
-          color: palette.chipBg,
-          borderRadius: TermxRadius.brPill,
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: () {
-              TermxFeedback.tap(context);
-              onReplace();
-            },
-            child: Container(
-              height: TermxSizes.chip,
-              padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s3),
-              alignment: Alignment.center,
-              child: Text(
-                l10n.replace,
-                style: TermxTypography.caption(
-                  palette.ink2,
-                  weight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ),
+  }) {
+    final palette = TermxPalette.of(context);
+    final l10n = context.l10n;
+    return Wrap(
+      key: ValueKey(label),
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Text(label, style: TermxTypography.body(palette.ink)),
         ),
-      ),
-      const SizedBox(width: TermxSpacing.s2),
-      TermxPressable(
-        pressedScale: 0.93,
-        child: Material(
-          color: palette.dangerSoft,
-          borderRadius: TermxRadius.brPill,
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: () {
-              TermxFeedback.destructive(context);
-              onRemove();
-            },
-            child: Container(
-              height: TermxSizes.chip,
-              padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s3),
-              alignment: Alignment.center,
-              child: Text(
-                l10n.remove,
-                style: TermxTypography.caption(
-                  palette.danger,
-                  weight: FontWeight.w600,
-                ),
-              ),
+        Wrap(
+          children: [
+            TextButton(
+              onPressed: onReplace,
+              style: TextButton.styleFrom(foregroundColor: palette.ink2),
+              child: Text(l10n.replace),
             ),
-          ),
+            TextButton(
+              onPressed: onRemove,
+              style: TextButton.styleFrom(foregroundColor: palette.danger),
+              child: Text(l10n.remove),
+            ),
+          ],
         ),
-      ),
-    ],
-  );
+      ],
+    );
+  }
+
+  // Animate only when inserting/removing the field. Validation must immediately
+  // contribute its full height to the sheet's scroll extent.
+  static Widget _expandField(Widget child, Animation<double> animation) =>
+      SizeTransition(sizeFactor: animation, child: child);
+
+  void _setTmux(bool value) {
+    setState(() {
+      _useTmux = value;
+      _tmuxError = null;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -338,38 +381,10 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
     final effectiveHasSavedPassword =
         _hasSavedPassword && !_forgetSavedPassword && !targetChanged;
     final showKeyBanner = effectiveHasSavedKey && !_showKeyInput;
-    final hasNextAfterName =
-        _auth == AuthMethod.password || !showKeyBanner || _useTmux;
-
-    final passwordToggle = Tooltip(
-      message: _obscurePassword ? l10n.showPassword : l10n.hidePassword,
-      child: TermxPressable(
-        pressedScale: 0.90,
-        child: Material(
-          color: Colors.transparent,
-          shape: const CircleBorder(),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: () {
-              TermxFeedback.selection(context);
-              setState(() => _obscurePassword = !_obscurePassword);
-            },
-            child: SizedBox(
-              width: TermxSizes.touchMin,
-              height: TermxSizes.touchMin,
-              child: Icon(
-                _obscurePassword
-                    ? Icons.visibility_rounded
-                    : Icons.visibility_off_rounded,
-                size: TermxSizes.iconSm,
-                color: palette.ink3,
-              ),
-            ),
-          ),
-        ),
-      ),
+    final passwordToggle = TermxSecretToggle(
+      obscured: _obscurePassword,
+      onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
     );
-
     final hasVaultKeys = widget.vaultKeys.isNotEmpty;
     final usingVaultKey =
         _auth == AuthMethod.privateKey && hasVaultKeys && _useVaultKey;
@@ -379,27 +394,37 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
         _selectedVaultKeyId == null &&
         !usingVaultKey;
 
+    final afterName = _auth == AuthMethod.password && !effectiveHasSavedPassword
+        ? _passwordFocus
+        : _auth == AuthMethod.privateKey && !usingVaultKey && !showKeyBanner
+        ? _keyFocus
+        : _useTmux
+        ? _tmuxFocus
+        : null;
+    final hasNextAfterName = afterName != null;
     final Widget authBody;
     if (_auth == AuthMethod.password && effectiveHasSavedPassword) {
-      authBody = TermxSettingsRow(
-        key: const ValueKey('saved-pw'),
+      authBody = _savedCredentials(
         label: l10n.savedPasswordBanner,
-        trailing: _buildSavedCredActions(
-          palette: palette,
-          l10n: l10n,
-          onReplace: () => setState(() => _hasSavedPassword = false),
-          onRemove: () => setState(() {
-            _forgetSavedPassword = true;
-            _hasSavedPassword = false;
-          }),
-        ),
+        onReplace: () => setState(() => _hasSavedPassword = false),
+        onRemove: () => setState(() {
+          _forgetSavedPassword = true;
+          _hasSavedPassword = false;
+        }),
       );
     } else if (_auth == AuthMethod.password) {
       authBody = TermxFormField(
         key: const ValueKey('pw-input'),
         label: l10n.authPassword,
         controller: _password,
-        hintText: l10n.passwordOptionalHint,
+        focusNode: _passwordFocus,
+        nextFocusNode: _useTmux ? _tmuxFocus : null,
+        showLabel: false,
+        sensitive: true,
+        hintText:
+            widget.hasSavedPassword && !_forgetSavedPassword && !targetChanged
+            ? l10n.passwordSavedHint
+            : l10n.passwordOptionalHint,
         obscureText: _obscurePassword,
         trailing: passwordToggle,
         textInputAction: _useTmux ? TextInputAction.next : TextInputAction.done,
@@ -409,39 +434,11 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
       final activeId = _selectedVaultKeyId ?? widget.vaultKeys.first.id;
       authBody = Padding(
         key: const ValueKey('vault-key-picker'),
-        padding: const EdgeInsets.fromLTRB(
-          TermxSpacing.cardP,
-          TermxSpacing.s25,
-          TermxSpacing.cardP,
-          TermxSpacing.s3,
-        ),
+        padding: const EdgeInsets.only(bottom: 7),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    l10n.selectVaultKey,
-                    style: TermxTypography.caption(
-                      palette.ink3,
-                      weight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-                TermxPillSegmentedControl<bool>(
-                  width: TermxSizes.segCompactW,
-                  value: true,
-                  options: [
-                    (true, l10n.keySourceVault),
-                    (false, l10n.keySourceCustom),
-                  ],
-                  onChanged: (v) => setState(() => _useVaultKey = v),
-                ),
-              ],
-            ),
-            const SizedBox(height: TermxSpacing.s25),
             Wrap(
               spacing: TermxSpacing.s15,
               runSpacing: TermxSpacing.s15,
@@ -461,70 +458,26 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
         ),
       );
     } else if (showKeyBanner) {
-      authBody = Column(
-        key: const ValueKey('saved-key'),
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (hasVaultKeys)
-            TermxSettingsRow(
-              label: l10n.privateKeyLabel,
-              trailing: TermxPillSegmentedControl<bool>(
-                width: TermxSizes.segCompactW,
-                value: false,
-                options: [
-                  (true, l10n.keySourceVault),
-                  (false, l10n.keySourceCustom),
-                ],
-                onChanged: (v) => setState(() {
-                  _useVaultKey = v;
-                  if (v) {
-                    _selectedVaultKeyId ??= widget.vaultKeys.first.id;
-                  }
-                }),
-              ),
-            ),
-          TermxSettingsRow(
-            label: l10n.savedKeyBanner,
-            trailing: _buildSavedCredActions(
-              palette: palette,
-              l10n: l10n,
-              onReplace: () => setState(() => _showKeyInput = true),
-              onRemove: () => setState(() {
-                _forgetSavedKey = true;
-                _hasSavedKey = false;
-                _showKeyInput = true;
-              }),
-            ),
-          ),
-        ],
+      authBody = _savedCredentials(
+        label: l10n.savedKeyBanner,
+        onReplace: () => setState(() => _showKeyInput = true),
+        onRemove: () => setState(() {
+          _forgetSavedKey = true;
+          _hasSavedKey = false;
+          _showKeyInput = true;
+        }),
       );
     } else {
       authBody = Column(
         key: const ValueKey('key-input'),
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (hasVaultKeys)
-            TermxSettingsRow(
-              label: l10n.privateKeyLabel,
-              trailing: TermxPillSegmentedControl<bool>(
-                width: TermxSizes.segCompactW,
-                value: false,
-                options: [
-                  (true, l10n.keySourceVault),
-                  (false, l10n.keySourceCustom),
-                ],
-                onChanged: (v) => setState(() {
-                  _useVaultKey = v;
-                  if (v) {
-                    _selectedVaultKeyId ??= widget.vaultKeys.first.id;
-                  }
-                }),
-              ),
-            ),
           TermxShake(
             trigger: _keyShake,
             child: TermxPemKeyField(
+              label: "PEM / OpenSSH",
               controller: _privateKey,
+              focusNode: _keyFocus,
               onChanged: _onKeyChanged,
               isValid: _keyValid,
               statusMessage: keyStatus,
@@ -545,13 +498,15 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          TermxSettingsGroup(
+          TermxFormGroup(
             children: [
               TermxShake(
                 trigger: _addressShake,
                 child: TermxFormField(
                   label: l10n.quickConnectAddress,
                   controller: _address,
+                  focusNode: _addressFocus,
+                  nextFocusNode: _isQuick ? afterName : _nameFocus,
                   hintText: 'user@host:22',
                   errorText: _addressError,
                   mono: true,
@@ -585,6 +540,8 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
                 TermxFormField(
                   label: l10n.fieldName,
                   controller: _name,
+                  focusNode: _nameFocus,
+                  nextFocusNode: afterName,
                   hintText: l10n.fieldOptional,
                   textInputAction: hasNextAfterName
                       ? TextInputAction.next
@@ -593,36 +550,46 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
                 ),
             ],
           ),
-          const SizedBox(height: TermxSpacing.stackGap),
-          TermxSettingsGroup(
+          Divider(height: 16, thickness: 0.75, color: palette.hairline),
+          TermxFormGroup(
             children: [
-              TermxSettingsRow(
+              _choice<AuthMethod>(
                 label: l10n.authMethod,
-                trailing: TermxPillSegmentedControl<AuthMethod>(
-                  width: TermxSizes.segCompactW,
-                  value: _auth,
+                value: _auth,
+                options: [
+                  (AuthMethod.password, l10n.authPassword),
+                  (AuthMethod.privateKey, l10n.authPrivateKey),
+                ],
+                onChanged: (v) => setState(() {
+                  _auth = v;
+                  _obscurePassword = true;
+                  _keyError = null;
+                  if (v == AuthMethod.privateKey &&
+                      hasVaultKeys &&
+                      _useVaultKey) {
+                    _selectedVaultKeyId ??= widget.vaultKeys.first.id;
+                  }
+                }),
+              ),
+              if (_auth == AuthMethod.privateKey && hasVaultKeys)
+                _choice<bool>(
+                  label: l10n.selectVaultKey,
+                  value: usingVaultKey,
                   options: [
-                    (AuthMethod.password, l10n.authPassword),
-                    (AuthMethod.privateKey, l10n.authPrivateKey),
+                    (true, l10n.keySourceVault),
+                    (false, l10n.keySourceCustom),
                   ],
                   onChanged: (v) => setState(() {
-                    _auth = v;
-                    _keyError = null;
-                    if (v == AuthMethod.privateKey &&
-                        widget.vaultKeys.isNotEmpty &&
-                        _useVaultKey &&
-                        _selectedVaultKeyId == null) {
-                      _selectedVaultKeyId = widget.vaultKeys.first.id;
-                    }
+                    _useVaultKey = v;
+                    if (v) _selectedVaultKeyId ??= widget.vaultKeys.first.id;
                   }),
                 ),
-              ),
               TermxAnimatedReveal(
                 visible: linkedVaultKeyMissing,
-                showTopDivider: true,
+                showTopDivider: false,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: TermxSpacing.cardP,
+                    horizontal: 0,
                     vertical: TermxSpacing.s25,
                   ),
                   child: Row(
@@ -651,10 +618,10 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
                     _isEdit &&
                     targetChanged &&
                     (_hasSavedKey || _hasSavedPassword),
-                showTopDivider: true,
+                showTopDivider: false,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: TermxSpacing.cardP,
+                    horizontal: 0,
                     vertical: TermxSpacing.s25,
                   ),
                   child: Row(
@@ -678,24 +645,20 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
                   ),
                 ),
               ),
-              AnimatedSize(
-                duration: TermxMotion.med,
-                curve: TermxMotion.ease,
-                alignment: Alignment.topCenter,
-                child: AnimatedSwitcher(
-                  duration: TermxMotion.fast,
-                  switchInCurve: TermxMotion.ease,
-                  switchOutCurve: TermxMotion.ease,
-                  child: authBody,
-                ),
+              AnimatedSwitcher(
+                duration: TermxMotion.of(context, TermxMotion.fast),
+                switchInCurve: TermxMotion.ease,
+                switchOutCurve: TermxMotion.ease,
+                child: authBody,
               ),
             ],
           ),
-          const SizedBox(height: TermxSpacing.stackGap),
-          TermxSettingsGroup(
+          Divider(height: 16, thickness: 0.75, color: palette.hairline),
+          TermxFormGroup(
             children: [
               if (defaultTargetPlatform == TargetPlatform.android)
                 TermxSettingsRow(
+                  inForm: true,
                   label: l10n.remoteTaskNotifications,
                   subtitle: l10n.remoteTaskNotificationsHint,
                   onTap: () => _setRemoteNotifications(!_remoteNotifications),
@@ -705,36 +668,42 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
                   ),
                 ),
               TermxSettingsRow(
+                inForm: true,
                 label: l10n.defaultTmux,
                 onTap: () {
                   TermxFeedback.selection(context);
-                  setState(() => _useTmux = !_useTmux);
+                  _setTmux(!_useTmux);
                 },
                 trailing: TermxSpringSwitch(
                   value: _useTmux,
-                  onChanged: (v) => setState(() => _useTmux = v),
+                  onChanged: _setTmux,
                 ),
               ),
-              TermxAnimatedReveal(
-                visible: _useTmux,
-                showTopDivider: true,
-                child: TermxShake(
-                  trigger: _tmuxShake,
-                  child: TermxFormField(
-                    label: _isQuick
-                        ? l10n.quickSessionName
-                        : l10n.defaultTmuxSession,
-                    controller: _tmuxSession,
-                    hintText: 'termx',
-                    errorText: _tmuxError,
-                    mono: true,
-                    textInputAction: TextInputAction.done,
-                    onChanged: (_) {
-                      if (_tmuxError != null) setState(() => _tmuxError = null);
-                    },
-                    onSubmitted: (_) => _submit(),
-                  ),
-                ),
+              AnimatedSwitcher(
+                duration: TermxMotion.of(context, TermxMotion.med),
+                transitionBuilder: _expandField,
+                child: !_useTmux
+                    ? null
+                    : TermxShake(
+                        trigger: _tmuxShake,
+                        child: TermxFormField(
+                          label: _isQuick
+                              ? l10n.quickSessionName
+                              : l10n.defaultTmuxSession,
+                          controller: _tmuxSession,
+                          focusNode: _tmuxFocus,
+                          hintText: 'termx',
+                          errorText: _tmuxError,
+                          mono: true,
+                          textInputAction: TextInputAction.done,
+                          onChanged: (_) {
+                            if (_tmuxError != null) {
+                              setState(() => _tmuxError = null);
+                            }
+                          },
+                          onSubmitted: (_) => _submit(),
+                        ),
+                      ),
               ),
             ],
           ),
@@ -742,27 +711,27 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
               !targetChanged &&
               (widget.hasFingerprint || canClear)) ...[
             const SizedBox(height: TermxSpacing.stackGap),
-            TermxSettingsGroup(
+            TermxFormGroup(
               header: l10n.security,
               children: [
                 if (canClear)
                   TermxSettingsRow(
+                    inForm: true,
                     label: _auth == AuthMethod.password
                         ? l10n.hostActionForgetPassword
                         : l10n.hostActionForgetKey,
                     leading: const Icon(Icons.lock_reset_rounded, size: 18),
+                    onTap: () => _clearMemoryCredentials(
+                      !(_forgetSavedKey || _forgetSavedPassword),
+                    ),
                     trailing: TermxSpringSwitch(
                       value: _forgetSavedKey || _forgetSavedPassword,
-                      onChanged: (value) => setState(() {
-                        _forgetSavedKey =
-                            value && _auth == AuthMethod.privateKey;
-                        _forgetSavedPassword =
-                            value && _auth == AuthMethod.password;
-                      }),
+                      onChanged: _clearMemoryCredentials,
                     ),
                   ),
                 if (widget.hasFingerprint)
                   TermxSettingsRow(
+                    inForm: true,
                     label: l10n.hostActionForgetFingerprint,
                     subtitle: l10n.forgetFingerprintDisconnects,
                     leading: const Icon(Icons.fingerprint_rounded, size: 18),
@@ -798,41 +767,46 @@ class _VaultKeyChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
-    return TermxPressable(
-      pressedScale: 0.94,
-      child: Material(
-        color: selected ? palette.btnPrimaryBg : palette.chipBg,
-        borderRadius: TermxRadius.brPill,
-        clipBehavior: Clip.antiAlias,
-        child: Ink(
-          decoration: BoxDecoration(
-            color: selected ? palette.btnPrimaryBg : palette.chipBg,
-            borderRadius: TermxRadius.brPill,
-          ),
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Tooltip(
+        message: profile.name,
+        child: Material(
+          color: selected ? palette.btnPrimaryBg : palette.cardIdle,
+          borderRadius: BorderRadius.circular(11),
+          clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,
-            child: Container(
-              height: TermxSizes.ctrl,
-              padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s3),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.vpn_key_rounded,
-                    size: TermxSizes.iconXs,
-                    color: selected ? palette.btnPrimaryInk : palette.ink2,
-                  ),
-                  const SizedBox(width: TermxSpacing.s15),
-                  Text(
-                    profile.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TermxTypography.sub(
-                      selected ? palette.btnPrimaryInk : palette.ink,
-                      weight: FontWeight.w600,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      selected ? Icons.check_rounded : Icons.key_rounded,
+                      size: 16,
+                      color: selected ? palette.btnPrimaryInk : palette.ink2,
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        profile.name,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: TermxTypography.sub(
+                          selected ? palette.btnPrimaryInk : palette.ink,
+                          weight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

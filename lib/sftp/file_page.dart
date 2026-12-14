@@ -83,6 +83,7 @@ class _FilePageState extends State<_FilePage> {
   late int _currentSizeBytes = widget.entry.sizeBytes;
   final _editor = DocumentController();
   bool _searching = false;
+  bool _hasQuery = false;
   List<TextRange> _matches = const [];
   int _current = 0;
 
@@ -166,6 +167,7 @@ class _FilePageState extends State<_FilePage> {
       _editor.highlight(null);
       setState(() {
         _searching = false;
+        _hasQuery = false;
         _matches = const [];
       });
       return;
@@ -190,6 +192,7 @@ class _FilePageState extends State<_FilePage> {
   }
 
   void _find(String query) {
+    _hasQuery = query.isNotEmpty;
     _matches = query.isEmpty
         ? const []
         : RegExp(RegExp.escape(query), caseSensitive: false)
@@ -278,15 +281,11 @@ class _FilePageState extends State<_FilePage> {
       return;
     }
     final path = action == _Action.path;
-    await Clipboard.setData(
-      ClipboardData(text: path ? widget.entry.fullPath : _text!),
+    await copyTermxText(
+      context,
+      path ? widget.entry.fullPath : _text!,
+      success: path ? context.l10n.pathCopied : null,
     );
-    if (mounted) {
-      showTermxToast(
-        context,
-        path ? context.l10n.pathCopied : context.l10n.copied,
-      );
-    }
   }
 
   Widget _menu(TermxPalette p, TermxL10n l10n, bool directDownload) {
@@ -351,6 +350,9 @@ class _FilePageState extends State<_FilePage> {
             autofocus: true,
             autocorrect: false,
             enableSuggestions: false,
+            enableIMEPersonalizedLearning: false,
+            smartQuotesType: SmartQuotesType.disabled,
+            smartDashesType: SmartDashesType.disabled,
             textInputAction: TextInputAction.search,
             decoration: InputDecoration(
               hintText: l10n.findInFile,
@@ -361,13 +363,19 @@ class _FilePageState extends State<_FilePage> {
               contentPadding: const EdgeInsets.only(right: 10),
             ),
             onChanged: _find,
-            onSubmitted: (_) => FocusScope.of(context).unfocus(),
+            onSubmitted: (_) {
+              if (found) _move(1);
+            },
           ),
         ),
-        Text(
-          '${found ? _current + 1 : 0}/${_matches.length}',
-          style: TermxTypography.mono(color: p.ink3),
-        ),
+        if (_hasQuery)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              '${found ? _current + 1 : 0}/${_matches.length}',
+              style: TermxTypography.mono(color: found ? p.ink2 : p.danger),
+            ),
+          ),
         IconButton(
           tooltip: l10n.previousMatch,
           icon: const Icon(Icons.keyboard_arrow_up_rounded),
@@ -398,6 +406,7 @@ class _FilePageState extends State<_FilePage> {
           formatFileSize(_bytes?.length ?? _textPreviewLimit),
         ),
       if (_nonUtf8ReadOnly) l10n.previewNonUtf8ReadOnly,
+      if (entry.isSymlink && _text != null) l10n.previewSymlinkReadOnly,
     ].join(' · ');
     final compact =
         MediaQuery.sizeOf(context).width < 350 ||
@@ -438,7 +447,7 @@ class _FilePageState extends State<_FilePage> {
                 builder: (context, _) => TextButton(
                   onPressed: _saving || !_hasUnsavedChanges ? null : _saveEdit,
                   child: Text(
-                    l10n.saveAndUpload,
+                    compact && l10n.isEnglish ? l10n.save : l10n.saveAndUpload,
                     style: TermxTypography.body(
                       _saving || !_hasUnsavedChanges ? p.ink3 : p.accent,
                       weight: FontWeight.w600,
@@ -485,24 +494,11 @@ class _FilePageState extends State<_FilePage> {
             _menu(p, l10n, unavailable || image),
           ],
         ],
+        notice: readOnlyMessage,
         body: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (_saving) const LinearProgressIndicator(minHeight: 2),
-            if (readOnlyMessage.isNotEmpty)
-              ColoredBox(
-                color: p.warnSoft,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 8,
-                    horizontal: 16,
-                  ),
-                  child: Text(
-                    readOnlyMessage,
-                    style: TermxTypography.sub(p.warn),
-                  ),
-                ),
-              ),
             Expanded(child: _content(p, l10n)),
           ],
         ),
@@ -583,6 +579,11 @@ class _FilePageState extends State<_FilePage> {
             ),
           ),
         ),
+      );
+    }
+    if (_text == '' && !_editing) {
+      return centered(
+        Text(l10n.previewEmpty, style: TermxTypography.body(p.ink3)),
       );
     }
     return DocumentEditor(controller: _editor, editable: _editing && !_saving);

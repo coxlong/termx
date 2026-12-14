@@ -36,6 +36,7 @@ class TerminalPane extends StatefulWidget {
     required this.onCloseTab,
     this.onOpenPlainShell,
     this.focusOnConnect = false,
+    this.keyboardVisible,
     this.onTitleChanged,
     this.onDirectoryChanged,
     this.onShellCommandChanged,
@@ -50,6 +51,7 @@ class TerminalPane extends StatefulWidget {
   final bool isVisible;
   final bool keepConnectionActive;
   final bool focusOnConnect;
+  final bool? keyboardVisible;
   final ValueChanged<TerminalPaneStatus> onStatusChanged;
   final VoidCallback onCloseTab;
   final VoidCallback? onOpenPlainShell;
@@ -113,7 +115,8 @@ class TerminalPaneState extends State<TerminalPane>
     ClipboardData? data;
     try {
       data = await Clipboard.getData(Clipboard.kTextPlain);
-    } catch (_) {
+    } on PlatformException {
+      if (mounted) showTermxToast(context, context.l10n.pasteFailed);
       return;
     }
     final text = data?.text;
@@ -354,8 +357,7 @@ class TerminalPaneState extends State<TerminalPane>
     final text = _terminal.buffer.getText(selection);
     _terminalController.clearSelection();
     if (text.isEmpty) return;
-    await Clipboard.setData(ClipboardData(text: text));
-    if (mounted) showTermxToast(context, context.l10n.copied);
+    await copyTermxText(context, text);
   }
 
   void _scrollToBottom() {
@@ -599,6 +601,7 @@ class TerminalPaneState extends State<TerminalPane>
     required AppSettings settings,
     required TermxTerminalChrome chrome,
     required bool connected,
+    required bool keyboardVisible,
     required double bottomInset,
   }) => ExtraKeysBar(
     controller: _virtualKeyboard,
@@ -607,9 +610,10 @@ class TerminalPaneState extends State<TerminalPane>
     terminalBrightness: chrome.brightness,
     chrome: chrome,
     bottomInset: bottomInset,
+    keyboardVisible: keyboardVisible,
     onPaste: pasteClipboard,
     onToggleKeyboard: () {
-      if (MediaQuery.viewInsetsOf(context).bottom > 0) {
+      if (keyboardVisible) {
         closeSoftKeyboard();
       } else {
         _terminalViewKey.currentState?.requestKeyboard();
@@ -652,7 +656,9 @@ class TerminalPaneState extends State<TerminalPane>
           settings.colorway,
         );
         final connected = _state == TerminalPaneStatus.connected;
-        final kbUp = MediaQuery.viewInsetsOf(context).bottom > 40;
+        final kbUp =
+            widget.keyboardVisible ??
+            (MediaQuery.viewInsetsOf(context).bottom > 0);
         final bottomInset = MediaQuery.paddingOf(context).bottom;
         final showExtraKeysBar = connected && settings.showExtraKeys;
         final disconnectedBottom = bottomInset > 0
@@ -660,12 +666,12 @@ class TerminalPaneState extends State<TerminalPane>
             : TermxSpacing.s3;
         final disconnected = _state == TerminalPaneStatus.disconnected;
         final showFailure = disconnected && _initialConnectionFailed;
-        final showDisconnectedPill = disconnected && !_initialConnectionFailed;
-        final overlayBottom = showDisconnectedPill
-            ? disconnectedBottom + TermxSizes.row + TermxSpacing.s2
-            : (showExtraKeysBar || kbUp
-                  ? TermxSpacing.s3
-                  : bottomInset + TermxSpacing.s4);
+        // Give selection controls the bottom edge while copying scrollback.
+        final showDisconnectedPill =
+            disconnected && !_initialConnectionFailed && !_hasSelection;
+        final overlayBottom = showExtraKeysBar || kbUp
+            ? TermxSpacing.s3
+            : bottomInset + TermxSpacing.s4;
         final accentFg = chrome.onAccent;
 
         return Column(
@@ -989,6 +995,7 @@ class TerminalPaneState extends State<TerminalPane>
                 settings: settings,
                 chrome: chrome,
                 connected: connected,
+                keyboardVisible: kbUp,
                 bottomInset: kbUp ? 0 : bottomInset,
               ),
           ],

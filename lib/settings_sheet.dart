@@ -638,33 +638,47 @@ class _PaletteGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final items = TerminalPaletteId.values;
-    final rows = <List<TerminalPaletteId>>[];
-    for (var i = 0; i < items.length; i += 5) {
-      rows.add(items.sublist(i, (i + 5).clamp(0, items.length)));
-    }
-    return Column(
-      children: [
-        for (var r = 0; r < rows.length; r++) ...[
-          if (r > 0) const SizedBox(height: TermxSpacing.s2),
-          Row(
-            children: [
-              for (var c = 0; c < rows[r].length; c++) ...[
-                if (c > 0) const SizedBox(width: TermxSpacing.s2),
-                Expanded(
-                  child: _PaletteTile(
-                    preset: rows[r][c],
-                    appBrightness: appBrightness,
-                    colorway: colorway,
-                    selected: selected == rows[r][c],
-                    onTap: () => onSelect(rows[r][c]),
-                  ),
-                ),
-              ],
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final items = TerminalPaletteId.values;
+        const gap = TermxSpacing.s2;
+        final labelWidth = MediaQuery.textScalerOf(context).scale(54);
+        final tileWidth = labelWidth < 54 ? 54.0 : labelWidth;
+        final columns = ((bounds.maxWidth + gap) / (tileWidth + gap))
+            .floor()
+            .clamp(1, 5);
+        final rows = <List<TerminalPaletteId>>[];
+        // Balance short rows so the last preset never expands to a whole row.
+        for (var i = 0; i < items.length;) {
+          final left = items.length - i;
+          final count = (left / (left / columns).ceil()).ceil();
+          rows.add(items.sublist(i, i + count));
+          i += count;
+        }
+        return Column(
+          children: [
+            for (var r = 0; r < rows.length; r++) ...[
+              if (r > 0) const SizedBox(height: TermxSpacing.s2),
+              Row(
+                children: [
+                  for (var c = 0; c < rows[r].length; c++) ...[
+                    if (c > 0) const SizedBox(width: TermxSpacing.s2),
+                    Expanded(
+                      child: _PaletteTile(
+                        preset: rows[r][c],
+                        appBrightness: appBrightness,
+                        colorway: colorway,
+                        selected: selected == rows[r][c],
+                        onTap: () => onSelect(rows[r][c]),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ],
-          ),
-        ],
-      ],
+          ],
+        );
+      },
     );
   }
 }
@@ -728,8 +742,7 @@ class _PaletteTile extends StatelessWidget {
               const SizedBox(height: TermxSpacing.s1),
               Text(
                 l10n.paletteLabel(preset),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
                 style: TermxTypography.meta(
                   selected ? palette.ink : palette.ink3,
                   weight: selected ? FontWeight.w600 : FontWeight.w500,
@@ -852,6 +865,9 @@ class _LiveFontPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final compact =
+        MediaQuery.textScalerOf(context).scale(fontSize) * 14 >
+        MediaQuery.sizeOf(context).width - 96;
     final style = TermxTypography.mono(
       fontSize: fontSize,
       color: chrome.ink,
@@ -874,11 +890,11 @@ class _LiveFontPreview extends StatelessWidget {
               style: style,
               children: [
                 TextSpan(
-                  text: 'ops@edge',
+                  text: compact ? 'ops' : 'ops@edge',
                   style: TextStyle(color: chrome.user),
                 ),
                 TextSpan(
-                  text: ':~/app',
+                  text: compact ? ':~' : ':~/app',
                   style: TextStyle(color: chrome.path),
                 ),
                 const TextSpan(text: r'$ ls'),
@@ -899,7 +915,7 @@ class _LiveFontPreview extends StatelessWidget {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                const TextSpan(text: 'config.yml  '),
+                if (!compact) const TextSpan(text: 'config.yml  '),
                 TextSpan(
                   text: 'logs/',
                   style: TextStyle(

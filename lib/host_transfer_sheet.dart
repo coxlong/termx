@@ -64,6 +64,7 @@ class _HostTransferSheetState extends State<_HostTransferSheet> {
     skippedInvalid: 0,
   );
   bool _busy = false;
+  bool _importFailed = false;
 
   @override
   void dispose() {
@@ -71,23 +72,42 @@ class _HostTransferSheetState extends State<_HostTransferSheet> {
     super.dispose();
   }
 
+  static const _maxImportBytes = 1024 * 1024;
+  bool _tooLarge = false;
+
   void _reparse(String raw) {
     setState(() {
-      _preview = parseImportedHosts(raw, existing: widget.hosts);
+      _importFailed = false;
+      _tooLarge =
+          raw.length > _maxImportBytes ||
+          utf8.encode(raw).length > _maxImportBytes;
+      _preview = parseImportedHosts(
+        _tooLarge ? '' : raw,
+        existing: widget.hosts,
+      );
     });
   }
 
   Future<void> _pasteInput() async {
     TermxFeedback.tap(context);
-    final data = await Clipboard.getData(Clipboard.kTextPlain);
-    if (!mounted) return;
-    final text = data?.text;
-    if (text == null || text.trim().isEmpty) {
-      if (mounted) showTermxToast(context, context.l10n.clipboardEmpty);
-      return;
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      if (!mounted || _busy) return;
+      final text = data?.text;
+      if (text == null || text.trim().isEmpty) {
+        showTermxToast(context, context.l10n.clipboardEmpty);
+        return;
+      }
+      if (text.length > _maxImportBytes ||
+          utf8.encode(text).length > _maxImportBytes) {
+        showTermxToast(context, context.l10n.importTooLarge);
+        return;
+      }
+      _input.text = text;
+      _reparse(text);
+    } on PlatformException {
+      if (mounted) showTermxToast(context, context.l10n.pasteFailed);
     }
-    _input.text = text;
-    _reparse(text);
   }
 
   Future<void> _pickImportFile() async {
@@ -100,13 +120,13 @@ class _HostTransferSheetState extends State<_HostTransferSheet> {
       picked = await picker();
       if (picked == null || !mounted) return;
       final size = await picked.file.length();
-      if (size > 1024 * 1024) {
-        if (mounted) showTermxToast(context, context.l10n.pasteTooLarge);
+      if (size > _maxImportBytes) {
+        if (mounted) showTermxToast(context, context.l10n.importTooLarge);
         return;
       }
       final bytes = await picked.file.readAsBytes();
       final text = utf8.decode(bytes, allowMalformed: true);
-      if (!mounted) return;
+      if (!mounted || _busy) return;
       _input.text = text;
       _reparse(text);
     } catch (_) {
@@ -122,7 +142,10 @@ class _HostTransferSheetState extends State<_HostTransferSheet> {
 
   Future<void> _confirmImport() async {
     if (_busy || _preview.added.isEmpty) return;
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _importFailed = false;
+    });
     try {
       final toAdd = List<HostProfile>.of(_preview.added);
       await widget.onImportHosts(toAdd);
@@ -130,7 +153,7 @@ class _HostTransferSheetState extends State<_HostTransferSheet> {
       showTermxToast(context, context.l10n.importedHosts(toAdd.length));
       Navigator.pop(context);
     } catch (_) {
-      if (mounted) showTermxToast(context, context.l10n.saveFailed);
+      if (mounted) setState(() => _importFailed = true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -143,8 +166,7 @@ class _HostTransferSheetState extends State<_HostTransferSheet> {
   Future<void> _copyExport() async {
     final text = _exportText;
     if (text.isEmpty) return;
-    await Clipboard.setData(ClipboardData(text: text));
-    if (mounted) showTermxToast(context, context.l10n.copied);
+    await copyTermxText(context, text);
   }
 
   Future<void> _saveExportFile() async {
@@ -185,48 +207,80 @@ class _HostTransferSheetState extends State<_HostTransferSheet> {
         .where((h) => !h.isTemporary)
         .toList(growable: false);
 
-    return TermxSheetFrame(
-      title: l10n.hostTransfer,
-      subtitle: l10n.hostTransferSubtitle,
-      footer: _tab == _TransferTab.importTab
-          ? TermxPrimaryButton(
-              label: _preview.added.isNotEmpty
-                  ? l10n.importConfirm(_preview.added.length)
-                  : l10n.tabImport,
-              onPressed: (!_busy && _preview.added.isNotEmpty)
-                  ? _confirmImport
-                  : null,
-            )
-          : null,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TermxPillSegmentedControl<_TransferTab>(
-            value: _tab,
-            options: [
-              (_TransferTab.importTab, l10n.tabImport),
-              (_TransferTab.exportTab, l10n.tabExport),
-            ],
-            onChanged: (next) => setState(() => _tab = next),
-          ),
-          const SizedBox(height: TermxSpacing.stackGap),
-          if (_tab == _TransferTab.importTab)
-            _buildImportBody(palette, l10n)
-          else
-            _buildExportBody(palette, l10n, savedHosts),
-        ],
+    return PopScope(
+      canPop: !_busy,
+      child: TermxSheetFrame(
+        closeEnabled: !_busy,
+        title: l10n.hostTransfer,
+        expandHeading: true,
+        subtitle: l10n.hostTransferSubtitle,
+        footer: _tab == _TransferTab.importTab
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_importFailed)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          l10n.saveFailed,
+                          style: TermxTypography.sub(palette.danger),
+                        ),
+                      ),
+                    ),
+                  TermxPrimaryButton(
+                    label: _preview.added.isNotEmpty
+                        ? l10n.importConfirm(_preview.added.length)
+                        : l10n.tabImport,
+                    onPressed: (!_busy && _preview.added.isNotEmpty)
+                        ? _confirmImport
+                        : null,
+                  ),
+                ],
+              )
+            : null,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TermxPillSegmentedControl<_TransferTab>(
+              value: _tab,
+              options: [
+                (_TransferTab.importTab, l10n.tabImport),
+                (_TransferTab.exportTab, l10n.tabExport),
+              ],
+              onChanged: (next) {
+                if (!_busy) setState(() => _tab = next);
+              },
+            ),
+            if (_busy)
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: LinearProgressIndicator(minHeight: 2),
+              ),
+            const SizedBox(height: TermxSpacing.stackGap),
+            if (_tab == _TransferTab.importTab)
+              _buildImportBody(palette, l10n)
+            else
+              _buildExportBody(palette, l10n, savedHosts),
+          ],
+        ),
       ),
     );
   }
 
   Widget _buildImportBody(TermxPalette palette, TermxL10n l10n) {
     final hasInput = _input.text.trim().isNotEmpty;
+    final hasPreview =
+        _preview.added.isNotEmpty || _preview.skippedDuplicates > 0;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        TermxSettingsGroup(
+        TermxFormGroup(
           children: [
             TermxFormField(
               label: '${l10n.formatSshConfig} / ${l10n.formatJson}',
@@ -238,28 +292,21 @@ class _HostTransferSheetState extends State<_HostTransferSheet> {
               keyboardType: TextInputType.multiline,
               textInputAction: TextInputAction.newline,
               onChanged: _reparse,
-              labelTrailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _MiniPillButton(
-                    label: l10n.importFromFile,
-                    bg: palette.chipBg,
-                    fg: palette.ink2,
-                    onTap: _busy ? null : _pickImportFile,
-                  ),
-                  const SizedBox(width: TermxSpacing.s15),
-                  _MiniPillButton(
-                    label: l10n.paste,
-                    bg: palette.chipBg,
-                    fg: palette.ink2,
-                    onTap: _busy ? null : _pasteInput,
-                  ),
-                ],
+              enabled: !_busy,
+              sensitive: true,
+              errorText: _tooLarge
+                  ? l10n.importTooLarge
+                  : hasInput && !hasPreview
+                  ? l10n.importInvalid
+                  : null,
+              labelTrailing: TermxImportActions(
+                onImport: _busy ? null : _pickImportFile,
+                onPaste: _busy ? null : _pasteInput,
               ),
             ),
           ],
         ),
-        if (hasInput) ...[
+        if (hasPreview) ...[
           const SizedBox(height: TermxSpacing.stackGap),
           Container(
             padding: TermxSpacing.compactCardPadding,
@@ -279,20 +326,27 @@ class _HostTransferSheetState extends State<_HostTransferSheet> {
                           _preview.added.length,
                           _preview.skippedDuplicates,
                         )
-                      : l10n.importNothingNew,
+                      : l10n.importDuplicates(_preview.skippedDuplicates),
                   style: TermxTypography.sub(
                     _preview.added.isNotEmpty ? palette.okInk : palette.ink2,
                     weight: FontWeight.w600,
                   ),
                 ),
+                if (_preview.skippedInvalid > 0)
+                  Text(
+                    l10n.importInvalidCount(_preview.skippedInvalid),
+                    style: TermxTypography.sub(palette.ink2),
+                  ),
                 if (_preview.added.isNotEmpty) ...[
                   const SizedBox(height: TermxSpacing.s15),
                   for (final item in _preview.added.take(4))
                     Padding(
                       padding: const EdgeInsets.only(top: TermxSpacing.s05),
                       child: Text(
-                        '${item.name} · ${item.address}',
-                        maxLines: 1,
+                        item.name == item.host
+                            ? item.address
+                            : '${item.name} · ${item.address}',
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TermxTypography.mono(
                           fontSize: TermxTypography.metaSize,
@@ -369,63 +423,19 @@ class _HostTransferSheetState extends State<_HostTransferSheet> {
         const SizedBox(height: TermxSpacing.s2),
         Text(l10n.exportSafeNote, style: TermxTypography.meta(palette.ink3)),
         const SizedBox(height: TermxSpacing.s4),
-        Row(
-          children: [
-            Expanded(
-              child: TermxSecondaryButton(
-                label: l10n.exportSaveFile,
-                icon: Icons.download_rounded,
-                onPressed: _busy ? null : _saveExportFile,
-              ),
-            ),
-            const SizedBox(width: TermxSpacing.itemGap),
-            Expanded(
-              child: TermxPrimaryButton(
-                label: l10n.exportCopyAll,
-                icon: Icons.content_copy_rounded,
-                onPressed: _busy ? null : _copyExport,
-              ),
-            ),
-          ],
+        TermxActionPair(
+          first: TermxSecondaryButton(
+            label: l10n.exportSaveFile,
+            icon: Icons.download_rounded,
+            onPressed: _busy ? null : _saveExportFile,
+          ),
+          second: TermxPrimaryButton(
+            label: l10n.exportCopyAll,
+            icon: Icons.content_copy_rounded,
+            onPressed: _busy ? null : _copyExport,
+          ),
         ),
       ],
     );
   }
-}
-
-class _MiniPillButton extends StatelessWidget {
-  const _MiniPillButton({
-    required this.label,
-    required this.bg,
-    required this.fg,
-    required this.onTap,
-  });
-
-  final String label;
-  final Color bg;
-  final Color fg;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) => TermxPressable(
-    enabled: onTap != null,
-    pressedScale: 0.93,
-    child: Material(
-      color: bg,
-      borderRadius: TermxRadius.brPill,
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Container(
-          height: TermxSizes.chip,
-          padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s25),
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            style: TermxTypography.caption(fg, weight: FontWeight.w600),
-          ),
-        ),
-      ),
-    ),
-  );
 }

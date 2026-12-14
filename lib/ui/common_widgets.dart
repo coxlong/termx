@@ -399,6 +399,7 @@ Future<bool> showTermxConfirmSheet(
       final palette = TermxPalette.of(sheetCtx);
       return TermxSheetFrame(
         title: title,
+        expandHeading: true,
         titleLeading: destructive
             ? Icon(destructiveIcon, color: palette.danger, size: 22)
             : null,
@@ -417,27 +418,20 @@ Future<bool> showTermxConfirmSheet(
               ),
               const SizedBox(height: TermxSpacing.s4),
             ],
-            Row(
-              children: [
-                Expanded(
-                  child: TermxSecondaryButton(
-                    label: l10n.cancel,
-                    onPressed: () => Navigator.pop(sheetCtx, false),
-                  ),
-                ),
-                const SizedBox(width: TermxSpacing.itemGap),
-                Expanded(
-                  child: destructive
-                      ? TermxDangerSolidButton(
-                          label: confirmLabel ?? l10n.confirm,
-                          onPressed: () => Navigator.pop(sheetCtx, true),
-                        )
-                      : TermxPrimaryButton(
-                          label: confirmLabel ?? l10n.confirm,
-                          onPressed: () => Navigator.pop(sheetCtx, true),
-                        ),
-                ),
-              ],
+            TermxActionPair(
+              first: TermxSecondaryButton(
+                label: l10n.cancel,
+                onPressed: () => Navigator.pop(sheetCtx, false),
+              ),
+              second: destructive
+                  ? TermxDangerSolidButton(
+                      label: confirmLabel ?? l10n.confirm,
+                      onPressed: () => Navigator.pop(sheetCtx, true),
+                    )
+                  : TermxPrimaryButton(
+                      label: confirmLabel ?? l10n.confirm,
+                      onPressed: () => Navigator.pop(sheetCtx, true),
+                    ),
             ),
           ],
         ),
@@ -445,6 +439,21 @@ Future<bool> showTermxConfirmSheet(
     },
   );
   return confirmed == true;
+}
+
+/// Report the result only after the platform has accepted the write.
+Future<void> copyTermxText(
+  BuildContext context,
+  String text, {
+  String? success,
+}) async {
+  try {
+    await Clipboard.setData(ClipboardData(text: text));
+  } on PlatformException {
+    if (context.mounted) showTermxToast(context, context.l10n.copyFailed);
+    return;
+  }
+  if (context.mounted) showTermxToast(context, success ?? context.l10n.copied);
 }
 
 /// Consistent floating pill toast rendered on the root Overlay so it stays
@@ -969,6 +978,7 @@ class TermxSheetFrame extends StatelessWidget {
     required this.title,
     required this.child,
     this.titleLeading,
+    this.expandHeading = false,
     this.subtitle,
     this.trailing,
     this.onClose,
@@ -978,6 +988,8 @@ class TermxSheetFrame extends StatelessWidget {
 
   final String title;
   final Widget? titleLeading;
+  // Show the complete target when accepting credentials or destructive actions.
+  final bool expandHeading;
   final String? subtitle;
   final Widget? trailing;
   final VoidCallback? onClose;
@@ -1062,6 +1074,7 @@ class TermxSheetFrame extends StatelessWidget {
                 children: [
                   if (pin) heading,
                   Flexible(
+                    key: const ValueKey('panel-body'),
                     child: SingleChildScrollView(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
@@ -1069,6 +1082,7 @@ class TermxSheetFrame extends StatelessWidget {
                         children: [
                           if (!pin) heading,
                           Padding(
+                            key: const ValueKey('panel-content'),
                             padding: const EdgeInsets.fromLTRB(8, 0, 8, 9),
                             child: child,
                           ),
@@ -1086,126 +1100,145 @@ class TermxSheetFrame extends StatelessWidget {
       );
     }
     final mq = MediaQuery.of(context);
-    final bottomInset = mq.viewInsets.bottom + mq.padding.bottom;
-    final height = mq.size.height * (mq.viewInsets.bottom > 0 ? .96 : .88);
-    // Keep actions above the keyboard. When space is tight in landscape,
-    // let them scroll with the fields so the focused field stays reachable.
-    final pinned = footer != null && height - bottomInset > 252;
-
-    return Center(
-      heightFactor: 1.0,
-      child: Container(
-        constraints: BoxConstraints(
-          maxWidth: TermxSizes.sheetMaxW,
-          maxHeight: height,
-        ),
-        decoration: BoxDecoration(
-          color: palette.sheetBg,
-          borderRadius: TermxRadius.brSheetTop,
-          border: Border(top: BorderSide(color: palette.hairline)),
-          boxShadow: palette.floatShadow,
-        ),
-        child: Material(
-          type: MaterialType.transparency,
+    final bottomInset = mq.padding.bottom;
+    final heading = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const SizedBox(height: TermxSpacing.s25),
+        const SheetDragHandle(),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            TermxSpacing.pagePx,
+            TermxSpacing.s2,
+            TermxSpacing.pagePx,
+            TermxSpacing.s2,
+          ),
           child: Column(
-            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              const SizedBox(height: TermxSpacing.s25),
-              const SheetDragHandle(),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  TermxSpacing.pagePx,
-                  TermxSpacing.s3,
-                  TermxSpacing.pagePx,
-                  TermxSpacing.s3,
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Row(
-                            children: [
-                              if (titleLeading != null) ...[
-                                titleLeading!,
-                                const SizedBox(width: TermxSpacing.s2),
-                              ],
-                              Expanded(
-                                child: Text(
-                                  title,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TermxTypography.title(palette.ink),
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (subtitle != null && subtitle!.isNotEmpty) ...[
-                            const SizedBox(height: TermxSpacing.s05),
-                            Text(
-                              subtitle!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TermxTypography.sub(
-                                palette.ink3,
-                                weight: FontWeight.w400,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    if (trailing != null) ...[
-                      const SizedBox(width: TermxSpacing.s2),
-                      trailing!,
-                    ],
+              Row(
+                children: [
+                  if (titleLeading != null) ...[
+                    titleLeading!,
                     const SizedBox(width: TermxSpacing.s2),
-                    _SheetCloseButton(
-                      onTap: closeEnabled
-                          ? (onClose ?? () => Navigator.of(context).pop())
-                          : null,
-                    ),
                   ],
-                ),
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: expandHeading ? null : 2,
+                      overflow: expandHeading ? null : TextOverflow.ellipsis,
+                      style: TermxTypography.section(palette.ink)
+                          .copyWith(fontSize: 20, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  if (trailing != null) ...[
+                    const SizedBox(width: TermxSpacing.s2),
+                    trailing!,
+                  ],
+                  const SizedBox(width: TermxSpacing.s2),
+                  _SheetCloseButton(
+                    onTap: closeEnabled
+                        ? (onClose ?? () => Navigator.of(context).pop())
+                        : null,
+                  ),
+                ],
               ),
-              Flexible(
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.fromLTRB(
-                    TermxSpacing.pagePx,
-                    0,
-                    TermxSpacing.pagePx,
-                    pinned ? 2 : TermxSpacing.s5 + bottomInset,
+              if (subtitle case final text? when text.isNotEmpty)
+                Text(
+                  text,
+                  maxLines: expandHeading ? null : 1,
+                  overflow: expandHeading ? null : TextOverflow.ellipsis,
+                  style: TermxTypography.sub(
+                    expandHeading ? palette.ink2 : palette.ink3,
+                    weight: FontWeight.w400,
                   ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      child,
-                      if (footer != null && !pinned)
-                        Padding(
-                          padding: const EdgeInsets.only(top: TermxSpacing.s4),
-                          child: footer,
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              if (pinned)
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    TermxSpacing.pagePx,
-                    14,
-                    TermxSpacing.pagePx,
-                    TermxSpacing.s4 + bottomInset,
-                  ),
-                  child: footer,
                 ),
             ],
           ),
         ),
+      ],
+    );
+    return Padding(
+      padding: EdgeInsets.only(bottom: mq.viewInsets.bottom),
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          final height = math.min(
+            bounds.maxHeight,
+            mq.size.height * (mq.viewInsets.bottom > 0 ? .96 : .88),
+          );
+          // On short screens put the header and actions in the same scroll view.
+          final pinHeader = !expandHeading && height - bottomInset > 220;
+          final pinned = footer != null && height - bottomInset > 285;
+          return Center(
+            heightFactor: 1,
+            child: Container(
+              constraints: BoxConstraints(
+                maxWidth: TermxSizes.sheetMaxW,
+                maxHeight: height,
+              ),
+              decoration: BoxDecoration(
+                color: palette.sheetBg,
+                borderRadius: TermxRadius.brSheetTop,
+                border: Border(top: BorderSide(color: palette.hairline)),
+                boxShadow: palette.floatShadow,
+              ),
+              child: Material(
+                type: MaterialType.transparency,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (pinHeader) heading,
+                    Flexible(
+                      key: const ValueKey('sheet-body'),
+                      child: SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (!pinHeader) heading,
+                            Padding(
+                              key: const ValueKey('sheet-content'),
+                              padding: EdgeInsets.fromLTRB(
+                                TermxSpacing.pagePx,
+                                0,
+                                TermxSpacing.pagePx,
+                                pinned ? 2 : TermxSpacing.s5 + bottomInset,
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  child,
+                                  if (footer != null && !pinned)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 12),
+                                      child: footer,
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (pinned)
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          TermxSpacing.pagePx,
+                          14,
+                          TermxSpacing.pagePx,
+                          TermxSpacing.s4 + bottomInset,
+                        ),
+                        child: footer,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -1322,8 +1355,9 @@ class TermxSettingsRow extends StatelessWidget {
     this.trailing,
     this.onTap,
     this.destructive = false,
+    this.inForm = false,
   });
-
+  final bool inForm;
   final String label;
   final String? subtitle;
   final Widget? leading;
@@ -1340,8 +1374,16 @@ class TermxSettingsRow extends StatelessWidget {
       constraints: const BoxConstraints(minHeight: TermxSizes.cta),
       child: Padding(
         padding: EdgeInsets.symmetric(
-          horizontal: floating ? 11 : TermxSpacing.cardP,
-          vertical: floating ? 8 : TermxSpacing.s3,
+          horizontal: inForm
+              ? 0
+              : floating
+              ? 11
+              : TermxSpacing.cardP,
+          vertical: inForm
+              ? 7
+              : floating
+              ? 8
+              : TermxSpacing.s3,
         ),
         child: Row(
           children: [
@@ -1400,10 +1442,92 @@ class TermxSettingsRow extends StatelessWidget {
   }
 }
 
-/// Unified frameless top-labeled form row inside [TermxSettingsGroup].
-/// Eliminates nested box-in-box clutter, guarantees one clean left vertical
-/// spine across every sheet in TermX, and provides subtle focus tint + smooth
-/// inline error transitions.
+/// Form rows sit on the sheet itself. Reserve grouped cards for settings lists.
+class TermxFormGroup extends StatelessWidget {
+  const TermxFormGroup({super.key, required this.children, this.header});
+  final String? header;
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (header != null)
+        Text(
+          header!,
+          style: TermxTypography.sub(TermxPalette.of(context).ink2),
+        ),
+      ...children,
+    ],
+  );
+}
+
+class TermxSecretToggle extends StatelessWidget {
+  const TermxSecretToggle({
+    super.key,
+    required this.obscured,
+    required this.onPressed,
+  });
+  final bool obscured;
+  final VoidCallback? onPressed;
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: obscured ? context.l10n.showPassword : context.l10n.hidePassword,
+    onPressed: onPressed == null
+        ? null
+        : () {
+            TermxFeedback.selection(context);
+            onPressed!();
+          },
+    constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+    icon: LineIcon(
+      obscured ? Glyph.eye : Glyph.eyeOff,
+      size: 19,
+      color: TermxPalette.of(context).ink2,
+    ),
+  );
+}
+
+class TermxImportActions extends StatelessWidget {
+  const TermxImportActions({
+    super.key,
+    required this.onImport,
+    required this.onPaste,
+  });
+  final VoidCallback? onImport;
+  final VoidCallback? onPaste;
+  @override
+  Widget build(BuildContext context) {
+    final palette = TermxPalette.of(context);
+    final style = TextButton.styleFrom(
+      textStyle: TermxTypography.sub(
+        palette.ink2,
+        weight: FontWeight.w500,
+      ).copyWith(fontFamily: 'Geist'),
+      foregroundColor: palette.ink2,
+      padding: const EdgeInsets.symmetric(horizontal: 7),
+      minimumSize: const Size(44, 44),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
+    return Wrap(
+      children: [
+        TextButton.icon(
+          style: style,
+          onPressed: onImport,
+          icon: const Icon(Icons.file_open_outlined, size: 16),
+          label: Text(context.l10n.importFromFile),
+        ),
+        TextButton.icon(
+          style: style,
+          onPressed: onPaste,
+          icon: const Icon(Icons.content_paste_rounded, size: 16),
+          label: Text(context.l10n.paste),
+        ),
+      ],
+    );
+  }
+}
+
 class TermxFormField extends StatefulWidget {
   const TermxFormField({
     super.key,
@@ -1426,6 +1550,10 @@ class TermxFormField extends StatefulWidget {
     this.onChanged,
     this.onSubmitted,
     this.focusNode,
+    this.nextFocusNode,
+    this.sensitive = false,
+    this.showLabel = true,
+    this.helperColor,
   });
 
   final String label;
@@ -1447,6 +1575,10 @@ class TermxFormField extends StatefulWidget {
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
   final FocusNode? focusNode;
+  final FocusNode? nextFocusNode;
+  final bool sensitive;
+  final bool showLabel;
+  final Color? helperColor;
 
   @override
   State<TermxFormField> createState() => _TermxFormFieldState();
@@ -1468,6 +1600,17 @@ class _TermxFormFieldState extends State<TermxFormField> {
   @override
   void didUpdateWidget(covariant TermxFormField oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.errorText != widget.errorText && widget.errorText != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _focusNode.hasPrimaryFocus) {
+          Scrollable.ensureVisible(
+            context,
+            alignment: .4,
+            duration: TermxMotion.fast,
+          );
+        }
+      });
+    }
     if (oldWidget.focusNode != widget.focusNode) {
       (oldWidget.focusNode ?? _ownedNode)?.removeListener(_onFocusChange);
       if (widget.focusNode != null) {
@@ -1523,140 +1666,146 @@ class _TermxFormFieldState extends State<TermxFormField> {
           )
         : TermxTypography.body(palette.placeholder, weight: FontWeight.w400);
 
-    final labelColor = hasError
+    final secret = widget.sensitive || widget.obscureText;
+    final border = hasError
         ? palette.danger
-        : (_focused ? palette.accent : palette.ink3);
-    final rowBg = hasError
-        ? palette.dangerSoft
-        : (_focused ? palette.focusTint : Colors.transparent);
-
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: widget.enabled ? () => _focusNode.requestFocus() : null,
-      child: AnimatedContainer(
-        duration: TermxMotion.of(context, TermxMotion.fast),
-        curve: TermxMotion.ease,
-        color: rowBg,
-
-        padding: const EdgeInsets.fromLTRB(
-          TermxSpacing.cardP,
-          TermxSpacing.s25,
-          TermxSpacing.cardP,
-          TermxSpacing.s3,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
+        : _focused
+        ? palette.accent
+        : palette.ink.withValues(alpha: .065);
+    final label = Text(
+      widget.label,
+      style: TermxTypography.sub(palette.ink2, weight: FontWeight.w500),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (widget.labelTrailing != null)
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 6,
+              children: [if (widget.showLabel) label, widget.labelTrailing!],
+            )
+          else if (widget.showLabel) ...[
+            label,
+            const SizedBox(height: 6),
+          ],
+          AnimatedContainer(
+            duration: TermxMotion.of(context, TermxMotion.fast),
+            curve: TermxMotion.ease,
+            constraints: const BoxConstraints(minHeight: 46),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              color: palette.cardIdle,
+              border: Border.all(color: border, width: 1),
+            ),
+            child: Row(
               children: [
                 Expanded(
-                  child: AnimatedDefaultTextStyle(
-                    duration: TermxMotion.fast,
-                    curve: TermxMotion.ease,
-                    style: DefaultTextStyle.of(context).style.merge(
-                      TermxTypography.caption(
-                        labelColor,
-                        weight: (_focused || hasError)
-                            ? FontWeight.w600
-                            : FontWeight.w500,
+                  child: Semantics(
+                    label: widget.label,
+                    child: TextField(
+                      focusNode: _focusNode,
+                      controller: widget.controller,
+                      enabled: widget.enabled,
+                      autofocus: widget.autofocus,
+                      obscureText: widget.obscureText,
+                      minLines: widget.minLines,
+                      maxLines: widget.obscureText ? 1 : widget.maxLines,
+                      autocorrect: false,
+                      enableSuggestions: !secret && !widget.mono,
+                      enableIMEPersonalizedLearning: !secret,
+                      smartQuotesType: SmartQuotesType.disabled,
+                      smartDashesType: SmartDashesType.disabled,
+                      keyboardType:
+                          widget.keyboardType ??
+                          (secret ? TextInputType.visiblePassword : null),
+                      keyboardAppearance: palette.brightness,
+                      textInputAction: widget.textInputAction,
+                      // A successful submission closes the editor. Keep the
+                      // keyboard open if validation needs another edit.
+                      onEditingComplete: widget.nextFocusNode != null
+                          ? () {
+                              widget.controller.clearComposing();
+                              widget.nextFocusNode!.requestFocus();
+                            }
+                          : widget.textInputAction == TextInputAction.done &&
+                                widget.onSubmitted != null
+                          ? widget.controller.clearComposing
+                          : null,
+                      scrollPadding: const EdgeInsets.fromLTRB(12, 40, 12, 36),
+                      style: inputStyle,
+                      cursorColor: palette.accent,
+                      cursorWidth: 1.8,
+                      cursorRadius: const Radius.circular(2),
+                      decoration: InputDecoration(
+                        isCollapsed: true,
+                        filled: false,
+                        hintText: widget.errorText == widget.hintText
+                            ? null
+                            : widget.hintText,
+                        hintStyle: hintStyle,
+                        hintMaxLines: widget.maxLines,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        disabledBorder: InputBorder.none,
+                        errorBorder: InputBorder.none,
+                        focusedErrorBorder: InputBorder.none,
+                        contentPadding: EdgeInsets.fromLTRB(
+                          12,
+                          11,
+                          widget.trailing == null ? 12 : 0,
+                          11,
+                        ),
                       ),
-                    ),
-                    child: Text(
-                      widget.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      onChanged: widget.onChanged,
+                      onSubmitted: widget.onSubmitted,
                     ),
                   ),
                 ),
-                if (widget.labelTrailing != null) ...[
-                  const SizedBox(width: TermxSpacing.s2),
-                  widget.labelTrailing!,
-                ],
+                if (widget.trailing != null) widget.trailing!,
               ],
             ),
-            const SizedBox(height: TermxSpacing.s1),
-            Row(
-              crossAxisAlignment: widget.maxLines > 1
-                  ? CrossAxisAlignment.start
-                  : CrossAxisAlignment.center,
-              children: [
-                Expanded(
-                  child: TextField(
-                    focusNode: _focusNode,
-                    controller: widget.controller,
-                    enabled: widget.enabled,
-                    autofocus: widget.autofocus,
-                    obscureText: widget.obscureText,
-                    minLines: widget.minLines,
-                    maxLines: widget.obscureText ? 1 : widget.maxLines,
-                    autocorrect: false,
-                    enableSuggestions: !widget.obscureText && !widget.mono,
-                    enableIMEPersonalizedLearning: !widget.obscureText,
-                    smartQuotesType: widget.mono
-                        ? SmartQuotesType.disabled
-                        : SmartQuotesType.enabled,
-                    smartDashesType: widget.mono
-                        ? SmartDashesType.disabled
-                        : SmartDashesType.enabled,
-                    keyboardType: widget.keyboardType,
-                    textInputAction: widget.textInputAction,
-                    style: inputStyle,
-                    cursorColor: palette.accent,
-                    cursorWidth: 1.8,
-                    cursorRadius: const Radius.circular(2),
-                    decoration: InputDecoration(
-                      isCollapsed: true,
-                      filled: false,
-                      hintText: widget.hintText,
-                      hintStyle: hintStyle,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      disabledBorder: InputBorder.none,
-                      errorBorder: InputBorder.none,
-                      focusedErrorBorder: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(
-                        vertical: TermxSpacing.s05,
+          ),
+          if (hasError || hasHelper)
+            Padding(
+              padding: const EdgeInsets.only(top: 5),
+              child: Semantics(
+                liveRegion: true,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (hasError) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(top: 1),
+                        child: Icon(
+                          Icons.error_outline_rounded,
+                          size: 15,
+                          color: palette.danger,
+                        ),
                       ),
-                    ),
-                    onChanged: widget.onChanged,
-                    onSubmitted: widget.onSubmitted,
-                  ),
-                ),
-                if (widget.trailing != null) ...[
-                  const SizedBox(width: TermxSpacing.s2),
-                  widget.trailing!,
-                ],
-              ],
-            ),
-            AnimatedSize(
-              duration: TermxMotion.fast,
-              curve: TermxMotion.ease,
-              alignment: Alignment.topLeft,
-              child: hasError
-                  ? Padding(
-                      padding: const EdgeInsets.only(top: TermxSpacing.s15),
+                      const SizedBox(width: 5),
+                    ],
+                    Expanded(
                       child: Text(
-                        widget.errorText!,
+                        hasError ? widget.errorText! : widget.helperText!,
                         style: TermxTypography.caption(
-                          palette.danger,
+                          hasError
+                              ? palette.danger
+                              : widget.helperColor ?? palette.ink2,
                           weight: FontWeight.w500,
                         ),
                       ),
-                    )
-                  : hasHelper
-                  ? Padding(
-                      padding: const EdgeInsets.only(top: TermxSpacing.s15),
-                      child: Text(
-                        widget.helperText!,
-                        style: TermxTypography.caption(palette.ink3),
-                      ),
-                    )
-                  : const SizedBox.shrink(),
+                    ),
+                  ],
+                ),
+              ),
             ),
-          ],
-        ),
+        ],
       ),
     );
   }
@@ -1686,7 +1835,10 @@ class TermxPillSegmentedControl<T> extends StatelessWidget {
     final alignX = count <= 1 ? 0.0 : -1.0 + (2.0 * selectedIdx) / (count - 1);
 
     final inner = Container(
-      height: TermxSizes.segH,
+      height: math.max(
+        TermxSizes.segH,
+        MediaQuery.textScalerOf(context).scale(18) + 16,
+      ),
       padding: const EdgeInsets.all(TermxSpacing.s075),
       decoration: BoxDecoration(
         color: palette.segBg,
@@ -1850,8 +2002,6 @@ class TermxSpringSwitch extends StatelessWidget {
   }
 }
 
-/// Unified frameless PEM/OpenSSH private key field inside [TermxSettingsGroup].
-/// Shares the exact focus-tint and top-label visual grammar of [TermxFormField].
 class TermxPemKeyField extends StatefulWidget {
   const TermxPemKeyField({
     super.key,
@@ -1861,7 +2011,8 @@ class TermxPemKeyField extends StatefulWidget {
     this.statusMessage,
     this.errorMessage,
     this.isValid = false,
-    this.showHeader = true,
+    this.label,
+    this.focusNode,
     this.pickLocalFileOverride,
   });
 
@@ -1873,7 +2024,8 @@ class TermxPemKeyField extends StatefulWidget {
   final String? statusMessage;
   final String? errorMessage;
   final bool isValid;
-  final bool showHeader;
+  final String? label;
+  final FocusNode? focusNode;
   final Future<PickedLocalFile?> Function()? pickLocalFileOverride;
 
   static ({String? pem, bool encrypted, bool tooLong}) inspect(String raw) {
@@ -1895,39 +2047,27 @@ class TermxPemKeyField extends StatefulWidget {
 }
 
 class _TermxPemKeyFieldState extends State<TermxPemKeyField> {
-  final _focusNode = FocusNode();
-  bool _focused = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _focusNode.addListener(_onFocusChange);
-  }
-
-  @override
-  void dispose() {
-    _focusNode.removeListener(_onFocusChange);
-    _focusNode.dispose();
-    super.dispose();
-  }
-
-  void _onFocusChange() {
-    final next = _focusNode.hasFocus;
-    if (next != _focused && mounted) {
-      setState(() => _focused = next);
-    }
-  }
-
   Future<void> _paste(BuildContext context) async {
     TermxFeedback.tap(context);
-    final data = await Clipboard.getData(Clipboard.kTextPlain);
-    final text = data?.text;
-    if (text == null || text.trim().isEmpty) {
-      if (context.mounted) showTermxToast(context, context.l10n.clipboardEmpty);
-      return;
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      if (!context.mounted || !widget.enabled) return;
+      final text = data?.text;
+      if (text == null || text.trim().isEmpty) {
+        showTermxToast(context, context.l10n.clipboardEmpty);
+        return;
+      }
+      if (text.length > TermxPemKeyField.maxKeyLength) {
+        showTermxToast(context, context.l10n.keyTooLong);
+        return;
+      }
+      widget.controller.text = text.trim();
+      widget.onChanged(widget.controller.text);
+    } on PlatformException {
+      if (context.mounted) {
+        showTermxToast(context, context.l10n.pasteFailed);
+      }
     }
-    widget.controller.text = text.trim();
-    widget.onChanged(widget.controller.text);
   }
 
   Future<void> _importFromFile(BuildContext context) async {
@@ -1945,7 +2085,7 @@ class _TermxPemKeyFieldState extends State<TermxPemKeyField> {
       }
       final raw = await picked.file.readAsBytes();
       final text = utf8.decode(raw, allowMalformed: false).trim();
-      if (!context.mounted) return;
+      if (!context.mounted || !widget.enabled) return;
       widget.controller.text = text;
       widget.onChanged(text);
     } catch (_) {
@@ -1963,189 +2103,27 @@ class _TermxPemKeyFieldState extends State<TermxPemKeyField> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = TermxPalette.of(context);
     final l10n = context.l10n;
-    final hasError =
-        widget.errorMessage != null && widget.errorMessage!.isNotEmpty;
-    final hasStatus =
-        !hasError &&
-        widget.statusMessage != null &&
-        widget.statusMessage!.isNotEmpty;
-    final labelColor = hasError
-        ? palette.danger
-        : (_focused ? palette.accent : palette.ink3);
-    final rowBg = hasError
-        ? palette.dangerSoft
-        : (_focused ? palette.focusTint : Colors.transparent);
-
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: widget.enabled ? () => _focusNode.requestFocus() : null,
-      child: AnimatedContainer(
-        duration: TermxMotion.of(context, TermxMotion.fast),
-        curve: TermxMotion.ease,
-        color: rowBg,
-
-        padding: const EdgeInsets.fromLTRB(
-          TermxSpacing.cardP,
-          TermxSpacing.s25,
-          TermxSpacing.cardP,
-          TermxSpacing.s3,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (widget.showHeader) ...[
-              Row(
-                children: [
-                  Expanded(
-                    child: AnimatedDefaultTextStyle(
-                      duration: TermxMotion.fast,
-                      curve: TermxMotion.ease,
-                      style: DefaultTextStyle.of(context).style.merge(
-                        TermxTypography.caption(
-                          labelColor,
-                          weight: (_focused || hasError)
-                              ? FontWeight.w600
-                              : FontWeight.w500,
-                        ),
-                      ),
-                      child: Text(l10n.privateKeyLabel),
-                    ),
-                  ),
-                  TermxPressable(
-                    enabled: widget.enabled,
-                    pressedScale: 0.93,
-                    child: Opacity(
-                      opacity: widget.enabled ? 1.0 : TermxOpacity.disabled,
-                      child: Material(
-                        color: palette.chipBg,
-                        borderRadius: TermxRadius.brPill,
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          onTap: widget.enabled
-                              ? () => _importFromFile(context)
-                              : null,
-                          child: Container(
-                            height: TermxSizes.chip,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: TermxSpacing.s25,
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              l10n.importFile,
-                              style: TermxTypography.caption(
-                                palette.ink2,
-                                weight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: TermxSpacing.s15),
-                  TermxPressable(
-                    enabled: widget.enabled,
-                    pressedScale: 0.93,
-                    child: Opacity(
-                      opacity: widget.enabled ? 1.0 : TermxOpacity.disabled,
-                      child: Material(
-                        color: palette.accentSoft,
-                        borderRadius: TermxRadius.brPill,
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          onTap: widget.enabled ? () => _paste(context) : null,
-                          child: Container(
-                            height: TermxSizes.chip,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: TermxSpacing.s3,
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              l10n.paste,
-                              style: TermxTypography.caption(
-                                palette.accent,
-                                weight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: TermxSpacing.s15),
-            ],
-            TextField(
-              focusNode: _focusNode,
-              controller: widget.controller,
-              enabled: widget.enabled,
-              minLines: 3,
-              maxLines: 5,
-              style: TermxTypography.mono(
-                fontSize: TermxTypography.subSize,
-                height: TermxTypography.lhBody,
-                color: widget.enabled ? palette.ink : palette.ink3,
-              ),
-              cursorColor: palette.accent,
-              cursorWidth: 1.8,
-              cursorRadius: const Radius.circular(2),
-              keyboardType: TextInputType.multiline,
-              autocorrect: false,
-              enableSuggestions: false,
-              enableIMEPersonalizedLearning: false,
-              smartQuotesType: SmartQuotesType.disabled,
-              smartDashesType: SmartDashesType.disabled,
-              decoration: InputDecoration(
-                isCollapsed: true,
-                filled: false,
-                hintText: l10n.privateKeyHint,
-                hintStyle: TermxTypography.sub(palette.placeholder),
-                contentPadding: const EdgeInsets.symmetric(
-                  vertical: TermxSpacing.s05,
-                ),
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                disabledBorder: InputBorder.none,
-              ),
-              onChanged: widget.onChanged,
-            ),
-            AnimatedSize(
-              duration: TermxMotion.fast,
-              curve: TermxMotion.ease,
-              alignment: Alignment.topLeft,
-              child: hasError
-                  ? Padding(
-                      padding: const EdgeInsets.only(top: TermxSpacing.s2),
-                      child: Text(
-                        widget.errorMessage!,
-                        style: TermxTypography.caption(
-                          palette.danger,
-                          weight: FontWeight.w500,
-                        ),
-                      ),
-                    )
-                  : hasStatus
-                  ? Padding(
-                      padding: const EdgeInsets.only(top: TermxSpacing.s2),
-                      child: Text(
-                        widget.statusMessage!,
-                        style: TermxTypography.caption(
-                          widget.isValid ? palette.okInk : palette.danger,
-                          weight: widget.isValid
-                              ? FontWeight.w600
-                              : FontWeight.w500,
-                        ),
-                      ),
-                    )
-                  : const SizedBox.shrink(),
-            ),
-          ],
-        ),
+    return TermxFormField(
+      controller: widget.controller,
+      focusNode: widget.focusNode,
+      label: widget.label ?? l10n.privateKeyLabel,
+      hintText: l10n.privateKeyHint,
+      errorText:
+          widget.errorMessage ?? (widget.isValid ? null : widget.statusMessage),
+      helperText: widget.isValid ? widget.statusMessage : null,
+      helperColor: TermxPalette.of(context).okInk,
+      enabled: widget.enabled,
+      sensitive: true,
+      mono: true,
+      minLines: 3,
+      maxLines: 5,
+      keyboardType: TextInputType.multiline,
+      textInputAction: TextInputAction.newline,
+      onChanged: widget.onChanged,
+      labelTrailing: TermxImportActions(
+        onImport: widget.enabled ? () => _importFromFile(context) : null,
+        onPaste: widget.enabled ? () => _paste(context) : null,
       ),
     );
   }
@@ -2155,16 +2133,17 @@ enum _ActionButtonVariant { primary, secondary, dangerSoft, dangerSolid }
 
 /// Unified full-width action button with concentric 16px corners,
 /// tactile press spring, and semantic haptic feedback.
-class _TermxActionButton extends StatelessWidget {
-  const _TermxActionButton({
-    required this.variant,
+sealed class TermxActionButton extends StatelessWidget {
+  const TermxActionButton._(
+    this._variant, {
+    super.key,
     required this.label,
     required this.onPressed,
     this.icon,
     this.height = TermxSizes.cta,
   });
 
-  final _ActionButtonVariant variant;
+  final _ActionButtonVariant _variant;
   final String label;
   final IconData? icon;
   final VoidCallback? onPressed;
@@ -2174,14 +2153,14 @@ class _TermxActionButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
     final enabled = onPressed != null;
-    final isSecondary = variant == _ActionButtonVariant.secondary;
-    final fg = switch (variant) {
+    final isSecondary = _variant == _ActionButtonVariant.secondary;
+    final fg = switch (_variant) {
       _ActionButtonVariant.primary => palette.btnPrimaryInk,
       _ActionButtonVariant.secondary => palette.ink,
       _ActionButtonVariant.dangerSoft => palette.danger,
       _ActionButtonVariant.dangerSolid => palette.onDanger,
     };
-    final bg = switch (variant) {
+    final bg = switch (_variant) {
       _ActionButtonVariant.primary => palette.btnPrimaryBg,
       _ActionButtonVariant.secondary => palette.sheetGroup,
       _ActionButtonVariant.dangerSoft => palette.dangerSoft,
@@ -2193,7 +2172,7 @@ class _TermxActionButton extends StatelessWidget {
       child: Opacity(
         opacity: enabled ? 1.0 : TermxOpacity.disabled,
         child: Container(
-          height: height,
+          constraints: BoxConstraints(minHeight: height),
           decoration: BoxDecoration(
             borderRadius: TermxRadius.brMd,
             color: bg,
@@ -2206,7 +2185,7 @@ class _TermxActionButton extends StatelessWidget {
             child: InkWell(
               onTap: enabled
                   ? () {
-                      switch (variant) {
+                      switch (_variant) {
                         case _ActionButtonVariant.primary:
                           TermxFeedback.confirm(context);
                         case _ActionButtonVariant.dangerSolid:
@@ -2233,8 +2212,7 @@ class _TermxActionButton extends StatelessWidget {
                     Flexible(
                       child: Text(
                         label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
                         style: TermxTypography.body(
                           fg,
                           weight: FontWeight.w600,
@@ -2252,98 +2230,96 @@ class _TermxActionButton extends StatelessWidget {
   }
 }
 
-class TermxPrimaryButton extends StatelessWidget {
+class TermxPrimaryButton extends TermxActionButton {
   const TermxPrimaryButton({
     super.key,
-    required this.label,
-    required this.onPressed,
-    this.icon,
-    this.height = TermxSizes.cta,
-  });
-
-  final String label;
-  final IconData? icon;
-  final VoidCallback? onPressed;
-  final double height;
-
-  @override
-  Widget build(BuildContext context) => _TermxActionButton(
-    variant: _ActionButtonVariant.primary,
-    label: label,
-    icon: icon,
-    onPressed: onPressed,
-    height: height,
-  );
+    required super.label,
+    required super.onPressed,
+    super.icon,
+    super.height,
+  }) : super._(_ActionButtonVariant.primary);
 }
 
-class TermxSecondaryButton extends StatelessWidget {
+class TermxSecondaryButton extends TermxActionButton {
   const TermxSecondaryButton({
     super.key,
-    required this.label,
-    required this.onPressed,
-    this.icon,
-    this.height = TermxSizes.cta,
-  });
-
-  final String label;
-  final IconData? icon;
-  final VoidCallback? onPressed;
-  final double height;
-
-  @override
-  Widget build(BuildContext context) => _TermxActionButton(
-    variant: _ActionButtonVariant.secondary,
-    label: label,
-    icon: icon,
-    onPressed: onPressed,
-    height: height,
-  );
+    required super.label,
+    required super.onPressed,
+    super.icon,
+    super.height,
+  }) : super._(_ActionButtonVariant.secondary);
 }
 
-class TermxDangerSoftButton extends StatelessWidget {
+class TermxDangerSoftButton extends TermxActionButton {
   const TermxDangerSoftButton({
     super.key,
-    required this.label,
-    required this.onPressed,
-    this.icon,
-    this.height = TermxSizes.cta,
-  });
-
-  final String label;
-  final IconData? icon;
-  final VoidCallback? onPressed;
-  final double height;
-
-  @override
-  Widget build(BuildContext context) => _TermxActionButton(
-    variant: _ActionButtonVariant.dangerSoft,
-    label: label,
-    icon: icon,
-    onPressed: onPressed,
-    height: height,
-  );
+    required super.label,
+    required super.onPressed,
+    super.icon,
+    super.height,
+  }) : super._(_ActionButtonVariant.dangerSoft);
 }
 
-class TermxDangerSolidButton extends StatelessWidget {
+class TermxDangerSolidButton extends TermxActionButton {
   const TermxDangerSolidButton({
     super.key,
-    required this.label,
-    required this.onPressed,
-    this.icon,
-    this.height = TermxSizes.cta,
-  });
+    required super.label,
+    required super.onPressed,
+    super.icon,
+    super.height,
+  }) : super._(_ActionButtonVariant.dangerSolid);
+}
 
-  final String label;
-  final IconData? icon;
-  final VoidCallback? onPressed;
-  final double height;
+/// Keep equal buttons when both labels fit, otherwise stack full-width actions.
+class TermxActionPair extends StatelessWidget {
+  const TermxActionPair({super.key, required this.first, required this.second});
+  final TermxActionButton first;
+  final TermxActionButton second;
 
   @override
-  Widget build(BuildContext context) => _TermxActionButton(
-    variant: _ActionButtonVariant.dangerSolid,
-    label: label,
-    icon: icon,
-    onPressed: onPressed,
-    height: height,
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      const gap = TermxSpacing.itemGap;
+      final width = (constraints.maxWidth - gap) / 2;
+      final style = DefaultTextStyle.of(context).style.merge(
+        TermxTypography.body(
+          TermxPalette.of(context).ink,
+          weight: FontWeight.w600,
+        ),
+      );
+      bool fits(TermxActionButton button) {
+        final painter = TextPainter(
+          text: TextSpan(text: button.label, style: style),
+          textScaler: MediaQuery.textScalerOf(context),
+          textDirection: Directionality.of(context),
+        )..layout();
+        final iconWidth = button.icon == null
+            ? 0
+            : TermxSizes.iconMd + TermxSpacing.s2;
+        final fits =
+            painter.width + iconWidth + 2 * TermxSpacing.s3 + 2 <= width;
+        painter.dispose();
+        return fits;
+      }
+
+      if (!fits(first) || !fits(second)) {
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            first,
+            const SizedBox(height: gap),
+            second,
+          ],
+        );
+      }
+      return Row(
+        children: [
+          Expanded(child: first),
+          const SizedBox(width: gap),
+          Expanded(child: second),
+        ],
+      );
+    },
   );
 }

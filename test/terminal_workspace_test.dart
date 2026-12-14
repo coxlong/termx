@@ -47,6 +47,8 @@ import 'package:termx/ui/common_widgets.dart';
 import 'package:xterm3/xterm.dart';
 
 part 'page_review.dart';
+part 'form_review.dart';
+part 'secondary_pages.dart';
 part 'mixed_sessions.dart';
 
 class _HostStore implements HostStore {
@@ -2131,7 +2133,8 @@ docker0 99999999 99999999
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('已保存私钥'), findsNWidgets(2));
+    expect(find.text('已保存私钥'), findsOneWidget);
+    expect(find.text('其他私钥'), findsOneWidget);
     expect(find.text('认证失败'), findsOneWidget);
     expect(find.text('连接'), findsOneWidget);
 

@@ -98,7 +98,8 @@ class _KeyVaultSheetState extends State<_KeyVaultSheet> {
     final l10n = context.l10n;
     final confirmed = await showTermxConfirmSheet(
       context,
-      title: l10n.confirmDeleteKeyTitle(item.name),
+      title: l10n.confirmDeleteKeyTitle,
+      subtitle: item.name,
       message: l10n.confirmDeleteKeyBody,
       confirmLabel: l10n.delete,
       destructiveIcon: Icons.delete_outline_rounded,
@@ -132,25 +133,11 @@ class _KeyVaultSheetState extends State<_KeyVaultSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (_loadFailed)
-            TermxSecondaryButton(
-              label: l10n.retry,
-              icon: Icons.refresh_rounded,
-              onPressed: _load,
-            )
-          else if (keys == null)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: TermxSpacing.s6),
-              child: Center(
-                child: SizedBox(
-                  width: TermxSizes.spinnerSm,
-                  height: TermxSizes.spinnerSm,
-                  child: CircularProgressIndicator(
-                    strokeWidth: TermxSizes.spinnerStroke,
-                    color: palette.ink2,
-                  ),
-                ),
-              ),
+          if (_loadFailed || keys == null)
+            TermxListState(
+              message: _loadFailed ? l10n.keyVaultLoadFailed : l10n.loading,
+              icon: _loadFailed ? Icons.key_off_rounded : null,
+              onRetry: _loadFailed ? _load : null,
             )
           else if (keys.isEmpty)
             TermxCard(
@@ -223,12 +210,14 @@ class _KeyVaultSheetState extends State<_KeyVaultSheet> {
                   ),
               ],
             ),
-          const SizedBox(height: TermxSpacing.s4),
-          TermxPrimaryButton(
-            label: l10n.addKey,
-            icon: Icons.add_rounded,
-            onPressed: _busy || keys == null ? null : _addKey,
-          ),
+          if (keys != null && !_loadFailed) ...[
+            const SizedBox(height: TermxSpacing.s4),
+            TermxPrimaryButton(
+              label: l10n.addKey,
+              icon: Icons.add_rounded,
+              onPressed: _busy ? null : _addKey,
+            ),
+          ],
         ],
       ),
     );
@@ -244,6 +233,8 @@ class _AddVaultKeySheet extends StatefulWidget {
 
 class _AddVaultKeySheetState extends State<_AddVaultKeySheet> {
   final _name = TextEditingController();
+  final _nameFocus = FocusNode();
+  final _pemFocus = FocusNode();
   final _pem = TextEditingController();
   bool _keyValid = false;
   bool _keyEncrypted = false;
@@ -256,6 +247,8 @@ class _AddVaultKeySheetState extends State<_AddVaultKeySheet> {
   @override
   void dispose() {
     _name.dispose();
+    _nameFocus.dispose();
+    _pemFocus.dispose();
     _pem.dispose();
     super.dispose();
   }
@@ -290,6 +283,7 @@ class _AddVaultKeySheetState extends State<_AddVaultKeySheet> {
         if (missingName) _nameShake++;
         if (invalidKey) _keyShake++;
       });
+      (missingName ? _nameFocus : _pemFocus).requestFocus();
       return;
     }
     Navigator.pop(context, (name: name, pem: pem));
@@ -314,13 +308,15 @@ class _AddVaultKeySheetState extends State<_AddVaultKeySheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          TermxSettingsGroup(
+          TermxFormGroup(
             children: [
               TermxShake(
                 trigger: _nameShake,
                 child: TermxFormField(
                   label: l10n.keyName,
                   controller: _name,
+                  focusNode: _nameFocus,
+                  nextFocusNode: _pemFocus,
                   hintText: l10n.keyNameHint,
                   errorText: _nameError,
                   autofocus: true,
@@ -334,6 +330,7 @@ class _AddVaultKeySheetState extends State<_AddVaultKeySheet> {
                 trigger: _keyShake,
                 child: TermxPemKeyField(
                   controller: _pem,
+                  focusNode: _pemFocus,
                   onChanged: _onKeyChanged,
                   isValid: _keyValid,
                   statusMessage: status,
@@ -358,7 +355,11 @@ class _RenameVaultKeySheet extends StatefulWidget {
 }
 
 class _RenameVaultKeySheetState extends State<_RenameVaultKeySheet> {
-  late final _name = TextEditingController(text: widget.initialName);
+  late final _name = TextEditingController(text: widget.initialName)
+    ..selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: widget.initialName.length,
+    );
   String? _error;
   int _shake = 0;
 
@@ -391,7 +392,7 @@ class _RenameVaultKeySheetState extends State<_RenameVaultKeySheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          TermxSettingsGroup(
+          TermxFormGroup(
             children: [
               TermxShake(
                 trigger: _shake,

@@ -35,7 +35,8 @@ String exportHostsToJson(List<HostProfile> hosts) {
           'useTmuxByDefault': h.useTmuxByDefault,
           'defaultTmuxSession': h.effectiveTmuxSession,
           'pinned': h.pinned,
-          if (h.note != null && h.note!.trim().isNotEmpty) 'note': h.note!.trim(),
+          if (h.note != null && h.note!.trim().isNotEmpty)
+            'note': h.note!.trim(),
         },
     ],
   };
@@ -88,8 +89,10 @@ HostImportPreview parseImportedHosts(
     for (final h in existing) _targetKey(h.username, h.host, h.port),
   };
 
-  final (candidates, invalidCount) =
-      trimmed.startsWith('{') || trimmed.startsWith('[')
+  final (
+    candidates,
+    invalidCount,
+  ) = trimmed.startsWith('{') || trimmed.startsWith('[')
       ? _parseJsonHosts(trimmed)
       : _parseSshConfigHosts(trimmed);
 
@@ -130,6 +133,18 @@ String _targetKey(String username, String host, int port) =>
     }
     for (final entry in items) {
       if (entry is! Map<String, dynamic>) {
+        invalid++;
+        continue;
+      }
+      const textKeys = [
+        'host',
+        'username',
+        'name',
+        'authMethod',
+        'defaultTmuxSession',
+        'note',
+      ];
+      if (textKeys.any((key) => entry[key] != null && entry[key] is! String)) {
         invalid++;
         continue;
       }
@@ -232,7 +247,9 @@ class _SshBlock {
 
   for (final block in blocks) {
     final concreteAliases = block.patterns
-        .where((p) => !p.startsWith('!') && !p.contains('*') && !p.contains('?'))
+        .where(
+          (p) => !p.startsWith('!') && !p.contains('*') && !p.contains('?'),
+        )
         .toList();
     if (concreteAliases.isEmpty) continue;
 

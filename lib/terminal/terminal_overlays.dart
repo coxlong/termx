@@ -389,7 +389,7 @@ class _TerminalStatePill extends StatelessWidget {
   );
 }
 
-/// Sleek single-line floating recovery pill (`m-dropped-dark.png`) shown when a live session drops.
+/// Keep the recovery action alongside short messages, below longer ones.
 class DisconnectedPill extends StatelessWidget {
   const DisconnectedPill({
     super.key,
@@ -411,101 +411,116 @@ class DisconnectedPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final action = TermxPressable(
+      pressedScale: 0.94,
+      child: Material(
+        color: chrome.accent,
+        borderRadius: TermxRadius.brPill,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () {
+            TermxFeedback.tap(context);
+            (onOpenPlainShell ?? onReconnect)();
+          },
+          onLongPress: () {
+            TermxFeedback.confirm(context);
+            onReconnectWithPrompt();
+          },
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: TermxSizes.ctrl),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: TermxSpacing.s3),
+              child: Center(
+                widthFactor: 1,
+                heightFactor: 1,
+                child: Text(
+                  onOpenPlainShell != null
+                      ? l10n.openPlainShellInstead
+                      : l10n.reconnectNow,
+                  textAlign: TextAlign.center,
+                  style: TermxTypography.sub(
+                    chrome.onAccent,
+                    weight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final controls = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(child: action),
+        const SizedBox(width: TermxSpacing.s05),
+        Tooltip(
+          message: l10n.close,
+          child: TermxPressable(
+            pressedScale: 0.90,
+            child: Material(
+              color: Colors.transparent,
+              shape: const CircleBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () {
+                  TermxFeedback.tap(context);
+                  onClose();
+                },
+                child: SizedBox(
+                  width: TermxSizes.touchMin,
+                  height: TermxSizes.touchMin,
+                  child: Icon(
+                    Icons.close_rounded,
+                    size: TermxSizes.iconSm,
+                    color: chrome.chromeMuted,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
     return Theme(
       data: Theme.of(context).copyWith(brightness: chrome.brightness),
       child: Center(
         child: Container(
-          height: TermxSizes.row,
-          padding: const EdgeInsets.fromLTRB(
-            TermxSpacing.s4,
-            0,
-            TermxSpacing.s1,
-            0,
-          ),
+          constraints: const BoxConstraints(minHeight: TermxSizes.row),
+          padding: const EdgeInsets.fromLTRB(14, 3, 4, 3),
           decoration: BoxDecoration(
             color: chrome.pillBg,
-            borderRadius: TermxRadius.brPill,
+            borderRadius: BorderRadius.circular(22),
             border: Border.all(color: chrome.pillRing),
             boxShadow: chrome.pillShadow,
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
+          child: Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: TermxSpacing.s2,
             children: [
-              TermxLiveDot(color: chrome.warn),
-              const SizedBox(width: TermxSpacing.s2),
-              Flexible(
-                child: Text(
-                  message,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TermxTypography.sub(
-                    chrome.chrome,
-                    weight: FontWeight.w500,
-                  ),
-                ),
-              ),
-              const SizedBox(width: TermxSpacing.s2),
-              TermxPressable(
-                pressedScale: 0.94,
-                child: Material(
-                  color: chrome.accent,
-                  borderRadius: TermxRadius.brPill,
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: () {
-                      TermxFeedback.tap(context);
-                      (onOpenPlainShell ?? onReconnect)();
-                    },
-                    onLongPress: () {
-                      TermxFeedback.confirm(context);
-                      onReconnectWithPrompt();
-                    },
-                    child: Container(
-                      height: TermxSizes.ctrl,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: TermxSpacing.s3,
-                      ),
-                      alignment: Alignment.center,
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TermxLiveDot(color: chrome.warn),
+                    const SizedBox(width: TermxSpacing.s2),
+                    Flexible(
                       child: Text(
-                        onOpenPlainShell != null
-                            ? l10n.openPlainShellInstead
-                            : l10n.reconnectNow,
+                        message,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                         style: TermxTypography.sub(
-                          chrome.onAccent,
-                          weight: FontWeight.w600,
+                          chrome.chrome,
+                          weight: FontWeight.w500,
                         ),
                       ),
                     ),
-                  ),
+                  ],
                 ),
               ),
-              const SizedBox(width: TermxSpacing.s05),
-              Tooltip(
-                message: l10n.close,
-                child: TermxPressable(
-                  pressedScale: 0.90,
-                  child: Material(
-                    color: Colors.transparent,
-                    shape: const CircleBorder(),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      onTap: () {
-                        TermxFeedback.tap(context);
-                        onClose();
-                      },
-                      child: SizedBox(
-                        width: TermxSizes.touchMin,
-                        height: TermxSizes.touchMin,
-                        child: Icon(
-                          Icons.close_rounded,
-                          size: TermxSizes.iconSm,
-                          color: chrome.chromeMuted,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
+              controls,
             ],
           ),
         ),

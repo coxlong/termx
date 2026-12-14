@@ -792,7 +792,9 @@ class TerminalWorkspaceState extends State<TerminalWorkspace> {
     }
     final confirmed = await showTermxConfirmSheet(
       context,
-      title: l10n.confirmKillRemoteTmuxTitle(tmux),
+      title: l10n.confirmKillRemoteTmuxTitle,
+      subtitle: '${active.host.name} · $tmux',
+      destructiveIcon: Icons.stop_circle_outlined,
       message: l10n.confirmKillRemoteTmuxBody,
       confirmLabel: l10n.killRemoteTmux,
       destructive: true,
@@ -908,10 +910,7 @@ class TerminalWorkspaceState extends State<TerminalWorkspace> {
                       leading: LineIcon(Glyph.copy, color: palette.ink2),
                       onTap: () async {
                         Navigator.pop(sheetCtx);
-                        await Clipboard.setData(
-                          ClipboardData(text: active.host.address),
-                        );
-                        if (mounted) showTermxToast(context, l10n.copied);
+                        await copyTermxText(context, active.host.address);
                       },
                     ),
                     if (hasTmux && isConnected)
@@ -1260,7 +1259,8 @@ class TerminalWorkspaceState extends State<TerminalWorkspace> {
         : null;
     final peekProgress = (_termDrag.dx.abs() / 96.0).clamp(0.0, 1.0);
     final settings = widget.settingsController.settings;
-    final kbUp = MediaQuery.viewInsetsOf(context).bottom > 40;
+    // Read the keyboard before the resizing Scaffold consumes its insets.
+    final kbUp = MediaQuery.viewInsetsOf(context).bottom > 0;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     final excludedBottomH =
         active.status == TerminalPaneStatus.connected && settings.showExtraKeys
@@ -1299,6 +1299,7 @@ class TerminalWorkspaceState extends State<TerminalWorkspace> {
                         settingsController: widget.settingsController,
                         tmuxSession: tab.tmuxSession,
                         focusOnConnect: tab.focusOnConnect,
+                        keyboardVisible: kbUp,
                         isVisible: widget.isVisible && tab == active,
                         keepConnectionActive: widget.isVisible && tab == active,
                         onStatusChanged: (status) =>

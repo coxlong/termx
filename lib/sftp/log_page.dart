@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/termx_l10n.dart';
@@ -168,6 +167,8 @@ class _LogPageState extends State<LogPage> {
     final l10n = context.l10n;
     final palette = TermxPalette.of(context);
     final text = _pausedText ?? _displayText;
+    final endMessage = _failed ? l10n.sftpTailFailed : l10n.sessionEnded;
+    final retry = widget.lease?.isAlive == true ? _startFollow : null;
 
     return FileScaffold(
       title: widget.path.split('/').last,
@@ -197,21 +198,29 @@ class _LogPageState extends State<LogPage> {
           IconButton(
             tooltip: l10n.copy,
             icon: const Icon(Icons.content_copy_rounded),
-            onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: text));
-              if (context.mounted) showTermxToast(context, l10n.copied);
-            },
+            onPressed: () => copyTermxText(context, text),
           ),
       ],
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
-            child: text.isEmpty && !_ended
+            child: text.isEmpty
                 ? Center(
-                    child: Text(
-                      l10n.sftpWaitingForLogs,
-                      style: TermxTypography.mono(color: palette.ink3),
+                    child: SingleChildScrollView(
+                      padding: TermxSpacing.cardPadding,
+                      child: _ended
+                          ? TermxListState(
+                              message: endMessage,
+                              icon: _failed
+                                  ? Icons.cloud_off_rounded
+                                  : Icons.stop_circle_outlined,
+                              onRetry: retry,
+                            )
+                          : Text(
+                              l10n.sftpWaitingForLogs,
+                              style: TermxTypography.mono(color: palette.ink3),
+                            ),
                     ),
                   )
                 : Scrollbar(
@@ -230,7 +239,7 @@ class _LogPageState extends State<LogPage> {
                     ),
                   ),
           ),
-          if (_ended) ...[
+          if (_ended && text.isNotEmpty) ...[
             const Divider(),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -238,17 +247,14 @@ class _LogPageState extends State<LogPage> {
                 children: [
                   Expanded(
                     child: Text(
-                      _failed ? l10n.sftpTailFailed : l10n.sessionEnded,
+                      endMessage,
                       style: TermxTypography.sub(
                         _failed ? palette.danger : palette.ink3,
                       ),
                     ),
                   ),
-                  if (widget.lease?.isAlive == true)
-                    TextButton(
-                      onPressed: _startFollow,
-                      child: Text(l10n.retry),
-                    ),
+                  if (retry != null)
+                    TextButton(onPressed: retry, child: Text(l10n.retry)),
                 ],
               ),
             ),

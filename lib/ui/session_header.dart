@@ -92,37 +92,60 @@ class SessionTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, bounds) {
-      final compact = bounds.maxWidth < 132;
+      // Keep the existing toolbar height while giving each label the full
+      // width on small displays or when the user has enlarged the text.
+      final scale = MediaQuery.textScalerOf(context);
+      final stacked = bounds.maxWidth < scale.scale(116);
+      final compact = bounds.maxWidth < 132 || stacked;
+      final hostText = Text(
+        host,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style:
+            TermxTypography.body(
+              foreground,
+              weight: FontWeight.w600,
+              height: 1.2,
+            ).copyWith(
+              fontSize: stacked
+                  ? 14
+                  : compact
+                  ? 15
+                  : 16.5,
+              letterSpacing: -.5,
+            ),
+      );
+      final sessionText = Text(
+        session,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TermxTypography.mono(
+          color: muted,
+          fontSize: compact ? 11.5 : 12.5,
+          height: stacked ? 1.15 : null,
+        ),
+      );
+      if (stacked) {
+        return MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.45,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [hostText, sessionText],
+          ),
+        );
+      }
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Flexible(
-            child: Text(
-              host,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TermxTypography.body(
-                foreground,
-                weight: FontWeight.w600,
-                height: 1.2,
-              ).copyWith(fontSize: compact ? 15 : 16.5, letterSpacing: -.5),
-            ),
-          ),
+          Flexible(child: hostText),
           Padding(
             padding: EdgeInsets.symmetric(horizontal: compact ? 5 : 7),
             child: Text('/', style: TermxTypography.sub(muted)),
           ),
           ConstrainedBox(
             constraints: BoxConstraints(maxWidth: bounds.maxWidth * .44),
-            child: Text(
-              session,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TermxTypography.mono(
-                color: muted,
-                fontSize: compact ? 11.5 : 12.5,
-              ),
-            ),
+            child: sessionText,
           ),
         ],
       );

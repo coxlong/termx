@@ -81,6 +81,13 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
     return '$base-$suffix';
   }
 
+  void _reloadSessions() {
+    final next = widget.loadSessions?.call();
+    setState(() {
+      _sessions = next;
+    });
+  }
+
   void _open(String name) => Navigator.pop(context, name);
 
   Future<void> _killSession(TmuxSessionInfo session) async {
@@ -89,7 +96,10 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
     final l10n = context.l10n;
     final confirmed = await showTermxConfirmSheet(
       context,
-      title: l10n.confirmKillRemoteTmuxTitle(session.name),
+      title: l10n.confirmKillRemoteTmuxTitle,
+      subtitle: widget.hostLabel == null
+          ? session.name
+          : '${widget.hostLabel} · ${session.name}',
       message: l10n.confirmKillRemoteTmuxBody,
       confirmLabel: l10n.killRemoteTmux,
       destructiveIcon: Icons.stop_circle_outlined,
@@ -99,7 +109,7 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
     setState(() => _killingSession = true);
     try {
       await onKill(session.id);
-      if (mounted) setState(() => _sessions = widget.loadSessions?.call());
+      if (mounted) _reloadSessions();
     } catch (_) {
       if (!mounted) return;
       showTermxToast(context, context.l10n.tmuxKillFailed);
@@ -149,23 +159,20 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              ClipRRect(
-                borderRadius: TermxRadius.brMd,
-                child: TermxShake(
-                  trigger: _errorShake,
-                  child: TermxFormField(
-                    autofocus: true,
-                    label: l10n.quickSessionName,
-                    controller: _name,
-                    hintText: suggested,
-                    errorText: _error,
-                    mono: true,
-                    textInputAction: TextInputAction.done,
-                    onChanged: (_) {
-                      if (_error != null) setState(() => _error = null);
-                    },
-                    onSubmitted: (_) => submit(),
-                  ),
+              TermxShake(
+                trigger: _errorShake,
+                child: TermxFormField(
+                  autofocus: true,
+                  label: l10n.quickSessionName,
+                  controller: _name,
+                  hintText: suggested,
+                  errorText: _error,
+                  mono: true,
+                  textInputAction: TextInputAction.done,
+                  onChanged: (_) {
+                    if (_error != null) setState(() => _error = null);
+                  },
+                  onSubmitted: (_) => submit(),
                 ),
               ),
               if (snapshot.connectionState == ConnectionState.waiting) ...[
@@ -178,12 +185,23 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
                   ),
                 ),
               ],
-              if (snapshot.hasError)
+              if (snapshot.hasError &&
+                  snapshot.connectionState == ConnectionState.done)
                 Padding(
                   padding: const EdgeInsets.only(top: TermxSpacing.s2),
-                  child: Text(
-                    l10n.sessionsLoadFailed,
-                    style: TermxTypography.sub(palette.ink3),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          l10n.sessionsLoadFailed,
+                          style: TermxTypography.sub(palette.ink2),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: _reloadSessions,
+                        child: Text(l10n.retry),
+                      ),
+                    ],
                   ),
                 ),
               TermxAnimatedReveal(

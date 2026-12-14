@@ -17,6 +17,8 @@ class FileScaffold extends StatefulWidget {
     this.status,
     this.search,
     this.nameField,
+    this.notice,
+    this.isError = false,
     this.hasDraft,
     this.saving,
   });
@@ -28,6 +30,8 @@ class FileScaffold extends StatefulWidget {
   final Widget? status;
   final Widget? search;
   final Widget? nameField;
+  final String? notice;
+  final bool isError;
   final Widget body;
 
   final bool Function()? hasDraft;
@@ -138,7 +142,42 @@ class _FileScaffoldState extends State<FileScaffold> {
               ),
             ),
             const Divider(),
-            Expanded(child: body),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, bounds) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (widget.notice case final message?
+                        when message.isNotEmpty)
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: bounds.maxHeight * .60,
+                        ),
+                        child: ColoredBox(
+                          color: widget.isError ? p.dangerSoft : p.warnSoft,
+                          child: SingleChildScrollView(
+                            primary: false,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 8,
+                            ),
+                            child: Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                message,
+                                style: TermxTypography.sub(
+                                  widget.isError ? p.danger : p.warn,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    Expanded(child: body),
+                  ],
+                ),
+              ),
+            ),
           ],
         ),
       ),

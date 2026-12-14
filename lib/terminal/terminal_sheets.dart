@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../host_store.dart';
@@ -264,7 +263,7 @@ class _SessionActionsSheetState extends State<SessionActionsSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (hasTmux && widget.isConnected) ...[
-            TermxSettingsGroup(
+            TermxFormGroup(
               children: [
                 TermxShake(
                   trigger: _errorShake,
@@ -350,7 +349,11 @@ class _RenameSessionSheet extends StatefulWidget {
 }
 
 class _RenameSessionSheetState extends State<_RenameSessionSheet> {
-  late final _name = TextEditingController(text: widget.currentName);
+  late final _name = TextEditingController(text: widget.currentName)
+    ..selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: widget.currentName.length,
+    );
   String? _error;
   int _errorShake = 0;
 
@@ -382,12 +385,13 @@ class _RenameSessionSheetState extends State<_RenameSessionSheet> {
     final l10n = context.l10n;
     return TermxSheetFrame(
       title: l10n.renameSession,
+      footer: TermxPrimaryButton(label: l10n.saveSessionName, onPressed: _save),
       subtitle: '${widget.hostName} / ${widget.currentName}',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          TermxSettingsGroup(
+          TermxFormGroup(
             children: [
               TermxShake(
                 trigger: _errorShake,
@@ -407,8 +411,6 @@ class _RenameSessionSheetState extends State<_RenameSessionSheet> {
               ),
             ],
           ),
-          const SizedBox(height: TermxSpacing.s4),
-          TermxPrimaryButton(label: l10n.saveSessionName, onPressed: _save),
         ],
       ),
     );
@@ -432,6 +434,7 @@ Future<bool> showHostKeyVerifySheet(
           : '${algorithm.toUpperCase()} · SHA256';
       return TermxSheetFrame(
         title: l10n.verifyHostKeyTitle,
+        expandHeading: true,
         titleLeading: Icon(
           Icons.shield_outlined,
           size: 22,
@@ -456,8 +459,6 @@ Future<bool> showHostKeyVerifySheet(
                       Expanded(
                         child: Text(
                           algoLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                           style: TermxTypography.meta(
                             palette.ink3,
                             weight: FontWeight.w600,
@@ -476,12 +477,10 @@ Future<bool> showHostKeyVerifySheet(
                             child: InkWell(
                               onTap: () {
                                 TermxFeedback.tap(sheetCtx);
-                                Clipboard.setData(
-                                  ClipboardData(
-                                    text: '$algorithm $fingerprint',
-                                  ),
+                                copyTermxText(
+                                  sheetCtx,
+                                  '$algorithm $fingerprint',
                                 );
-                                showTermxToast(sheetCtx, l10n.copied);
                               },
                               child: SizedBox(
                                 width: TermxSizes.touchMin,
@@ -510,22 +509,15 @@ Future<bool> showHostKeyVerifySheet(
               ),
             ),
             const SizedBox(height: TermxSpacing.stackGap),
-            Row(
-              children: [
-                Expanded(
-                  child: TermxSecondaryButton(
-                    label: l10n.cancel,
-                    onPressed: () => Navigator.pop(sheetCtx, false),
-                  ),
-                ),
-                const SizedBox(width: TermxSpacing.itemGap),
-                Expanded(
-                  child: TermxPrimaryButton(
-                    label: l10n.trustAndConnect,
-                    onPressed: () => Navigator.pop(sheetCtx, true),
-                  ),
-                ),
-              ],
+            TermxActionPair(
+              first: TermxSecondaryButton(
+                label: l10n.cancel,
+                onPressed: () => Navigator.pop(sheetCtx, false),
+              ),
+              second: TermxPrimaryButton(
+                label: l10n.trustAndConnect,
+                onPressed: () => Navigator.pop(sheetCtx, true),
+              ),
             ),
           ],
         ),
@@ -553,6 +545,7 @@ Future<bool> showHostKeyMismatchSheet(
           : l10n.receivedFingerprint;
       return TermxSheetFrame(
         title: l10n.hostKeyMismatchTitle,
+        expandHeading: true,
         titleLeading: Icon(
           Icons.warning_amber_rounded,
           size: 22,
@@ -614,8 +607,6 @@ Future<bool> showHostKeyMismatchSheet(
                       Expanded(
                         child: Text(
                           receivedHeader,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                           style: TermxTypography.meta(
                             palette.danger,
                             weight: FontWeight.w600,
@@ -634,16 +625,12 @@ Future<bool> showHostKeyMismatchSheet(
                             child: InkWell(
                               onTap: () {
                                 TermxFeedback.tap(sheetCtx);
-                                Clipboard.setData(
-                                  ClipboardData(
-                                    text:
-                                        algorithm != null &&
-                                            algorithm.isNotEmpty
-                                        ? '$algorithm $receivedFingerprint'
-                                        : receivedFingerprint,
-                                  ),
+                                copyTermxText(
+                                  sheetCtx,
+                                  algorithm != null && algorithm.isNotEmpty
+                                      ? '$algorithm $receivedFingerprint'
+                                      : receivedFingerprint,
                                 );
-                                showTermxToast(sheetCtx, l10n.copied);
                               },
                               child: SizedBox(
                                 width: TermxSizes.touchMin,
@@ -672,22 +659,15 @@ Future<bool> showHostKeyMismatchSheet(
               ),
             ),
             const SizedBox(height: TermxSpacing.stackGap),
-            Row(
-              children: [
-                Expanded(
-                  child: TermxPrimaryButton(
-                    label: l10n.disconnect,
-                    onPressed: () => Navigator.pop(sheetCtx, false),
-                  ),
-                ),
-                const SizedBox(width: TermxSpacing.itemGap),
-                Expanded(
-                  child: TermxDangerSoftButton(
-                    label: l10n.trustAnyway,
-                    onPressed: () => Navigator.pop(sheetCtx, true),
-                  ),
-                ),
-              ],
+            TermxActionPair(
+              first: TermxPrimaryButton(
+                label: l10n.disconnect,
+                onPressed: () => Navigator.pop(sheetCtx, false),
+              ),
+              second: TermxDangerSoftButton(
+                label: l10n.trustAnyway,
+                onPressed: () => Navigator.pop(sheetCtx, true),
+              ),
             ),
           ],
         ),

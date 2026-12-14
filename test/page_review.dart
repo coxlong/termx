@@ -63,7 +63,7 @@ class _PageReview {
       locale: locale,
       supportedLocales: TermxL10n.supportedLocales,
       localizationsDelegates: TermxL10n.localizationsDelegates,
-      home: Scaffold(body: body),
+      home: body is HostList ? body : Scaffold(body: body),
     ),
   );
 
@@ -72,6 +72,8 @@ class _PageReview {
   Future<void> tap(Finder finder) async {
     if (finder.hitTestable().evaluate().isEmpty) {
       await tester.ensureVisible(finder);
+      await settle();
+      expect(finder.hitTestable(), findsWidgets);
     }
     await tester.tap(finder);
     await settle();
@@ -181,6 +183,24 @@ void _pageReviewTests() {
       });
     }
 
+    review('additional terminal controls', _reviewTerminalRecovery);
+    review('additional monitor retry', _reviewMonitorRecovery);
+    review('additional wide screens', _reviewWideScreens);
+    review('additional home and credentials', _reviewHomeDetails);
+    review('additional settings and palettes', _reviewSettingsDetails);
+    review('additional vault and transfer states', _reviewVaultRecovery);
+    review('additional host verification', _reviewTrustDetails);
+    review('additional tmux recovery', _reviewTmuxRecovery);
+    review('additional SFTP directory actions', _reviewDirectoryDetails);
+    review('additional SFTP preview states', _reviewPreviewDetails);
+    review('additional SFTP editor and retry', _reviewEditorRecovery);
+    review('additional log states', _reviewLogStates);
+    review('form keyboard navigation', _reviewFormKeyboard);
+    review('form narrow screens', _reviewNarrowForms);
+    review('form credentials and vault', _reviewCredentialForms);
+    review('form import validation', _reviewImportForm);
+    review('form SFTP validation', _reviewSftpForms);
+    review('form tmux validation', _reviewTmuxForms);
     review('workspace and host management', (r) async {
       await r.home([]);
       await r.text('01-空工作区', '从第一台主机开始');
@@ -206,7 +226,8 @@ void _pageReviewTests() {
       await r.tester.longPress(find.text('edge-01'));
       await r.settle();
       await r.label('删除');
-      await r.text('09-删除主机确认', '删除「edge-01」？');
+      await r.text('09-删除主机确认', '删除主机？');
+      expect(find.text('${r.host.name} · ${r.host.address}'), findsOneWidget);
       await r.label('取消');
       expect(find.text('edge-01'), findsOneWidget);
     });
@@ -230,6 +251,9 @@ void _pageReviewTests() {
       expect(find.text('backup'), findsNothing);
       await r.tester.enterText(input, 'missing');
       await r.text('73-未找到主机', '没有匹配的主机或会话');
+      await r.tip('清空搜索');
+      expect(find.text('backup'), findsOneWidget);
+      expect(r.tester.widget<TextField>(input).focusNode!.hasFocus, isTrue);
       await r.tester.binding.handlePopRoute();
       await r.settle();
       expect(input, findsNothing);
@@ -244,7 +268,7 @@ void _pageReviewTests() {
       await r.tip('返回主机');
       expect(input, findsOneWidget);
       expect(find.text('backup'), findsNothing);
-      await r.tip('取消');
+      await r.label('取消');
       expect(find.text('backup'), findsOneWidget);
       await r.tip('设置');
       await r.label('English');
@@ -332,7 +356,8 @@ void _pageReviewTests() {
       expect(find.text('部署密钥'), findsOneWidget);
       await r.tester.pump(TermxMotion.toast + TermxMotion.fast);
       await r.tip('删除');
-      await r.check('18-删除密钥确认', find.textContaining('部署密钥').last);
+      await r.text('18-删除密钥确认', '删除密钥？');
+      expect(find.text('部署密钥').hitTestable(), findsOneWidget);
       await r.label('取消');
       await r.close();
       await r.label('主机导入与导出');
@@ -442,7 +467,8 @@ void _pageReviewTests() {
       );
       await r.text('33-tmux远端会话', 'deploy');
       await r.tip('结束远端 tmux');
-      await r.text('34-结束tmux确认', '结束远端 tmux「deploy」？');
+      await r.text('34-结束tmux确认', '结束远端 tmux？');
+      expect(find.text('edge-01 · deploy'), findsOneWidget);
       await r.label('取消');
       await r.close();
       unawaited(
@@ -508,6 +534,10 @@ void _pageReviewTests() {
         ),
       );
       await r.text('35-服务器监控', 'CPU');
+      await r.tap(find.byType(ExpansionTile));
+      await r.tester.ensureVisible(find.text('网络 ↓↑'));
+      await r.text('149-监控展开详情', 'eth0');
+      expect(find.text('3.4 / 8 GB'), findsOneWidget);
       await r.close();
       unawaited(
         showServerMonitorSheet(
@@ -658,7 +688,8 @@ Future<void> _reviewFilePages(_PageReview r) async {
   await r.close();
   await actions();
   await r.label('删除');
-  await r.text('46-删除文件确认', '删除「app.conf」？');
+  await r.text('46-删除文件确认', '删除文件？');
+  expect(find.text('edge-01 · /srv/app/app.conf'), findsOneWidget);
   await r.label('取消');
   await r.label('app.conf');
   await r.text('47-文本预览', '编辑');
@@ -807,7 +838,8 @@ Future<void> _reviewAsyncPages(_PageReview r) async {
   await r.label('重试');
   expect(find.text('app.conf'), findsOneWidget);
   await r.tip('上传本地文件');
-  await r.text('59-覆盖上传确认', '覆盖「app.conf」？');
+  await r.text('59-覆盖上传确认', '覆盖远端文件？');
+  expect(find.text('edge-01 · /srv/app/app.conf'), findsOneWidget);
   await r.label('覆盖');
   await r.text('60-上传进度', '45%');
   await r.tip('取消');
