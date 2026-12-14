@@ -6,6 +6,7 @@ import '../l10n/termx_l10n.dart';
 import '../theme/terminal_palettes.dart';
 import '../theme/termx_theme.dart';
 import '../ui/common_widgets.dart';
+import '../ui/line_icon.dart';
 import 'virtual_keyboard.dart';
 
 /// Full-width docked terminal extra-keys bar with comfortable keycaps,
@@ -117,10 +118,7 @@ class _ExtraKeysBarState extends State<ExtraKeysBar> {
 
           return Container(
             padding: EdgeInsets.only(bottom: widget.bottomInset),
-            decoration: BoxDecoration(
-              color: c.dock,
-              border: Border(top: BorderSide(color: c.line)),
-            ),
+            decoration: BoxDecoration(color: c.dock),
             child: SizedBox(
               height: TermxSizes.extraKeysBar,
               child: Row(
@@ -200,19 +198,19 @@ class _ExtraKeysBarState extends State<ExtraKeysBar> {
   ) => [
     _KeyCap(
       chrome: c,
-      label: 'ESC',
+      label: 'Esc',
       enabled: widget.enabled,
       onTap: () => _sendKey(TerminalKey.escape),
     ),
     _KeyCap(
       chrome: c,
-      label: 'TAB',
+      label: 'Tab',
       enabled: widget.enabled,
       onTap: () => _sendKey(TerminalKey.tab),
     ),
     _ModifierKeyCap(
       chrome: c,
-      label: 'CTRL',
+      label: 'Ctrl',
       state: ctrl,
       enabled: widget.enabled,
       onTap: () {
@@ -226,35 +224,39 @@ class _ExtraKeysBarState extends State<ExtraKeysBar> {
     ),
     _KeyCap(
       chrome: c,
-      icon: Icons.keyboard_arrow_up_rounded,
+      icon: Icons.arrow_upward_rounded,
+      iconSize: 17,
       tooltip: l10n.keyUp,
       enabled: widget.enabled,
       onTap: () => _sendKey(TerminalKey.arrowUp),
     ),
     _KeyCap(
       chrome: c,
-      icon: Icons.keyboard_arrow_down_rounded,
+      icon: Icons.arrow_downward_rounded,
+      iconSize: 17,
       tooltip: l10n.keyDown,
       enabled: widget.enabled,
       onTap: () => _sendKey(TerminalKey.arrowDown),
     ),
     _KeyCap(
       chrome: c,
-      icon: Icons.keyboard_arrow_left_rounded,
+      icon: Icons.arrow_back_rounded,
+      iconSize: 17,
       tooltip: l10n.keyLeft,
       enabled: widget.enabled,
       onTap: () => _sendKey(TerminalKey.arrowLeft),
     ),
     _KeyCap(
       chrome: c,
-      icon: Icons.keyboard_arrow_right_rounded,
+      icon: Icons.arrow_forward_rounded,
+      iconSize: 17,
       tooltip: l10n.keyRight,
       enabled: widget.enabled,
       onTap: () => _sendKey(TerminalKey.arrowRight),
     ),
     _ModifierKeyCap(
       chrome: c,
-      label: 'ALT',
+      label: 'Alt',
       state: alt,
       enabled: widget.enabled,
       onTap: () {
@@ -383,7 +385,7 @@ class _KeyCap extends StatelessWidget {
               child: Ink(
                 height: TermxSizes.extraKeyH,
                 decoration: BoxDecoration(
-                  color: chrome.key,
+                  color: Colors.transparent,
                   borderRadius: TermxRadius.brXs,
                 ),
                 child: Center(
@@ -399,7 +401,7 @@ class _KeyCap extends StatelessWidget {
                             label!,
                             style: TermxTypography.mono(
                               fontSize: TermxTypography.codeSize,
-                              fontWeight: FontWeight.w600,
+                              fontWeight: FontWeight.w500,
                               color: fg,
                             ),
                           ),
@@ -442,7 +444,7 @@ class _ModifierKeyCap extends StatelessWidget {
         ? chrome.chrome
         : isArmed
         ? chrome.dockActive
-        : chrome.key;
+        : Colors.transparent;
     final fg = isLocked ? chrome.bg : chrome.chrome;
 
     return TermxPressable(
@@ -482,7 +484,7 @@ class _ModifierKeyCap extends StatelessWidget {
                           label,
                           style: TermxTypography.mono(
                             fontSize: TermxTypography.codeSize,
-                            fontWeight: FontWeight.w600,
+                            fontWeight: FontWeight.w500,
                             color: fg,
                           ),
                         ),
@@ -541,7 +543,15 @@ class _UtilityIconButton extends StatelessWidget {
             child: SizedBox(
               width: TermxSizes.topBar,
               height: TermxSizes.topBar,
-              child: Icon(icon, size: 21, color: chrome.accent),
+              child: Center(
+                child: icon == Icons.keyboard_outlined
+                    ? LineIcon(
+                        Glyph.keyboard,
+                        size: 20,
+                        color: chrome.chromeMuted,
+                      )
+                    : Icon(icon, size: 20, color: chrome.chromeMuted),
+              ),
             ),
           ),
         ),

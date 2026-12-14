@@ -144,6 +144,7 @@ Future<void> _loadReviewFontFiles() async {
           cjk.replaceFirst('-Regular.', '-$weight.'),
     ],
     'MaterialIcons': ['$sdkFonts/MaterialIcons-Regular.otf'],
+    'Geist': ['assets/fonts/Geist.ttf'],
     'JetBrainsMono': [
       'assets/fonts/JetBrainsMono-Regular.ttf',
       'assets/fonts/JetBrainsMono-Medium.ttf',
@@ -165,10 +166,18 @@ void _pageReviewTests() {
       testWidgets('page review ${mode.name} $group', (tester) async {
         final r = _PageReview(tester, mode);
         await r.setup();
-        await steps(r);
-        await tester.pumpWidget(const SizedBox());
-        await tester.pump(const Duration(seconds: 4));
-        expect(tester.takeException(), isNull);
+        final shadows = debugDisableShadows;
+        try {
+          if (Platform.environment['TERMX_SCREENSHOTS'] != null) {
+            debugDisableShadows = false;
+          }
+          await steps(r);
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump(const Duration(seconds: 4));
+          expect(tester.takeException(), isNull);
+        } finally {
+          debugDisableShadows = shadows;
+        }
       });
     }
 
@@ -189,7 +198,8 @@ void _pageReviewTests() {
       await r.home([r.host, _host('build-02'), _host('lab-03')]);
       await r.text('06-工作区', '主机');
       await r.tester.longPress(find.text('edge-01'));
-      await r.text('07-主机操作', '复制 SSH 命令');
+      await r.text('07-主机操作', '资源监控');
+      expect(find.text('复制 SSH 命令'), findsNothing);
       await r.label('编辑');
       await r.text('08-编辑主机', '名称');
       await r.close();
@@ -206,6 +216,13 @@ void _pageReviewTests() {
       const longName = 'build-production-with-a-very-long-hostname';
       await r.home([r.host, _host(longName), _host('backup')]);
       await r.text('71-窄屏主机', longName);
+      expect(find.byTooltip('搜索主机或会话'), findsNothing);
+      await r.home([
+        r.host,
+        _host(longName),
+        _host('backup'),
+        for (var i = 0; i < 9; i++) _host('web-0$i'),
+      ]);
       await r.tip('搜索主机或会话');
       final input = find.byType(TextField);
       await r.tester.enterText(input, 'USER@Edge');
@@ -225,7 +242,9 @@ void _pageReviewTests() {
       expect(find.text('主机'), findsNothing);
       await r.label('termx');
       await r.tip('返回主机');
-      expect(input, findsNothing);
+      expect(input, findsOneWidget);
+      expect(find.text('backup'), findsNothing);
+      await r.tip('取消');
       expect(find.text('backup'), findsOneWidget);
       await r.tip('设置');
       await r.label('English');
@@ -237,7 +256,8 @@ void _pageReviewTests() {
         lessThanOrEqualTo(r.tester.getRect(find.text('System').first).top),
       );
       await r.tip('Close');
-      await r.tip('Add Host');
+      await r.tip('New Session');
+      await r.label('Add Host');
       await r.check('76-英文表单', find.byType(TextField).first);
     });
 
@@ -259,7 +279,8 @@ void _pageReviewTests() {
       await r.tip('返回主机');
       for (final family in TermxColorway.values) {
         r.settings.setColorway(family);
-        await r.text('70-${family.name}', '09:40:56  DONE  Ready in 5.2s');
+        await r.text('70-${family.name}', 'termx');
+        expect(find.text('09:40:56  DONE  Ready in 5.2s'), findsNothing);
         final palette = TermxPalette.of(
           r.tester.element(find.byType(TermxLogoMark)),
         );
@@ -353,7 +374,7 @@ void _pageReviewTests() {
       expect(find.text('需要认证'), findsOneWidget);
       await r.label('取消');
       await r.tip('更多');
-      await r.text('25-会话菜单', '会话菜单');
+      await r.text('25-会话菜单', '在其他主机上新建');
       await r.close();
       await r.label('termx');
       await r.text('26-切换会话', '切换会话');
@@ -361,19 +382,19 @@ void _pageReviewTests() {
       await r.tester.longPress(find.text('termx'));
       await r.text('27-会话操作', '会话操作');
       await r.close();
-      await r.tip('新建会话');
-      await r.text('28-新建会话', '使用 tmux');
-      await r.label('使用 tmux');
-      await r.check('29-普通SSH会话', find.text('打开 SSH'));
-      await r.label('打开 SSH');
+      await r.tester.longPress(find.byTooltip('新建 SSH'));
+      await r.text('28-新建会话', 'tmux');
+      await r.close();
+      await r.tip('新建 SSH');
       await r.label('取消');
+      await r.check('29-普通SSH会话', find.text('SSH'));
       await r.tip('返回主机');
       await r.text('64-多会话工作区', 'SSH');
       expect(find.text('edge-01'), findsOneWidget);
       expect(find.text('termx'), findsOneWidget);
       final rowY = r.tester.getCenter(find.text('build-02')).dy;
       await r.tester.dragFrom(Offset(255, rowY), const Offset(-185, 0));
-      await r.check('65-主机滑动操作', find.text('文件').hitTestable());
+      await r.check('65-主机滑动操作', find.text('资源').hitTestable());
     });
 
     review('trust, tmux and monitoring', (r) async {
@@ -412,7 +433,6 @@ void _pageReviewTests() {
         showTmuxSessionSheet(
           r.context,
           hostLabel: r.host.name,
-          useTmux: true,
           localNames: {'termx'},
           loadSessions: () async => [
             const TmuxSessionInfo(id: r'$1', name: 'deploy'),
@@ -429,11 +449,50 @@ void _pageReviewTests() {
         showServerMonitorSheet(
           r.context,
           host: r.host,
-          getLease: () => null,
           initialTelemetry: const ServerTelemetry(
             osName: 'Debian Linux',
             uptimeLabel: '12d 4h',
             loadAverage: '0.24, 0.31, 0.28',
+            loadHistory: [
+              .09,
+              .1,
+              .11,
+              .14,
+              .11,
+              .15,
+              .16,
+              .15,
+              .20,
+              .34,
+              .29,
+              .24,
+              .19,
+              .22,
+              .20,
+              .15,
+              .16,
+              .14,
+              .18,
+              .31,
+              .26,
+              .29,
+              .24,
+              .14,
+              .13,
+              .14,
+              .17,
+              .31,
+              .45,
+              .40,
+              .38,
+              .33,
+              .30,
+              .24,
+              .22,
+              .25,
+              .21,
+              .24,
+            ],
             cpuPercent: 21,
             cpuHistory: [10, 15, 13, 24, 21],
             coresLabel: '8 cores',
@@ -454,13 +513,20 @@ void _pageReviewTests() {
         showServerMonitorSheet(
           r.context,
           host: r.host,
-          getLease: () => null,
-          onReconnect: () {},
+          connections: HostConnections(
+            store: _UnavailableStore([r.host]),
+            prompt: <T>(show) => show(),
+          ),
         ),
       );
       await r.check('36-监控离线', find.text('重连'));
     });
 
+    review('direct session launch and resume', _reviewQuickLaunch);
+    review('host and file action shortcuts', _reviewShortcuts);
+    review('mixed workspace', _reviewMixedWorkspace);
+    review('mixed workspace transfer guard', _reviewActiveTransfer);
+    review('new session picks another host', _reviewCrossHost);
     review('file manager and preview', _reviewFilePages);
     review('long document and directory position', _reviewLongDocument);
     review('narrow English file preview', (r) async {
@@ -479,7 +545,7 @@ void _pageReviewTests() {
           host: r.host,
           lease: null,
           backendOverride: backend,
-          onBackToTerminal: () {},
+          onBack: () {},
           onFollowLog: (_) {},
         ),
         locale: const Locale('en'),
@@ -537,7 +603,7 @@ Future<void> _reviewFilePages(_PageReview r) async {
       host: r.host,
       lease: null,
       backendOverride: backend,
-      onBackToTerminal: () {},
+      onBack: () {},
       onFollowLog: (path) => unawaited(
         openLogTail(
           r.context,
@@ -715,7 +781,7 @@ Future<void> _reviewAsyncPages(_PageReview r) async {
           key: UniqueKey(),
           host: r.host,
           lease: null,
-          onBackToTerminal: () {},
+          onBack: () {},
           isConnecting: connecting,
           backendOverride: backend,
           onReconnect: () => reconnects++,
@@ -778,7 +844,7 @@ Future<void> _reviewAsyncPages(_PageReview r) async {
         Expanded(
           child: TerminalPane(
             host: r.host,
-            store: _HostStore([r.host]),
+            connections: _TestConnections(lease, _HostStore([r.host])),
             settingsController: r.settings,
             tmuxSession: null,
             isVisible: true,
@@ -788,11 +854,6 @@ Future<void> _reviewAsyncPages(_PageReview r) async {
               connection.value = value;
             },
             onCloseTab: () {},
-            prompt: <T>(show) => show(),
-            findLiveLease: (_) => lease,
-            readSessionCredentials: (_) => null,
-            saveSessionCredentials: (_, _) {},
-            clearSessionCredentials: () {},
           ),
         ),
       ],
@@ -820,8 +881,8 @@ Future<void> _reviewAsyncPages(_PageReview r) async {
   );
   await r.check('62-已连接终端', find.byType(TerminalView));
   expect(status, TerminalPaneStatus.connected);
-  await r.label('CTRL');
-  await r.text('79-快捷键', 'CTRL');
+  await r.label('Ctrl');
+  await r.text('79-快捷键', 'Ctrl');
   r.settings.setShowExtraKeys(false);
   await r.check('80-隐藏快捷键', find.byType(TerminalView));
   expect(find.byType(ExtraKeysBar), findsNothing);
@@ -896,7 +957,7 @@ Future<void> _reviewRecoveryPages(_PageReview r) async {
       host: r.host,
       lease: null,
       backendOverride: backend,
-      onBackToTerminal: () {},
+      onBack: () {},
     ),
   );
   await r.label('icon.png');
@@ -943,7 +1004,7 @@ Future<void> _reviewLongDocument(_PageReview r) async {
     SftpPane(
       host: r.host,
       lease: null,
-      onBackToTerminal: () {},
+      onBack: () {},
       backendOverride: backend,
     ),
   );

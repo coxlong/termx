@@ -11,9 +11,8 @@ class SwipeableHostRow extends StatefulWidget {
     super.key,
     required this.isSwiped,
     required this.onSwipeChanged,
-    required this.onOpenMonitor,
-    required this.onOpenSftp,
-    this.onOpenMore,
+    required this.onAction,
+    this.isSession = false,
     required this.leftContent,
     required this.rightContent,
     this.onTapRow,
@@ -25,9 +24,8 @@ class SwipeableHostRow extends StatefulWidget {
 
   final bool isSwiped;
   final ValueChanged<bool> onSwipeChanged;
-  final VoidCallback onOpenMonitor;
-  final VoidCallback onOpenSftp;
-  final VoidCallback? onOpenMore;
+  final VoidCallback onAction;
+  final bool isSession;
   final Widget leftContent;
   final Widget rightContent;
   final VoidCallback? onTapRow;
@@ -133,6 +131,12 @@ class _SwipeableHostRowState extends State<SwipeableHostRow>
   void _onDragEnd(DragEndDetails details) {
     if (_edgeBlocked || !_dragging) return;
     _dragging = false;
+    if (widget.isSession && _dragDx < -MediaQuery.sizeOf(context).width * .5) {
+      _animateTo(0);
+      widget.onSwipeChanged(false);
+      widget.onAction();
+      return;
+    }
     final vx = details.velocity.pixelsPerSecond.dx;
     final fastOpen = vx < -320;
     final fastClose = vx > 320;
@@ -164,10 +168,9 @@ class _SwipeableHostRowState extends State<SwipeableHostRow>
 
     return Semantics(
       customSemanticsActions: <CustomSemanticsAction, VoidCallback>{
-        CustomSemanticsAction(label: l10n.serverMonitor): widget.onOpenMonitor,
-        CustomSemanticsAction(label: l10n.fileManager): widget.onOpenSftp,
-        if (widget.onOpenMore != null)
-          CustomSemanticsAction(label: l10n.swipeMore): widget.onOpenMore!,
+        CustomSemanticsAction(
+          label: widget.isSession ? l10n.closeTab : l10n.serverMonitor,
+        ): widget.onAction,
       },
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -212,18 +215,22 @@ class _SwipeableHostRowState extends State<SwipeableHostRow>
                         ? null
                         : widget.onLongPressRow,
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        minHeight: TermxSizes.hostRow,
+                      constraints: BoxConstraints(
+                        minHeight: widget.isSession ? 44 : TermxSizes.hostRow,
                       ),
                       child: Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 6, 2, 6),
+                        padding: widget.isSession
+                            ? EdgeInsets.zero
+                            : const EdgeInsets.fromLTRB(11, 6, 2, 6),
                         child: Row(
                           children: [
                             Expanded(
                               child: Transform.translate(
                                 offset: Offset(leftShift, 0),
                                 child: Padding(
-                                  padding: EdgeInsets.only(right: 82 * p),
+                                  padding: EdgeInsets.only(
+                                    right: widget.isSession ? 64 * p : 0,
+                                  ),
                                   child: widget.leftContent,
                                 ),
                               ),
@@ -268,80 +275,40 @@ class _SwipeableHostRowState extends State<SwipeableHostRow>
                           opacity: trayOpacity,
                           child: Transform.translate(
                             offset: Offset(trayShift, 0),
-                            child: Container(
-                              padding: const EdgeInsets.fromLTRB(
-                                TermxSpacing.s5,
-                                0,
-                                TermxSpacing.s3,
-                                0,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
                               ),
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.centerLeft,
-                                  end: Alignment.centerRight,
-                                  colors: [
-                                    palette.card.withValues(alpha: 0),
-                                    palette.card,
-                                    palette.card,
-                                  ],
-                                  stops: const [0.0, 0.14, 1.0],
-                                ),
-                              ),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Transform.scale(
-                                      scale: tileScale,
-                                      child: _SwipeActionTile(
-                                        icon: Icons.monitor_heart_outlined,
-                                        label: l10n.swipeMonitor,
-                                        background: palette.chipBg,
-                                        foreground: palette.ink2,
-                                        onTap: () {
-                                          widget.onSwipeChanged(false);
-                                          _animateTo(0);
-                                          widget.onOpenMonitor();
-                                        },
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: TermxSpacing.s15),
-                                  Expanded(
-                                    child: Transform.scale(
-                                      scale: tileScale,
-                                      child: _SwipeActionTile(
-                                        icon: Icons.folder_outlined,
-                                        label: l10n.swipeFiles,
-                                        background: palette.chipBg,
-                                        foreground: palette.ink2,
-                                        onTap: () {
-                                          widget.onSwipeChanged(false);
-                                          _animateTo(0);
-                                          widget.onOpenSftp();
-                                        },
-                                      ),
-                                    ),
-                                  ),
-                                  if (widget.onOpenMore != null) ...[
-                                    const SizedBox(width: TermxSpacing.s15),
-                                    Expanded(
-                                      child: Transform.scale(
-                                        scale: tileScale,
-                                        child: _SwipeActionTile(
-                                          icon: Icons.more_horiz_rounded,
-                                          label: l10n.swipeMore,
-                                          background: palette.chipBg,
-                                          foreground: palette.ink2,
-                                          onTap: () {
-                                            widget.onSwipeChanged(false);
-                                            _animateTo(0);
-                                            widget.onOpenMore!();
-                                          },
+                              child: Transform.scale(
+                                scale: tileScale,
+                                child: Material(
+                                  color: widget.isSession
+                                      ? palette.dangerSoft
+                                      : palette.accentSoft,
+                                  borderRadius: TermxRadius.brSm,
+                                  clipBehavior: Clip.antiAlias,
+                                  child: InkWell(
+                                    onTap: () {
+                                      widget.onSwipeChanged(false);
+                                      _animateTo(0);
+                                      widget.onAction();
+                                    },
+                                    child: Center(
+                                      child: Text(
+                                        widget.isSession
+                                            ? l10n.close
+                                            : l10n.swipeMonitor,
+                                        style: TermxTypography.sub(
+                                          widget.isSession
+                                              ? palette.danger
+                                              : palette.accent,
+                                          weight: FontWeight.w600,
                                         ),
                                       ),
                                     ),
-                                  ],
-                                ],
+                                  ),
+                                ),
                               ),
                             ),
                           ),
@@ -352,59 +319,6 @@ class _SwipeableHostRowState extends State<SwipeableHostRow>
                 ],
               );
             },
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SwipeActionTile extends StatelessWidget {
-  const _SwipeActionTile({
-    required this.icon,
-    required this.label,
-    required this.background,
-    required this.foreground,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final Color background;
-  final Color foreground;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return TermxPressable(
-      pressedScale: 0.92,
-      child: Material(
-        color: background,
-        borderRadius: TermxRadius.brSm,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () {
-            TermxFeedback.tap(context);
-            onTap();
-          },
-          child: SizedBox(
-            height: TermxSizes.row,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(icon, size: TermxSizes.iconSm, color: foreground),
-                const SizedBox(height: TermxSpacing.s1),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TermxTypography.meta(
-                    foreground,
-                    weight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
           ),
         ),
       ),

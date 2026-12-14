@@ -28,8 +28,8 @@ abstract final class TermxSpacing {
   static const double safeEdge = 28;
 
   /// Home host-row swipe reveal travel & tray width.
-  static const double rowSwipeWidth = 176;
-  static const double rowActionsWidth = 192;
+  static const double rowSwipeWidth = 84;
+  static const double rowActionsWidth = 90;
 
   static const EdgeInsets cardPadding = EdgeInsets.all(cardP);
   static const EdgeInsets compactCardPadding = EdgeInsets.all(s35);
@@ -54,8 +54,8 @@ abstract final class TermxRadius {
   static const double xs = 7;
   static const double sm = 10;
   static const double md = 12;
-  static const double lg = 16;
-  static const double sheet = 26;
+  static const double lg = 13;
+  static const double sheet = 21;
   static const double pill = 999;
 
   static const BorderRadius brXs = BorderRadius.all(Radius.circular(xs));
@@ -80,8 +80,8 @@ abstract final class TermxSizes {
   static const double cta = 48;
   static const double extraKeysBar = 48;
   static const double bar = 50;
-  static const double fileRow = 54;
-  static const double hostRow = 64;
+  static const double fileRow = 64;
+  static const double hostRow = 74;
 
   // Component geometry
   static const double touchMin = 36;
@@ -168,7 +168,12 @@ abstract final class TermxTypography {
   static const double lhBody = 1.42;
   static const double lhProse = 1.56;
 
-  static const sansFallback = ['Noto Sans SC', 'PingFang SC', 'sans-serif'];
+  static const sansFallback = [
+    'Geist',
+    'Noto Sans SC',
+    'PingFang SC',
+    'sans-serif',
+  ];
 
   static const String monoPrimary = 'JetBrainsMono';
 

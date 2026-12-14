@@ -6,6 +6,7 @@ import 'package:xterm3/xterm.dart'
     show TerminalProgressReport, TerminalProgressState;
 
 import 'connection_credentials.dart';
+import 'host_connections.dart';
 import 'host_store.dart';
 import 'key_vault.dart';
 import 'l10n/termx_l10n.dart';
@@ -13,8 +14,7 @@ import 'monitor/server_monitor_sheet.dart';
 import 'platform/terminal_platform.dart';
 import 'settings_sheet.dart';
 import 'settings_store.dart';
-import 'sftp/log_page.dart';
-import 'sftp/sftp_pane.dart';
+import 'sftp/file_session.dart';
 import 'ssh_connection.dart';
 import 'terminal/terminal_overlays.dart';
 import 'terminal/terminal_pane.dart';
@@ -24,8 +24,8 @@ import 'theme/terminal_palettes.dart';
 import 'theme/termx_theme.dart';
 import 'tmux_session_dialog.dart';
 import 'ui/common_widgets.dart';
-
-enum _WorkspacePane { term, sftp }
+import 'ui/session_launcher.dart';
+import 'ui/line_icon.dart';
 
 /// Session details displayed in the workspace.
 class WorkspaceTabSnapshot {
@@ -36,9 +36,13 @@ class WorkspaceTabSnapshot {
     required this.isActive,
     required this.isConnected,
     required this.isConnecting,
-    required this.latestLine,
-    this.remoteTitle,
+    required this.sessionLabel,
+    required this.kindLabel,
+    this.isFile = false,
+    this.hasDraft = false,
   });
+  final String kindLabel;
+  final bool hasDraft;
 
   final String tabId;
   final HostProfile host;
@@ -46,10 +50,8 @@ class WorkspaceTabSnapshot {
   final bool isActive;
   final bool isConnected;
   final bool isConnecting;
-  final String latestLine;
-  final String? remoteTitle;
-
-  String get sessionLabel => remoteTitle ?? tmuxSession ?? 'SSH';
+  final String sessionLabel;
+  final bool isFile;
 }
 
 class TerminalWorkspace extends StatefulWidget {
@@ -61,8 +63,11 @@ class TerminalWorkspace extends StatefulWidget {
     required this.onShowHosts,
     this.isVisible = true,
     this.onTabsChanged,
-    this.onHostConnected,
+    this.onShowWorkspace,
     this.onAddHost,
+    this.onQuickConnect,
+    this.onHostConnected,
+    this.connections,
     this.keyVault,
     this.vaultKeyCount,
     this.onVaultChanged,
@@ -75,8 +80,11 @@ class TerminalWorkspace extends StatefulWidget {
   final VoidCallback onShowHosts;
   final bool isVisible;
   final VoidCallback? onTabsChanged;
-  final void Function(HostProfile host)? onHostConnected;
+  final VoidCallback? onShowWorkspace;
   final VoidCallback? onAddHost;
+  final VoidCallback? onQuickConnect;
+  final void Function(HostProfile host)? onHostConnected;
+  final HostConnections? connections;
   final KeyVault? keyVault;
   final int? vaultKeyCount;
   final VoidCallback? onVaultChanged;
@@ -86,8 +94,30 @@ class TerminalWorkspace extends StatefulWidget {
   State<TerminalWorkspace> createState() => TerminalWorkspaceState();
 }
 
-class _TerminalTab {
-  _TerminalTab(this.host, this.tmuxSession) : id = HostProfile.newId();
+class _WorkspaceTab {
+  _WorkspaceTab(
+    this.host,
+    this.tmuxSession, {
+    this.isFile = false,
+    this.initialDirectory,
+    this.fromHome = false,
+    this.focusOnConnect = false,
+    this.number = 1,
+  }) : id = HostProfile.newId();
+  final bool isFile;
+  final String? initialDirectory;
+  final bool fromHome;
+  final bool focusOnConnect;
+  final int number;
+  String get shortName => number == 1 ? type : '$type $number';
+  String? directory;
+  final files = GlobalKey<FileSessionState>();
+  String? returnTo;
+  String get type => isFile
+      ? 'SFTP'
+      : tmuxSession == null
+      ? 'SSH'
+      : 'tmux';
 
   final String id;
   HostProfile host;
@@ -98,7 +128,13 @@ class _TerminalTab {
   ({bool running, int? exitCode})? shellCommand;
   DateTime? lastTaskAlert;
 
-  String get sessionLabel => remoteTitle ?? tmuxSession ?? 'SSH';
+  String get sessionLabel => isFile
+      ? directory ?? shortName
+      : tmuxSession ??
+            remoteTitle ??
+            pane.currentState?.reportedDirectory ??
+            shortName;
+  bool get hasDraft => files.currentState?.guard.hasDraft?.call() == true;
 }
 
 class _SafeDragTracker {
@@ -126,21 +162,12 @@ class _SafeDragTracker {
   }
 
   /// Returns `true` if horizontal drag is locked and updated.
-  bool move(
-    int id,
-    Offset pos, {
-    required bool requireRightOnly,
-    double lockThreshold = 14,
-  }) {
+  bool move(int id, Offset pos, {double lockThreshold = 14}) {
     if (!tracking || pointerId != id) return false;
     final nextDx = pos.dx - startX;
     final nextDy = pos.dy - startY;
     if (!locked) {
       if (nextDy.abs() > 14 && nextDy.abs() > nextDx.abs()) {
-        reset();
-        return false;
-      }
-      if (requireRightOnly && nextDx < 0) {
         reset();
         return false;
       }
@@ -160,51 +187,44 @@ class _SafeDragTracker {
   }
 }
 
-class TerminalWorkspaceState extends State<TerminalWorkspace>
-    with SingleTickerProviderStateMixin {
-  final _tabs = <_TerminalTab>[];
-  final _hostCredentials =
-      <String, ({HostProfile host, ConnectionCredentials credentials})>{};
-  final _pendingPrivateKeys = <String, ({HostProfile host, String pem})>{};
-  final _filePanes = <String, GlobalKey<SftpPaneState>>{};
-  final _sftpLeaseByHost = <String, SshClientLease>{};
+class TerminalWorkspaceState extends State<TerminalWorkspace> {
+  final _tabs = <_WorkspaceTab>[];
+  // Swipes use creation order. Closing and resuming use most recent activity.
+  final _recent = <_WorkspaceTab>[];
+  late final _connections =
+      widget.connections ??
+      HostConnections(
+        store: widget.store,
+        keyVault: widget.keyVault,
+        prompt: _prompt,
+      );
   final _termDrag = _SafeDragTracker();
-  final _sftpDrag = _SafeDragTracker();
   final _activeTermPointers = <int>{};
   final _taskProgress =
-      <_TerminalTab, ({TerminalProgressReport report, DateTime startedAt})>{};
+      <_WorkspaceTab, ({TerminalProgressReport report, DateTime startedAt})>{};
   Timer? _progressUpdate;
   Timer? _progressRefresh;
   bool _progressPosted = false;
-  ({String tabId, String path, Object requestId})? _sftpDirectory;
-
-  _TerminalTab? _active;
-  String? _pendingMonitorTabId;
+  _WorkspaceTab? _active;
   Future<void> _pendingPrompt = Future.value();
 
-  late final AnimationController _sftpSlide = AnimationController(
-    vsync: this,
-    value: 0,
-    duration: TermxMotion.page,
-  );
-  _WorkspacePane _pane = _WorkspacePane.term;
-
-  /// Handles Android/system Back inside the workspace before exiting to Home.
   bool handleBack() {
-    if (_pane == _WorkspacePane.sftp) {
-      if (_filePanes[_active?.host.id]?.currentState
-              ?.backInDirectoryHistory() ==
-          true) {
-        return true;
-      }
-      _setPane(_WorkspacePane.term);
+    final active = _active;
+    if (active == null || !active.isFile) return false;
+    if (active.files.currentState?.handleBack() == true) return true;
+    if (active.returnTo case final id? when hasTab(id)) {
+      openTabById(id);
       return true;
     }
     return false;
   }
 
+  void _backFromFiles() {
+    if (!handleBack()) widget.onShowHosts();
+  }
+
   List<WorkspaceTabSnapshot> get tabSnapshots => [
-    for (final tab in _tabs)
+    for (final tab in _recent)
       WorkspaceTabSnapshot(
         tabId: tab.id,
         host: tab.host,
@@ -214,8 +234,10 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
         isConnecting:
             tab.status == TerminalPaneStatus.connecting ||
             tab.status == TerminalPaneStatus.preparing,
-        latestLine: tab.pane.currentState?.latestOutput ?? tab.host.address,
-        remoteTitle: tab.remoteTitle,
+        isFile: tab.isFile,
+        sessionLabel: tab.sessionLabel,
+        kindLabel: tab.shortName,
+        hasDraft: tab.hasDraft,
       ),
   ];
 
@@ -232,10 +254,15 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
 
   void updateHost(HostProfile updated) {
     var changed = false;
-    for (final tab in _tabs) {
+    for (final tab in _tabs.toList()) {
       if (tab.host.id != updated.id) continue;
       if (!tab.host.hasSameConnectionAs(updated)) {
         clearHostCredentials(updated.id);
+        if (tab.isFile) {
+          // Never display a previous server's document under a changed address.
+          _close(tab);
+          continue;
+        }
         tab.pane.currentState?.invalidateConnection();
         tab.status = TerminalPaneStatus.disconnected;
       }
@@ -251,8 +278,13 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
   }
 
   void invalidateEndpoint(String endpoint) {
-    for (final tab in _tabs) {
+    for (final tab in _tabs.toList()) {
       if (tab.host.endpoint.toLowerCase() != endpoint.toLowerCase()) continue;
+      clearHostCredentials(tab.host.id);
+      if (tab.isFile) {
+        _close(tab);
+        continue;
+      }
       tab.pane.currentState?.invalidateConnection();
       tab.status = TerminalPaneStatus.disconnected;
     }
@@ -262,76 +294,53 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
     }
   }
 
-  void clearHostCredentials(String hostId) {
-    _hostCredentials.remove(hostId);
-    _pendingPrivateKeys.remove(hostId);
-  }
-
+  bool hasCredentials(String hostId) => _connections.hasCredentials(hostId);
+  void clearHostCredentials(String hostId) => _connections.clear(hostId);
   void primeHostCredentials(
     HostProfile host,
     ConnectionCredentials credentials,
-  ) {
-    _hostCredentials[host.id] = (host: host, credentials: credentials);
-  }
+  ) => _connections.prime(host, credentials);
+  void primeHostPendingPrivateKey(HostProfile host, String pem) =>
+      _connections.primeKey(host, pem);
 
-  void primeHostPendingPrivateKey(HostProfile host, String pem) {
-    _pendingPrivateKeys[host.id] = (host: host, pem: pem);
-  }
-
-  String? _consumePendingPrivateKey(HostProfile host) {
-    final saved = _pendingPrivateKeys.remove(host.id);
-    return saved != null && saved.host.hasSameConnectionAs(host)
-        ? saved.pem
-        : null;
-  }
-
-  ConnectionCredentials? _readSessionCredentials(HostProfile host) {
-    final saved = _hostCredentials[host.id];
-    return saved != null && saved.host.hasSameConnectionAs(host)
-        ? saved.credentials
-        : null;
+  Future<bool> confirmHostChange(
+    HostProfile host, {
+    bool endpoint = false,
+  }) async {
+    for (final tab in _tabs.toList()) {
+      if (endpoint
+          ? tab.host.endpoint.toLowerCase() != host.endpoint.toLowerCase()
+          : tab.host.id != host.id) {
+        continue;
+      }
+      if (!await _canClose(tab)) return false;
+    }
+    return true;
   }
 
   void closeHostTabs(String hostId) {
-    _hostCredentials.remove(hostId);
-    _pendingPrivateKeys.remove(hostId);
-    _filePanes.remove(hostId);
-    _sftpLeaseByHost.remove(hostId);
-    final hadTabs = _tabs.any((tab) => tab.host.id == hostId);
-    if (!hadTabs) return;
-    final activeRemoved = _active?.host.id == hostId;
-    _tabs.removeWhere((tab) => tab.host.id == hostId);
-    _taskProgress.removeWhere((tab, _) => tab.host.id == hostId);
-    _scheduleTaskProgress();
-    if (activeRemoved && _pane == _WorkspacePane.sftp) {
-      _setPane(_WorkspacePane.term, animate: false);
-    }
-    if (_tabs.isEmpty) {
-      _setPane(_WorkspacePane.term, animate: false);
-      setState(() => _active = null);
-      _notifyTabsChanged();
-      widget.onShowHosts();
-    } else {
-      _select(activeRemoved ? _tabs.first : _active!);
-      _notifyTabsChanged();
+    clearHostCredentials(hostId);
+    for (final tab in _tabs.where((tab) => tab.host.id == hostId).toList()) {
+      _close(tab);
     }
   }
 
   @override
   void dispose() {
+    _tabRevision.dispose();
     _progressUpdate?.cancel();
     _progressRefresh?.cancel();
     if (_progressPosted) unawaited(TerminalPlatform.clearProgress());
-    _sftpSlide.dispose();
-    _hostCredentials.clear();
-    _pendingPrivateKeys.clear();
-    _sftpLeaseByHost.clear();
     super.dispose();
   }
 
-  void _notifyTabsChanged() => widget.onTabsChanged?.call();
+  final _tabRevision = ValueNotifier(0);
+  void _notifyTabsChanged() {
+    _tabRevision.value++;
+    widget.onTabsChanged?.call();
+  }
 
-  void _onTaskProgress(_TerminalTab tab, TerminalProgressReport report) {
+  void _onTaskProgress(_WorkspaceTab tab, TerminalProgressReport report) {
     if (!_tabs.contains(tab) ||
         !tab.host.remoteNotifications ||
         tab.status != TerminalPaneStatus.connected) {
@@ -392,7 +401,7 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
     );
   }
 
-  void _onTaskAlert(_TerminalTab tab, String title, String body) {
+  void _onTaskAlert(_WorkspaceTab tab, String title, String body) {
     if (!_tabs.contains(tab) ||
         !tab.host.remoteNotifications ||
         tab.status != TerminalPaneStatus.connected ||
@@ -416,92 +425,86 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
   }
 
   void openHost(HostProfile host) {
-    _pendingMonitorTabId = null;
-    _setPane(_WorkspacePane.term, animate: false);
-    _open(
-      host,
-      host.useTmuxByDefault ? host.effectiveTmuxSession : null,
-      reuseSshTab: true,
-    );
+    final terminal = _recent
+        .where((t) => !t.isFile && _sameHost(host, t.host))
+        .firstOrNull;
+    if (terminal != null) {
+      _select(terminal);
+    } else {
+      _open(host, host.useTmuxByDefault ? host.effectiveTmuxSession : null);
+    }
   }
 
   void openTabById(String tabId) {
-    _pendingMonitorTabId = null;
-    final tab = _tabs.where((t) => t.id == tabId).firstOrNull;
-    if (tab == null) return;
-    _setPane(_WorkspacePane.term, animate: false);
-    _select(tab);
+    final tab = _tab(tabId);
+    if (tab != null) _select(tab);
   }
 
-  bool hasTab(String tabId) => _tabs.any((tab) => tab.id == tabId);
-
-  void openHostSession(HostProfile host, String? tmuxSession) {
-    _pendingMonitorTabId = null;
-    _setPane(_WorkspacePane.term, animate: false);
-    _open(host, tmuxSession, reuseSshTab: tmuxSession == null);
-  }
+  _WorkspaceTab? _tab(String id) => _tabs.where((t) => t.id == id).firstOrNull;
+  bool hasTab(String tabId) => _tab(tabId) != null;
 
   void openHostMonitor(HostProfile host) {
-    _setPane(_WorkspacePane.term, animate: false);
-    final existing =
-        _tabs
-            .where(
-              (t) =>
-                  _sameHost(t.host, host) &&
-                  t.status == TerminalPaneStatus.connected,
-            )
-            .firstOrNull ??
-        _tabs.where((t) => _sameHost(t.host, host)).firstOrNull;
-    final _TerminalTab target;
-    if (existing != null) {
-      _select(existing);
-      target = existing;
-      if (existing.status == TerminalPaneStatus.disconnected) {
-        existing.pane.currentState?.reconnect();
-      }
-    } else {
-      target = _open(
-        host,
-        host.useTmuxByDefault ? host.effectiveTmuxSession : null,
-        reuseSshTab: true,
-      );
-    }
-    if (target.status == TerminalPaneStatus.connected) {
-      _pendingMonitorTabId = null;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _openMonitorSheet();
-      });
-    } else {
-      // Wait until connection + credentials/fingerprint prompts complete.
-      _pendingMonitorTabId = target.id;
-    }
+    _active?.pane.currentState?.closeSoftKeyboard();
+    unawaited(
+      showServerMonitorSheet(
+        context,
+        host: host,
+        connections: _connections,
+        brightnessOverride: _sheetBrightness,
+      ),
+    );
   }
 
-  void openHostSftp(HostProfile host) {
-    _pendingMonitorTabId = null;
-    final existing =
-        _tabs
-            .where(
-              (t) =>
-                  _sameHost(t.host, host) &&
-                  t.status == TerminalPaneStatus.connected,
-            )
-            .firstOrNull ??
-        _tabs.where((t) => _sameHost(t.host, host)).firstOrNull;
-    if (existing != null) {
-      _select(existing);
-      if (existing.status == TerminalPaneStatus.disconnected) {
-        existing.pane.currentState?.reconnect();
-      }
-    } else {
-      _open(
-        host,
-        host.useTmuxByDefault ? host.effectiveTmuxSession : null,
-        reuseSshTab: true,
-      );
+  int _nextNumber(HostProfile host, {required bool files}) {
+    final used = {
+      for (final tab in _tabs)
+        if (_sameHost(host, tab.host) &&
+            tab.isFile == files &&
+            tab.tmuxSession == null)
+          tab.number,
+    };
+    var number = 1;
+    while (used.contains(number)) {
+      number++;
     }
-    _setPane(_WorkspacePane.sftp);
+    return number;
   }
+
+  void openHostSftp(
+    HostProfile host, {
+    bool create = false,
+    bool fromTerminal = false,
+  }) {
+    final active = _active;
+    final source =
+        active != null &&
+            _sameHost(active.host, host) &&
+            (fromTerminal || create && widget.isVisible)
+        ? active
+        : null;
+    final existing = _recent
+        .where((tab) => tab.isFile && _sameHost(tab.host, host))
+        .firstOrNull;
+    final tab = !create && existing != null
+        ? existing
+        : _WorkspaceTab(
+            host,
+            null,
+            isFile: true,
+            number: _nextNumber(host, files: true),
+            fromHome: !widget.isVisible,
+            initialDirectory:
+                source?.directory ??
+                source?.pane.currentState?.reportedDirectory,
+          );
+    if (!_tabs.contains(tab)) _tabs.add(tab);
+    _select(tab, returnTo: source?.isFile == false ? source?.id : null);
+  }
+
+  Brightness? get _sheetBrightness =>
+      widget.isVisible && _active?.isFile == false
+      ? _terminalSheetBrightness()
+      : null;
 
   Brightness _terminalSheetBrightness() => widget
       .settingsController
@@ -509,128 +512,186 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
       .terminalPalette
       .resolvedBrightness(Theme.of(context).brightness);
 
-  Future<void> openNewSessionForHost(
-    HostProfile host, {
-    bool returnToHostsOnCancel = false,
-  }) async {
-    final sameHost = _tabs.where((tab) => _sameHost(tab.host, host));
-    final localNames = sameHost.map((tab) => tab.tmuxSession).nonNulls.toSet();
-    final connection = _findLiveConnection(host);
-    final selection = await _prompt(() {
-      if (!mounted || !_isCurrentHost(host)) {
-        return Future<TmuxSessionSelection?>.value();
-      }
-      return showTmuxSessionSheet(
+  Future<void> showLauncher() async {
+    _active?.pane.currentState?.closeSoftKeyboard();
+    FocusManager.instance.primaryFocus?.unfocus();
+    final result = await _prompt<Object>(() {
+      final hosts = [...widget.hosts]
+        ..sort((a, b) {
+          if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
+          return (b.lastConnectedAt?.microsecondsSinceEpoch ?? 0).compareTo(
+            a.lastConnectedAt?.microsecondsSinceEpoch ?? 0,
+          );
+        });
+      final ordered = <String, HostProfile>{
+        for (final tab in _recent) tab.host.id: tab.host,
+        for (final host in hosts) host.id: host,
+      };
+      return showTermxSheet<Object>(
         context,
-        hostLabel: '${host.name} · ${host.address}',
-        useTmux: host.useTmuxByDefault,
-        localNames: localNames,
-        baseSessionName: host.effectiveTmuxSession,
-        loadSessions: connection?.listTmuxSessions,
-        onKillSession: connection?.killTmuxSession,
-        brightnessOverride: widget.isVisible
-            ? _terminalSheetBrightness()
-            : null,
+        floating: true,
+        brightnessOverride: _sheetBrightness,
+        builder: (_) => SessionLauncher(
+          hosts: ordered.values.toList(),
+          currentId: widget.isVisible ? _active?.host.id : null,
+          shortcuts: {
+            if (widget.onAddHost != null) LauncherShortcut.addHost,
+            if (widget.onQuickConnect != null) LauncherShortcut.quickConnect,
+          },
+        ),
       );
     });
     if (!mounted) return;
-    if (selection != null && _isCurrentHost(host)) {
-      _setPane(_WorkspacePane.term, animate: false);
-      _open(host, selection.name);
-    } else if (_tabs.isEmpty || returnToHostsOnCancel) {
-      widget.onShowHosts();
+    switch (result) {
+      case LauncherShortcut.addHost:
+        widget.onAddHost?.call();
+      case LauncherShortcut.quickConnect:
+        widget.onQuickConnect?.call();
+      case SessionTarget choice:
+        await launch(choice.host, choice.kind);
     }
   }
 
-  SshClientLease? _stableSftpLeaseFor(HostProfile host, _TerminalTab active) {
-    final cached = _sftpLeaseByHost[host.id];
-    if (cached != null && cached.isAlive && cached.target == host.sshTarget) {
-      return cached;
+  Future<void> launch(HostProfile host, SessionKind kind) async {
+    if (!_isCurrentHost(host)) return;
+    _active?.pane.currentState?.closeSoftKeyboard();
+    switch (kind) {
+      case SessionKind.ssh:
+        _open(host, null, focusOnConnect: true);
+      case SessionKind.sftp:
+        openHostSftp(host, create: true);
+      case SessionKind.tmux:
+        final name = await _prompt<String>(() {
+          final connection = _findLiveConnection(host);
+          return showTmuxSessionSheet(
+            context,
+            hostLabel: host.name,
+            brightnessOverride: _sheetBrightness,
+            localNames: _tabs
+                .where((t) => _sameHost(t.host, host))
+                .map((t) => t.tmuxSession)
+                .nonNulls
+                .toSet(),
+            baseSessionName: host.effectiveTmuxSession,
+            loadSessions: connection?.listTmuxSessions,
+            onKillSession: connection?.killTmuxSession,
+          );
+        });
+        if (!mounted || name == null || !_isCurrentHost(host)) return;
+        _open(host, name, focusOnConnect: true);
     }
-    final live = _findLiveConnection(host, preferred: active)?.lease;
-    if (live != null && live.isAlive) {
-      _sftpLeaseByHost[host.id] = live;
-    } else {
-      _sftpLeaseByHost.remove(host.id);
-    }
-    return live;
+    if (!widget.isVisible) widget.onShowWorkspace?.call();
   }
 
   SshConnection? _findLiveConnection(
     HostProfile host, {
-    _TerminalTab? preferred,
+    _WorkspaceTab? preferred,
   }) {
-    for (final tab in [?preferred, ..._tabs]) {
+    for (final tab in [?preferred, ..._recent]) {
       if (!_sameHost(tab.host, host) || !tab.host.hasSameConnectionAs(host)) {
         continue;
       }
-      final connection = tab.pane.currentState?.connectedConnection;
+      final connection = tab.isFile
+          ? tab.files.currentState?.connectedConnection
+          : tab.pane.currentState?.connectedConnection;
       if (connection?.lease?.target == host.sshTarget) return connection;
     }
     return null;
   }
 
-  _TerminalTab _open(
+  void _open(
     HostProfile host,
     String? tmuxSession, {
-    bool reuseSshTab = false,
+    bool focusOnConnect = false,
   }) {
-    if (tmuxSession != null || reuseSshTab) {
-      final matches = _tabs
+    if (tmuxSession != null) {
+      final existing = _tabs
           .where((t) => _sameHost(t.host, host) && t.tmuxSession == tmuxSession)
-          .toList();
-      final preferred =
-          matches
-              .where((t) => t.status == TerminalPaneStatus.connected)
-              .firstOrNull ??
-          matches.firstOrNull;
-      if (preferred != null) {
-        _select(preferred);
-        return preferred;
+          .firstOrNull;
+      if (existing != null) {
+        _select(existing);
+        return;
       }
     }
-    final tab = _TerminalTab(host, tmuxSession);
+    final tab = _WorkspaceTab(
+      host,
+      tmuxSession,
+      focusOnConnect: focusOnConnect,
+      number: tmuxSession == null ? _nextNumber(host, files: false) : 1,
+    );
     _tabs.add(tab);
     _select(tab);
-    _notifyTabsChanged();
-    return tab;
   }
 
-  void _select(_TerminalTab tab) {
+  void _select(_WorkspaceTab tab, {String? returnTo}) {
+    if (_active != tab) {
+      _active?.pane.currentState?.closeSoftKeyboard();
+      FocusManager.instance.primaryFocus?.unfocus();
+    }
+    tab.returnTo = returnTo;
+    _recent.remove(tab);
+    _recent.insert(0, tab);
     setState(() => _active = tab);
     _notifyTabsChanged();
   }
 
-  void _close(_TerminalTab tab) {
-    final index = _tabs.indexOf(tab);
-    if (index == -1) return;
-    if (_pendingMonitorTabId == tab.id) _pendingMonitorTabId = null;
-    final wasActive = identical(_active, tab);
-    _tabs.removeAt(index);
-    _taskProgress.remove(tab);
-    _scheduleTaskProgress();
-    final hostStillOpen = _tabs.any((other) => other.host.id == tab.host.id);
-    if (!hostStillOpen) {
-      _hostCredentials.remove(tab.host.id);
-      _pendingPrivateKeys.remove(tab.host.id);
-      _filePanes.remove(tab.host.id);
-      _sftpLeaseByHost.remove(tab.host.id);
-      if (wasActive && _pane == _WorkspacePane.sftp) {
-        _setPane(_WorkspacePane.term, animate: false);
+  Future<bool> _canClose(_WorkspaceTab tab) async {
+    final files = tab.files.currentState;
+    if (files == null) return true;
+    final l10n = context.l10n;
+    if (files.guard.saving?.call() == true) {
+      showTermxToast(context, l10n.sftpTransferBusy);
+      return false;
+    }
+    if (files.guard.hasDraft?.call() == true) {
+      if (!await showTermxConfirmSheet(
+        context,
+        title: l10n.confirmDiscardEditTitle,
+        subtitle: '${tab.host.name} · ${tab.sessionLabel}',
+        confirmLabel: l10n.discard,
+        destructive: true,
+      )) {
+        return false;
       }
     }
+    if (!mounted) return false;
+    if (files.transferring) {
+      return showTermxConfirmSheet(
+        context,
+        title: l10n.cancelTransferAndClose,
+        subtitle: '${tab.host.name} · ${tab.sessionLabel}',
+        confirmLabel: l10n.closeTab,
+        destructive: true,
+      );
+    }
+    return true;
+  }
+
+  Future<void> closeTabById(String id) async {
+    final tab = _tab(id);
+    if (tab != null && await _canClose(tab) && mounted) _close(tab);
+  }
+
+  void _close(_WorkspaceTab tab) {
+    if (!_tabs.remove(tab)) return;
+    _recent.remove(tab);
+    _taskProgress.remove(tab);
+    _scheduleTaskProgress();
+    if (!_tabs.any((t) => _sameHost(t.host, tab.host))) {
+      clearHostCredentials(tab.host.id);
+    }
     if (_tabs.isEmpty) {
-      _setPane(_WorkspacePane.term, animate: false);
       setState(() => _active = null);
       _notifyTabsChanged();
       widget.onShowHosts();
     } else {
-      _select(wasActive ? _tabs[index.clamp(0, _tabs.length - 1)] : _active!);
+      setState(() => _active = _recent.first);
+      _notifyTabsChanged();
     }
   }
 
-  void _onPaneStatusChanged(_TerminalTab tab, TerminalPaneStatus status) {
-    if (tab.status == status) return;
+  void _onPaneStatusChanged(_WorkspaceTab tab, TerminalPaneStatus status) {
+    if (!_tabs.contains(tab) || tab.status == status) return;
     tab.status = status;
     if (status != TerminalPaneStatus.connected) {
       tab.remoteTitle = null;
@@ -640,19 +701,6 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
     }
     if (status == TerminalPaneStatus.connected) {
       widget.onHostConnected?.call(tab.host);
-      if (_pendingMonitorTabId == tab.id &&
-          identical(_active, tab) &&
-          widget.isVisible) {
-        _pendingMonitorTabId = null;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && widget.isVisible && identical(_active, tab)) {
-            _openMonitorSheet();
-          }
-        });
-      }
-    } else if (status == TerminalPaneStatus.disconnected &&
-        _pendingMonitorTabId == tab.id) {
-      _pendingMonitorTabId = null;
     }
     if (mounted) {
       setState(() {});
@@ -661,61 +709,17 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
   }
 
   Future<T?> _prompt<T>(Future<T?> Function() show) {
-    final result = _pendingPrompt.then((_) => show());
+    final result = _pendingPrompt.then<T?>(
+      (_) async => mounted ? await show() : null,
+    );
     _pendingPrompt = result.then<void>((_) {}, onError: (Object _) {});
     return result;
   }
 
-  void _setPane(_WorkspacePane next, {bool animate = true}) {
-    if (next == _WorkspacePane.sftp && _pane != next) {
-      final active = _active;
-      if (active != null) {
-        final terminal = active.pane.currentState;
-        terminal?.closeSoftKeyboard();
-        _filePanes.putIfAbsent(active.host.id, GlobalKey<SftpPaneState>.new);
-        final path = terminal?.reportedDirectory;
-        if (path != null &&
-            (_sftpDirectory?.path != path ||
-                _sftpDirectory?.tabId != active.id)) {
-          _sftpDirectory = (tabId: active.id, path: path, requestId: Object());
-        }
-      }
-    }
-    setState(() => _pane = next);
-    final target = next == _WorkspacePane.sftp ? 1.0 : 0.0;
-    final dur = animate && mounted
-        ? TermxMotion.of(context, TermxMotion.page)
-        : Duration.zero;
-    if (dur == Duration.zero) {
-      _sftpSlide.value = target;
-    } else {
-      _sftpSlide.animateTo(target, duration: dur, curve: TermxMotion.ease);
-    }
-  }
-
-  void _openMonitorSheet() {
-    final active = _active;
-    if (active == null) return;
-    active.pane.currentState?.closeSoftKeyboard();
-    if (_pane != _WorkspacePane.term) _setPane(_WorkspacePane.term);
-    unawaited(
-      showServerMonitorSheet(
-        context,
-        host: active.host,
-        getLease: () =>
-            _findLiveConnection(active.host, preferred: active)?.lease,
-        onReconnect: () => active.pane.currentState?.reconnect(),
-        brightnessOverride: _terminalSheetBrightness(),
-      ),
-    );
-  }
-
-  List<_TerminalTab> _swipeRingFor(_TerminalTab active) => _tabs;
-
-  _TerminalTab? _neighborTab(int direction) {
+  _WorkspaceTab? _neighborTab(int direction) {
     final active = _active;
     if (active == null) return null;
-    final ring = _swipeRingFor(active);
+    final ring = _tabs;
     if (ring.length <= 1) return null;
     final idx = ring.indexOf(active);
     if (idx == -1) return null;
@@ -731,62 +735,54 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
     _select(next);
   }
 
-  Future<void> _openSwitcherSheet() async {
+  Future<void> showSwitcher() async {
     _active?.pane.currentState?.closeSoftKeyboard();
+    FocusManager.instance.primaryFocus?.unfocus();
     await showTermxSheet<void>(
       context,
-      brightnessOverride: _terminalSheetBrightness(),
-      builder: (sheetCtx) => StatefulBuilder(
-        builder: (sheetCtx, setSheetState) => WorkspaceSwitcherSheet(
-          hosts: widget.hosts,
+      floating: true,
+      brightnessOverride: _sheetBrightness,
+      builder: (sheetCtx) => ListenableBuilder(
+        listenable: _tabRevision,
+        builder: (sheetCtx, _) => WorkspaceSwitcherSheet(
           tabs: [
             for (final t in _tabs)
               SwitcherTabItem(
                 tabId: t.id,
                 host: t.host,
                 sessionLabel: t.sessionLabel,
-                isActive: identical(t, _active),
+                type: t.shortName,
+                hasDraft: t.hasDraft,
+                isFile: t.isFile,
+                isActive: t == _active,
                 isConnected: t.status == TerminalPaneStatus.connected,
                 isConnecting:
                     t.status == TerminalPaneStatus.connecting ||
                     t.status == TerminalPaneStatus.preparing,
               ),
           ],
-          onSelectTab: (tabId) {
+          onSelectTab: (id) {
             Navigator.pop(sheetCtx);
-            openTabById(tabId);
+            openTabById(id);
+            if (!widget.isVisible) widget.onShowWorkspace?.call();
           },
-          onCloseTab: (tabId) {
-            final tab = _tabs.where((t) => t.id == tabId).firstOrNull;
-            if (tab == null) return;
-            _close(tab);
+          onCloseTab: (id) async {
+            await closeTabById(id);
+            if (!sheetCtx.mounted) return;
             if (_tabs.isEmpty) {
               Navigator.pop(sheetCtx);
-            } else {
-              setSheetState(() {});
             }
           },
-          onNewSessionForHost: (host) {
+          onNewSession: () {
             Navigator.pop(sheetCtx);
-            unawaited(openNewSessionForHost(host));
+            unawaited(showLauncher());
           },
-          onConnectIdleHost: (host) {
-            Navigator.pop(sheetCtx);
-            openHost(host);
-          },
-          onAddHost: widget.onAddHost == null
-              ? null
-              : () {
-                  Navigator.pop(sheetCtx);
-                  widget.onShowHosts();
-                  widget.onAddHost!();
-                },
         ),
       ),
     );
   }
 
-  Future<void> _killRemoteTmuxSession(_TerminalTab active) async {
+  Future<void> _killRemoteTmuxSession(_WorkspaceTab active) async {
     final l10n = context.l10n;
     final tmux = active.tmuxSession;
     final conn = _findLiveConnection(active.host, preferred: active);
@@ -811,7 +807,7 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
     }
   }
 
-  Future<void> _renameTmuxSession(_TerminalTab active, String newName) async {
+  Future<void> _renameTmuxSession(_WorkspaceTab active, String newName) async {
     final l10n = context.l10n;
     final oldName = active.tmuxSession;
     if (oldName == null || newName == oldName) return;
@@ -838,7 +834,8 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
     final isConnected = active.status == TerminalPaneStatus.connected;
     final result = await showTermxSheet<SessionActionResult>(
       context,
-      brightnessOverride: _terminalSheetBrightness(),
+      brightnessOverride: _sheetBrightness,
+      floating: true,
       builder: (_) => SessionActionsSheet(
         hostName: active.host.name,
         sessionLabel: active.sessionLabel,
@@ -849,7 +846,7 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
     if (result == null || !mounted) return;
     switch (result.kind) {
       case SessionActionKind.closeTab:
-        _close(active);
+        await closeTabById(active.id);
       case SessionActionKind.killRemote:
         await _killRemoteTmuxSession(active);
       case SessionActionKind.rename:
@@ -864,7 +861,9 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
     active.pane.currentState?.closeSoftKeyboard();
     await showTermxSheet<void>(
       context,
-      brightnessOverride: _terminalSheetBrightness(),
+      floating: true,
+      compact: true,
+      brightnessOverride: _sheetBrightness,
       builder: (sheetCtx) => ListenableBuilder(
         listenable: widget.settingsController,
         builder: (sheetCtx, _) {
@@ -875,23 +874,44 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
           final isConnected = active.status == TerminalPaneStatus.connected;
           final hasTmux = active.tmuxSession != null;
           return TermxSheetFrame(
-            title: l10n.workspaceOptions,
-            subtitle: '${active.host.name} / ${active.sessionLabel}',
+            title: active.host.name,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                SessionLaunchBar(
+                  onSelected: (kind) {
+                    Navigator.pop(sheetCtx);
+                    unawaited(launch(active.host, kind));
+                  },
+                ),
                 TermxSettingsGroup(
                   children: [
                     TermxSettingsRow(
-                      label: l10n.serverMonitor,
-                      leading: Icon(
-                        Icons.monitor_heart_outlined,
-                        size: TermxSizes.iconMd,
-                        color: palette.ink2,
-                      ),
+                      label: l10n.newElsewhere,
+                      leading: LineIcon(Glyph.plus, color: palette.ink2),
                       onTap: () {
                         Navigator.pop(sheetCtx);
-                        _openMonitorSheet();
+                        unawaited(showLauncher());
+                      },
+                    ),
+                    TermxSettingsRow(
+                      label: l10n.serverMonitor,
+                      leading: LineIcon(Glyph.pulse, color: palette.ink2),
+                      onTap: () {
+                        Navigator.pop(sheetCtx);
+                        openHostMonitor(active.host);
+                      },
+                    ),
+                    TermxSettingsRow(
+                      label: l10n.copyAddress,
+                      subtitle: active.host.displayAddress,
+                      leading: LineIcon(Glyph.copy, color: palette.ink2),
+                      onTap: () async {
+                        Navigator.pop(sheetCtx);
+                        await Clipboard.setData(
+                          ClipboardData(text: active.host.address),
+                        );
+                        if (mounted) showTermxToast(context, l10n.copied);
                       },
                     ),
                     if (hasTmux && isConnected)
@@ -917,40 +937,42 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                             context,
                             hostName: active.host.name,
                             currentName: active.tmuxSession!,
-                            brightnessOverride: _terminalSheetBrightness(),
+                            brightnessOverride: _sheetBrightness,
                           );
                           if (next != null && mounted) {
                             await _renameTmuxSession(active, next);
                           }
                         },
                       ),
-                    TermxSettingsRow(
-                      label: l10n.reconnect,
-                      leading: Icon(
-                        Icons.refresh_rounded,
-                        size: TermxSizes.iconMd,
-                        color: palette.ink2,
+                    if (!active.isFile)
+                      TermxSettingsRow(
+                        label: l10n.reconnect,
+                        leading: Icon(
+                          Icons.refresh_rounded,
+                          size: TermxSizes.iconMd,
+                          color: palette.ink2,
+                        ),
+                        onTap: () {
+                          Navigator.pop(sheetCtx);
+                          active.pane.currentState?.reconnect();
+                        },
                       ),
-                      onTap: () {
-                        Navigator.pop(sheetCtx);
-                        active.pane.currentState?.reconnect();
-                      },
-                    ),
-                    TermxSettingsRow(
-                      label: l10n.extraKeysBar,
-                      leading: Icon(
-                        Icons.keyboard_command_key_rounded,
-                        size: TermxSizes.iconMd,
-                        color: palette.ink2,
+                    if (!active.isFile)
+                      TermxSettingsRow(
+                        label: l10n.extraKeysBar,
+                        leading: Icon(
+                          Icons.keyboard_command_key_rounded,
+                          size: TermxSizes.iconMd,
+                          color: palette.ink2,
+                        ),
+                        onTap: () => widget.settingsController.setShowExtraKeys(
+                          !showExtraKeys,
+                        ),
+                        trailing: TermxSpringSwitch(
+                          value: showExtraKeys,
+                          onChanged: widget.settingsController.setShowExtraKeys,
+                        ),
                       ),
-                      onTap: () => widget.settingsController.setShowExtraKeys(
-                        !showExtraKeys,
-                      ),
-                      trailing: TermxSpringSwitch(
-                        value: showExtraKeys,
-                        onChanged: widget.settingsController.setShowExtraKeys,
-                      ),
-                    ),
                     TermxSettingsRow(
                       label: l10n.settings,
                       leading: Icon(
@@ -964,50 +986,40 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                           showSettingsSheet(
                             context,
                             controller: widget.settingsController,
-                            adaptToTerminal: true,
+                            adaptToTerminal: !active.isFile,
                             keyVault: widget.keyVault,
                             vaultKeyCount: widget.vaultKeyCount,
                             onVaultChanged: widget.onVaultChanged,
                             getHosts: () => widget.hosts,
                             onImportHosts: widget.onImportHosts,
-                            brightnessOverride: _terminalSheetBrightness(),
+                            brightnessOverride: _sheetBrightness,
                           ),
                         );
                       },
                     ),
                   ],
                 ),
-                const SizedBox(height: TermxSpacing.stackGap),
+                TermxSettingsRow(
+                  label: l10n.closeTab,
+                  leading: LineIcon(Glyph.close, color: palette.danger),
+                  destructive: true,
+                  onTap: () {
+                    Navigator.pop(sheetCtx);
+                    unawaited(closeTabById(active.id));
+                  },
+                ),
                 if (hasTmux && isConnected)
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TermxSecondaryButton(
-                          label: l10n.closeTab,
-                          onPressed: () {
-                            Navigator.pop(sheetCtx);
-                            _close(active);
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: TermxSpacing.itemGap),
-                      Expanded(
-                        child: TermxDangerSoftButton(
-                          label: l10n.killRemoteTmux,
-                          onPressed: () {
-                            Navigator.pop(sheetCtx);
-                            unawaited(_killRemoteTmuxSession(active));
-                          },
-                        ),
-                      ),
-                    ],
-                  )
-                else
-                  TermxSecondaryButton(
-                    label: l10n.closeTab,
-                    onPressed: () {
+                  TermxSettingsRow(
+                    label: l10n.killRemoteTmux,
+                    leading: Icon(
+                      Icons.stop_circle_outlined,
+                      color: palette.danger,
+                      size: 20,
+                    ),
+                    destructive: true,
+                    onTap: () {
                       Navigator.pop(sheetCtx);
-                      _close(active);
+                      unawaited(_killRemoteTmuxSession(active));
                     },
                   ),
               ],
@@ -1032,9 +1044,9 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
       }
       return;
     }
-    if (_pane != _WorkspacePane.term) return;
+    if (_active?.isFile == true) return;
     final active = _active;
-    if (active == null || _swipeRingFor(active).length <= 1) return;
+    if (active == null || _tabs.length <= 1) return;
     if (active.pane.currentState?.hasSelection == true) return;
     // Exclude bottom ExtraKeysBar zone so horizontal keycap scrolling never
     // accidentally switches sessions.
@@ -1052,7 +1064,7 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
       }
       return;
     }
-    if (_termDrag.move(e.pointer, e.position, requireRightOnly: false)) {
+    if (_termDrag.move(e.pointer, e.position)) {
       setState(() {});
     }
   }
@@ -1068,37 +1080,10 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
     _termDrag.reset();
     if (wasLocked) {
       final isQuickFlick = dx.abs() > 36 && elapsedMs < 240;
-      if (dx.abs() >= 68 || isQuickFlick) {
+      if (e is PointerUpEvent && (dx.abs() >= 68 || isQuickFlick)) {
         _cycleSession(dx < 0 ? 1 : -1);
       }
       setState(() {});
-    }
-  }
-
-  void _onSftpPointerDown(PointerDownEvent e, double screenW, double topSafe) {
-    if (_pane != _WorkspacePane.sftp) return;
-    // Exclude SFTP top bar + horizontal breadcrumb bar so scrolling deep paths
-    // rightwards never dismisses the SFTP pane.
-    if (e.localPosition.dy < topSafe + TermxSizes.topBar + 68) return;
-    _sftpDrag.start(e.pointer, e.position, screenW);
-  }
-
-  void _onSftpPointerMove(PointerMoveEvent e, double screenW) {
-    if (!_sftpDrag.move(e.pointer, e.position, requireRightOnly: true)) return;
-    final dragRatio = (_sftpDrag.dx / screenW).clamp(0.0, 1.0);
-    _sftpSlide.value = (1.0 - dragRatio).clamp(0.0, 1.0);
-  }
-
-  void _onSftpPointerEnd(PointerEvent e) {
-    if (_sftpDrag.pointerId != e.pointer) return;
-    final wasLocked = _sftpDrag.locked;
-    _sftpDrag.reset();
-    if (wasLocked) {
-      _setPane(
-        e is! PointerCancelEvent && _sftpSlide.value < 0.72
-            ? _WorkspacePane.term
-            : _WorkspacePane.sftp,
-      );
     }
   }
 
@@ -1116,19 +1101,9 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
         final active = _active;
         final activeConnected = active?.status == TerminalPaneStatus.connected;
         final screenW = MediaQuery.sizeOf(context).width;
-        final topSafe = MediaQuery.paddingOf(context).top;
-        final fileTabs = <String, _TerminalTab>{};
-        for (final tab in _tabs) {
-          if (_filePanes.containsKey(tab.host.id)) {
-            fileTabs.putIfAbsent(tab.host.id, () => tab);
-          }
-        }
-        if (active != null && _filePanes.containsKey(active.host.id)) {
-          fileTabs[active.host.id] = active;
-        }
-
+        final filesVisible = active?.isFile == true;
         return AnnotatedRegion<SystemUiOverlayStyle>(
-          value: _pane == _WorkspacePane.sftp
+          value: filesVisible
               ? TermxTheme.overlayStyleFor(appBrightness, settings.colorway)
               : SystemUiOverlayStyle(
                   statusBarColor: Colors.transparent,
@@ -1152,97 +1127,75 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
             body: Stack(
               fit: StackFit.expand,
               children: [
-                ExcludeFocus(
-                  excluding: _pane == _WorkspacePane.sftp,
-                  child: ExcludeSemantics(
-                    excluding: _pane == _WorkspacePane.sftp,
-                    child: IgnorePointer(
-                      ignoring: _pane == _WorkspacePane.sftp,
-                      child: TermxSheetBrightnessScope(
-                        brightness: chrome.brightness,
-                        colorway: settings.colorway,
-                        child: SafeArea(
-                          bottom: false,
-                          child: Column(
-                            children: [
-                              _buildSlimTopBar(chrome, active),
-                              Expanded(
-                                child: _buildTerminalStage(
-                                  chrome,
-                                  active,
-                                  screenW,
-                                ),
-                              ),
-                            ],
+                Visibility(
+                  visible: !filesVisible,
+                  maintainState: true,
+                  child: TermxSheetBrightnessScope(
+                    brightness: chrome.brightness,
+                    colorway: settings.colorway,
+                    child: SafeArea(
+                      bottom: false,
+                      child: Column(
+                        children: [
+                          _buildSlimTopBar(chrome, active),
+                          Expanded(
+                            child: _buildTerminalStage(chrome, active, screenW),
                           ),
-                        ),
+                        ],
                       ),
                     ),
                   ),
                 ),
-                for (final tab in fileTabs.values)
-                  AnimatedBuilder(
-                    key: ValueKey(tab.host.id),
-                    animation: _sftpSlide,
-                    child: TermxSheetBrightnessScope(
-                      brightness: null,
-                      colorway: settings.colorway,
-                      child: Listener(
-                        behavior: HitTestBehavior.translucent,
-                        onPointerDown: (e) =>
-                            _onSftpPointerDown(e, screenW, topSafe),
-                        onPointerMove: (e) => _onSftpPointerMove(e, screenW),
-                        onPointerUp: _onSftpPointerEnd,
-                        onPointerCancel: _onSftpPointerEnd,
-                        child: SftpPane(
-                          key: _filePanes[tab.host.id],
-                          host: tab.host,
-                          requestedDirectory: _sftpDirectory?.tabId == tab.id
-                              ? (
-                                  path: _sftpDirectory!.path,
-                                  requestId: _sftpDirectory!.requestId,
-                                )
-                              : null,
-                          lease: _stableSftpLeaseFor(tab.host, tab),
-                          isConnecting:
-                              tab.status == TerminalPaneStatus.connecting ||
-                              tab.status == TerminalPaneStatus.preparing,
-                          onBackToTerminal: () => _setPane(_WorkspacePane.term),
-                          onReconnect: () => tab.pane.currentState?.reconnect(),
-                          onFollowLog: (remotePath) {
-                            final lease = _stableSftpLeaseFor(tab.host, tab);
-                            if (lease == null || !lease.isAlive) {
-                              showTermxToast(
-                                context,
-                                context.l10n.sftpOfflineCannotTail,
-                              );
-                              return;
-                            }
-                            unawaited(
-                              openLogTail(
-                                context,
-                                hostName: tab.host.name,
-                                lease: lease,
-                                path: remotePath,
-                              ),
-                            );
-                          },
+                for (final tab in _tabs.where((t) => t.isFile))
+                  Visibility(
+                    key: ValueKey(tab.id),
+                    visible: active == tab,
+                    maintainState: true,
+                    child: ExcludeFocus(
+                      excluding: !widget.isVisible || active != tab,
+                      child: FileSession(
+                        key: tab.files,
+                        host: tab.host,
+                        connections: _connections,
+                        count: _tabs.length,
+                        initialDirectory: tab.initialDirectory,
+                        label: tab.shortName,
+                        onSwitch: showSwitcher,
+                        onActions: _openSessionActionsSheet,
+                        onMenu: _openWorkspaceMoreSheet,
+                        onCycle: _cycleSession,
+                        onBack: _backFromFiles,
+                        onConnecting: () => _onPaneStatusChanged(
+                          tab,
+                          TerminalPaneStatus.connecting,
                         ),
+                        onOffline: () => _onPaneStatusChanged(
+                          tab,
+                          TerminalPaneStatus.disconnected,
+                        ),
+                        onCancelled: () {
+                          if (tab.directory != null) return;
+                          final backHome = tab.fromHome && _active == tab;
+                          _close(tab);
+                          if (backHome && _tabs.isNotEmpty) {
+                            widget.onShowHosts();
+                          }
+                        },
+                        onDirectory: (path) {
+                          if (!_tabs.contains(tab)) return;
+                          final changed = tab.directory != path;
+                          tab.directory = path;
+                          if (tab.status != TerminalPaneStatus.connected) {
+                            _onPaneStatusChanged(
+                              tab,
+                              TerminalPaneStatus.connected,
+                            );
+                          } else if (changed) {
+                            _notifyTabsChanged();
+                          }
+                        },
                       ),
                     ),
-                    builder: (context, child) {
-                      final visible =
-                          active?.host.id == tab.host.id &&
-                          _sftpSlide.value > 0;
-                      return Visibility(
-                        visible: visible,
-                        maintainState: true,
-                        child: Transform.translate(
-                          offset: Offset((1 - _sftpSlide.value) * screenW, 0),
-                          child: child,
-                        ),
-                      );
-                    },
                   ),
               ],
             ),
@@ -1252,7 +1205,7 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
     );
   }
 
-  Widget _buildSlimTopBar(TermxTerminalChrome chrome, _TerminalTab? active) =>
+  Widget _buildSlimTopBar(TermxTerminalChrome chrome, _WorkspaceTab? active) =>
       TerminalTopBar(
         chrome: chrome,
         hostName: active?.host.name ?? '',
@@ -1263,16 +1216,20 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
           active?.pane.currentState?.closeSoftKeyboard();
           widget.onShowHosts();
         },
-        onSwitch: _openSwitcherSheet,
+        onSwitch: showSwitcher,
         onCycle: _cycleSession,
         onSessionActions: _openSessionActionsSheet,
-        onFiles: () => _setPane(_WorkspacePane.sftp),
+        count: _tabs.length,
+        onFiles: () {
+          if (active != null) openHostSftp(active.host, fromTerminal: true);
+        },
         onNewSession: () {
           if (active == null) return;
           TermxFeedback.tap(context);
           active.pane.currentState?.closeSoftKeyboard();
-          unawaited(openNewSessionForHost(active.host));
+          unawaited(launch(active.host, SessionKind.ssh));
         },
+        onLauncher: showLauncher,
         onMenu: () {
           TermxFeedback.tap(context);
           _openWorkspaceMoreSheet();
@@ -1281,7 +1238,7 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
 
   Widget _buildTerminalStage(
     TermxTerminalChrome chrome,
-    _TerminalTab? active,
+    _WorkspaceTab? active,
     double screenW,
   ) {
     if (_tabs.isEmpty || active == null) {
@@ -1293,7 +1250,11 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
       );
     }
 
-    final activeIndex = _tabs.indexOf(active).clamp(0, _tabs.length - 1);
+    final terminals = _tabs.where((t) => !t.isFile).toList();
+    if (terminals.isEmpty) return const SizedBox.shrink();
+    final activeIndex = terminals
+        .indexOf(active)
+        .clamp(0, terminals.length - 1);
     final peekingNeighbor = _termDrag.locked && _termDrag.dx.abs() > 14
         ? _neighborTab(_termDrag.dx < 0 ? 1 : -1)
         : null;
@@ -1325,31 +1286,31 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
               index: activeIndex,
               sizing: StackFit.expand,
               children: [
-                for (final tab in _tabs)
+                for (final tab in terminals)
                   TickerMode(
-                    enabled:
-                        widget.isVisible &&
-                        _pane == _WorkspacePane.term &&
-                        tab == active,
+                    key: ValueKey(tab.id),
+                    enabled: widget.isVisible && tab == active,
                     child: ExcludeFocus(
-                      excluding:
-                          !widget.isVisible ||
-                          _pane != _WorkspacePane.term ||
-                          tab != active,
+                      excluding: !widget.isVisible || tab != active,
                       child: TerminalPane(
                         key: tab.pane,
                         host: tab.host,
-                        store: widget.store,
-                        keyVault: widget.keyVault,
+                        connections: _connections,
                         settingsController: widget.settingsController,
                         tmuxSession: tab.tmuxSession,
-                        isVisible:
-                            widget.isVisible &&
-                            _pane == _WorkspacePane.term &&
-                            tab == active,
+                        focusOnConnect: tab.focusOnConnect,
+                        isVisible: widget.isVisible && tab == active,
                         keepConnectionActive: widget.isVisible && tab == active,
                         onStatusChanged: (status) =>
                             _onPaneStatusChanged(tab, status),
+                        onDirectoryChanged: () {
+                          if (tab.tmuxSession != null ||
+                              tab.remoteTitle != null) {
+                            return;
+                          }
+                          setState(() {});
+                          _notifyTabsChanged();
+                        },
                         onTitleChanged: (title) {
                           final next = title.isEmpty ? null : title;
                           if (next == tab.remoteTitle) return;
@@ -1374,22 +1335,9 @@ class TerminalWorkspaceState extends State<TerminalWorkspace>
                             ? null
                             : () {
                                 final host = tab.host;
+                                _open(host, null, focusOnConnect: true);
                                 _close(tab);
-                                openHostSession(host, null);
                               },
-                        prompt: _prompt,
-                        findLiveLease: (host) =>
-                            _findLiveConnection(host, preferred: tab)?.lease,
-                        readSessionCredentials: _readSessionCredentials,
-                        consumePendingPrivateKey: _consumePendingPrivateKey,
-                        saveSessionCredentials: (host, credentials) {
-                          _hostCredentials[host.id] = (
-                            host: host,
-                            credentials: credentials,
-                          );
-                        },
-                        clearSessionCredentials: () =>
-                            clearHostCredentials(tab.host.id),
                       ),
                     ),
                   ),

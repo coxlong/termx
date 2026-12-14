@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'connection_credentials.dart';
 import 'gesture_guide_sheet.dart';
 import 'host_editor.dart';
+import 'host_connections.dart';
 import 'host_store.dart';
 import 'key_vault.dart';
 import 'l10n/termx_l10n.dart';
@@ -16,20 +17,12 @@ import 'settings_store.dart';
 import 'terminal_page.dart';
 import 'theme/termx_theme.dart';
 import 'ui/common_widgets.dart';
+import 'ui/session_launcher.dart';
+import 'ui/line_icon.dart';
 import 'ui/swipeable_host_row.dart';
 import 'ui/workspace_art.dart';
 
-enum _HostAction {
-  newSession,
-  openMonitor,
-  togglePin,
-  copyAddress,
-  edit,
-  forgetKey,
-  forgetPassword,
-  forgetFingerprint,
-  delete,
-}
+enum _HostAction { ssh, sftp, tmux, copy, openMonitor, togglePin, edit, delete }
 
 class HostList extends StatefulWidget {
   const HostList({
@@ -38,9 +31,11 @@ class HostList extends StatefulWidget {
     this.settingsController,
     this.keyVault,
     this.keepAliveBridge,
+    this.connections,
   });
 
   final HostStore store;
+  final HostConnections? connections;
   final SettingsController? settingsController;
   final KeyVault? keyVault;
   final SessionKeepAliveBridge? keepAliveBridge;
@@ -62,6 +57,7 @@ class _HostListState extends State<HostList> {
   bool _showingTerminals = false;
   String? _swipedHostId;
   String? _search;
+  bool _overflowing = false;
 
   void _setSearch(String? query) {
     setState(() {
@@ -120,27 +116,14 @@ class _HostListState extends State<HostList> {
     );
   }
 
-  void _enterWorkspace(
-    void Function(TerminalWorkspaceState ws) action, {
-    bool postFrame = false,
-  }) {
+  void _enterWorkspace(void Function(TerminalWorkspaceState ws) action) {
     _clearSwipe();
-    if (_search != null) _setSearch(null);
-    if (!postFrame) {
-      final ws = _workspace.currentState;
-      if (ws != null) action(ws);
-    }
+    final ws = _workspace.currentState;
+    if (ws == null) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    action(ws);
     setState(() => _showingTerminals = true);
     _syncPlatformKeepAlive();
-    if (postFrame) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        final ws = _workspace.currentState;
-        if (mounted && ws != null) {
-          action(ws);
-          _syncPlatformKeepAlive();
-        }
-      });
-    }
   }
 
   void _openHost(HostProfile host) =>
@@ -148,16 +131,30 @@ class _HostListState extends State<HostList> {
 
   void _openTab(String tabId) => _enterWorkspace((ws) => ws.openTabById(tabId));
 
-  void _openHostMonitor(HostProfile host) =>
-      _enterWorkspace((ws) => ws.openHostMonitor(host), postFrame: true);
+  void _openHostMonitor(HostProfile host) {
+    _clearSwipe();
+    FocusManager.instance.primaryFocus?.unfocus();
+    _workspace.currentState?.openHostMonitor(host);
+  }
 
   void _openHostSftp(HostProfile host) =>
-      _enterWorkspace((ws) => ws.openHostSftp(host), postFrame: true);
+      _enterWorkspace((ws) => ws.openHostSftp(host));
 
-  void _openNewSession(HostProfile host) => _enterWorkspace(
-    (ws) => ws.openNewSessionForHost(host, returnToHostsOnCancel: true),
-    postFrame: true,
-  );
+  void _showWorkspace() {
+    if (!mounted) return;
+    setState(() => _showingTerminals = true);
+    _syncPlatformKeepAlive();
+  }
+
+  void _showLauncher() {
+    _clearSwipe();
+    _workspace.currentState?.showLauncher();
+  }
+
+  Future<void> _copyHost(HostProfile host) async {
+    await Clipboard.setData(ClipboardData(text: host.address));
+    if (mounted) showTermxToast(context, context.l10n.copied);
+  }
 
   Future<void> _enqueueHostMutation(Future<void> Function() action) {
     final run = _pendingHostMutation.then((_) => action());
@@ -290,6 +287,7 @@ class _HostListState extends State<HostList> {
     _clearSwipe();
     var hasSavedKey = false;
     var hasSavedPassword = false;
+    var hasFingerprint = false;
     if (previous != null) {
       try {
         if (previous.authMethod == AuthMethod.privateKey) {
@@ -298,12 +296,17 @@ class _HostListState extends State<HostList> {
           final pw = await widget.store.readPassword(previous);
           hasSavedPassword = pw != null && pw.isNotEmpty;
         }
+        hasFingerprint = (await widget.store.readFingerprint(previous)) != null;
       } catch (_) {}
     }
     if (!mounted) return;
     final result = await showHostEditorSheet(
       context,
       host: previous,
+      hasFingerprint: hasFingerprint,
+      hasMemoryCredentials:
+          previous != null &&
+          _workspace.currentState?.hasCredentials(previous.id) == true,
       hasSavedPrivateKey: hasSavedKey,
       hasSavedPassword: hasSavedPassword,
       quickConnect: quickConnect,
@@ -337,6 +340,24 @@ class _HostListState extends State<HostList> {
         return;
       }
       final connectionChanged = !host.hasSameConnectionAs(previous);
+      if (result.forgetFingerprint) {
+        if (!mounted) return;
+        final l10n = context.l10n;
+        final ok = await showTermxConfirmSheet(
+          context,
+          title: l10n.confirmForgetFingerprintTitle,
+          subtitle: previous.endpoint,
+          message: l10n.forgetFingerprintDisconnects,
+          confirmLabel: l10n.confirm,
+        );
+        if (!ok || !mounted || !await _allowChange(previous, endpoint: true)) {
+          return;
+        }
+        _workspace.currentState?.invalidateEndpoint(previous.endpoint);
+        await widget.store.forgetFingerprint(previous);
+      } else if (connectionChanged && !await _allowChange(previous)) {
+        return;
+      }
       await _saveTransformed(
         (hosts) => [
           for (final item in hosts)
@@ -418,110 +439,85 @@ class _HostListState extends State<HostList> {
 
   Future<void> _quickConnect() => _openEditor(quickConnect: true);
 
-  Future<void> _showHostActionsSheet(HostProfile host) async {
+  Future<void> _showHostActionsSheet(
+    HostProfile host, [
+    BuildContext? origin,
+  ]) async {
+    final box = origin?.findRenderObject() as RenderBox?;
+    final anchor = box == null
+        ? null
+        : box.localToGlobal(Offset.zero) & box.size;
     _clearSwipe();
     final l10n = context.l10n;
     final action = await showTermxSheet<_HostAction>(
       context,
+      floating: true,
+      compact: true,
+      anchor: anchor,
       builder: (sheetCtx) {
         final palette = TermxPalette.of(sheetCtx);
         return TermxSheetFrame(
           title: host.name,
-          subtitle: host.address,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              SessionLaunchBar(
+                onSelected: (kind) => Navigator.pop(sheetCtx, switch (kind) {
+                  SessionKind.ssh => _HostAction.ssh,
+                  SessionKind.sftp => _HostAction.sftp,
+                  SessionKind.tmux => _HostAction.tmux,
+                }),
+              ),
               TermxSettingsGroup(
                 children: [
                   TermxSettingsRow(
-                    label: l10n.newSession,
-                    leading: Icon(
-                      Icons.add_rounded,
-                      size: TermxSizes.iconBar,
-                      color: palette.ink2,
-                    ),
-                    onTap: () =>
-                        Navigator.pop(sheetCtx, _HostAction.newSession),
-                  ),
-                  TermxSettingsRow(
                     label: l10n.serverMonitor,
-                    leading: Icon(
-                      Icons.monitor_heart_outlined,
-                      size: TermxSizes.iconBar,
-                      color: palette.ink2,
-                    ),
+                    leading: LineIcon(Glyph.pulse, color: palette.ink2),
                     onTap: () =>
                         Navigator.pop(sheetCtx, _HostAction.openMonitor),
                   ),
                   TermxSettingsRow(
-                    label: l10n.edit,
-                    leading: Icon(
-                      Icons.edit_rounded,
-                      size: TermxSizes.iconMd,
-                      color: palette.ink2,
-                    ),
-                    onTap: () => Navigator.pop(sheetCtx, _HostAction.edit),
+                    label: l10n.copyAddress,
+                    subtitle: host.displayAddress,
+                    leading: LineIcon(Glyph.copy, color: palette.ink2),
+                    onTap: () => Navigator.pop(sheetCtx, _HostAction.copy),
                   ),
-                  TermxSettingsRow(
-                    label: host.pinned
-                        ? l10n.hostActionUnpin
-                        : l10n.hostActionPin,
-                    leading: Icon(
-                      Icons.push_pin_rounded,
-                      size: TermxSizes.iconMd,
-                      color: host.pinned ? palette.accent : palette.ink2,
-                    ),
-                    onTap: () => Navigator.pop(sheetCtx, _HostAction.togglePin),
-                  ),
-                  TermxSettingsRow(
-                    label: l10n.hostActionCopySsh,
-                    leading: Icon(
-                      Icons.content_copy_rounded,
-                      size: TermxSizes.iconMd,
-                      color: palette.ink2,
-                    ),
-                    onTap: () =>
-                        Navigator.pop(sheetCtx, _HostAction.copyAddress),
-                  ),
-                  if (host.authMethod == AuthMethod.privateKey)
+                  if (!host.isTemporary)
                     TermxSettingsRow(
-                      label: l10n.hostActionForgetKey,
+                      label: l10n.edit,
                       leading: Icon(
-                        Icons.key_off_rounded,
+                        Icons.edit_rounded,
                         size: TermxSizes.iconMd,
                         color: palette.ink2,
                       ),
-                      onTap: () =>
-                          Navigator.pop(sheetCtx, _HostAction.forgetKey),
-                    )
-                  else
+                      onTap: () => Navigator.pop(sheetCtx, _HostAction.edit),
+                    ),
+                  if (!host.isTemporary)
                     TermxSettingsRow(
-                      label: l10n.hostActionForgetPassword,
+                      label: host.pinned
+                          ? l10n.hostActionUnpin
+                          : l10n.hostActionPin,
                       leading: Icon(
-                        Icons.lock_reset_rounded,
+                        Icons.push_pin_rounded,
                         size: TermxSizes.iconMd,
-                        color: palette.ink2,
+                        color: host.pinned ? palette.accent : palette.ink2,
                       ),
                       onTap: () =>
-                          Navigator.pop(sheetCtx, _HostAction.forgetPassword),
+                          Navigator.pop(sheetCtx, _HostAction.togglePin),
                     ),
-                  TermxSettingsRow(
-                    label: l10n.hostActionForgetFingerprint,
-                    leading: Icon(
-                      Icons.fingerprint_rounded,
-                      size: TermxSizes.iconMd,
-                      color: palette.ink2,
-                    ),
-                    onTap: () =>
-                        Navigator.pop(sheetCtx, _HostAction.forgetFingerprint),
-                  ),
                 ],
               ),
-              const SizedBox(height: TermxSpacing.stackGap),
-              TermxDangerSoftButton(
-                label: l10n.delete,
-                onPressed: () => Navigator.pop(sheetCtx, _HostAction.delete),
-              ),
+              if (!host.isTemporary)
+                TermxSettingsRow(
+                  label: l10n.delete,
+                  destructive: true,
+                  leading: Icon(
+                    Icons.delete_outline_rounded,
+                    color: palette.danger,
+                    size: 20,
+                  ),
+                  onTap: () => Navigator.pop(sheetCtx, _HostAction.delete),
+                ),
             ],
           ),
         );
@@ -530,20 +526,26 @@ class _HostListState extends State<HostList> {
     if (action != null && mounted) await _selectAction(host, action);
   }
 
+  Future<bool> _allowChange(HostProfile host, {bool endpoint = false}) async {
+    final ws = _workspace.currentState;
+    return ws == null || await ws.confirmHostChange(host, endpoint: endpoint);
+  }
+
   Future<void> _selectAction(HostProfile host, _HostAction action) async {
     final l10n = context.l10n;
     switch (action) {
-      case _HostAction.newSession:
-        _openNewSession(host);
+      case _HostAction.ssh || _HostAction.sftp || _HostAction.tmux:
+        await _workspace.currentState?.launch(host, switch (action) {
+          _HostAction.ssh => SessionKind.ssh,
+          _HostAction.sftp => SessionKind.sftp,
+          _ => SessionKind.tmux,
+        });
+        return;
+      case _HostAction.copy:
+        await _copyHost(host);
         return;
       case _HostAction.openMonitor:
         _openHostMonitor(host);
-        return;
-      case _HostAction.copyAddress:
-        await Clipboard.setData(ClipboardData(text: host.sshCommand));
-        if (mounted) {
-          showTermxToast(context, l10n.copiedSshCommand(host.address));
-        }
         return;
       case _HostAction.togglePin:
         await _update(() async {
@@ -561,58 +563,18 @@ class _HostListState extends State<HostList> {
       case _HostAction.edit:
         await _edit(host);
         return;
-      case _HostAction.forgetKey:
-      case _HostAction.forgetPassword:
-      case _HostAction.forgetFingerprint:
       case _HostAction.delete:
-        break;
-    }
-
-    final (title, isDestructive) = switch (action) {
-      _HostAction.forgetKey => (l10n.confirmForgetKeyTitle, false),
-      _HostAction.forgetPassword => (l10n.confirmForgetPasswordTitle, false),
-      _HostAction.forgetFingerprint => (
-        l10n.confirmForgetFingerprintTitle,
-        false,
-      ),
-      _HostAction.delete => (l10n.confirmDeleteHostTitle(host.name), true),
-      _ => throw StateError('Unhandled action'),
-    };
-    if (!mounted) return;
-    final confirmed = await showTermxConfirmSheet(
-      context,
-      title: title,
-      subtitle: host.address,
-      message: action == _HostAction.forgetFingerprint
-          ? l10n.forgetFingerprintDisconnects
-          : null,
-      confirmLabel: isDestructive ? l10n.delete : l10n.confirm,
-      destructive: isDestructive,
-      destructiveIcon: Icons.delete_outline_rounded,
-    );
-    if (!confirmed || !mounted) return;
-    await _update(() async {
-      switch (action) {
-        case _HostAction.forgetKey:
-          await widget.store.forgetPrivateKey(host);
-          if (host.keyId != null) {
-            final unlinked = host.copyWith(clearKeyId: true);
-            await _saveTransformed(
-              (hosts) => [
-                for (final item in hosts)
-                  if (item.id == host.id) unlinked else item,
-              ],
-            );
-            _workspace.currentState?.updateHost(unlinked);
-          }
-          _workspace.currentState?.clearHostCredentials(host.id);
-        case _HostAction.forgetPassword:
-          await widget.store.forgetPassword(host);
-          _workspace.currentState?.clearHostCredentials(host.id);
-        case _HostAction.forgetFingerprint:
-          _workspace.currentState?.invalidateEndpoint(host.endpoint);
-          await widget.store.forgetFingerprint(host);
-        case _HostAction.delete:
+        final confirmed = await showTermxConfirmSheet(
+          context,
+          title: l10n.confirmDeleteHostTitle(host.name),
+          subtitle: host.address,
+          confirmLabel: l10n.delete,
+          destructive: true,
+          destructiveIcon: Icons.delete_outline_rounded,
+        );
+        if (!confirmed || !mounted) return;
+        if (!await _allowChange(host) || !mounted) return;
+        await _update(() async {
           await Future.wait([
             widget.store.forgetPrivateKey(host),
             widget.store.forgetPassword(host),
@@ -621,10 +583,8 @@ class _HostListState extends State<HostList> {
             (hosts) => hosts.where((item) => item.id != host.id).toList(),
           );
           _workspace.currentState?.closeHostTabs(host.id);
-        default:
-          break;
-      }
-    });
+        });
+    }
   }
 
   @override
@@ -668,9 +628,12 @@ class _HostListState extends State<HostList> {
             onImportHosts: _importHosts,
             isVisible: _showingTerminals,
             onShowHosts: _showHosts,
+            onShowWorkspace: _showWorkspace,
+            onQuickConnect: _quickConnect,
+            onAddHost: _edit,
             onTabsChanged: _onTabsChanged,
             onHostConnected: _onHostConnected,
-            onAddHost: _edit,
+            connections: widget.connections,
           ),
         ),
       ],
@@ -733,12 +696,7 @@ class _HostListState extends State<HostList> {
     child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: TermxSizes.homeMaxW),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          TermxSpacing.pagePx,
-          TermxSpacing.s2,
-          TermxSpacing.pagePx,
-          TermxSpacing.s1,
-        ),
+        padding: const EdgeInsets.fromLTRB(21, 9, 10, 6),
         child: _search != null
             ? SizedBox(
                 height: 48,
@@ -760,25 +718,28 @@ class _HostListState extends State<HostList> {
               )
             : Row(
                 children: [
-                  const TermxLogoMark(),
+                  const TermxLogoMark(size: 25),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       'TermX',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TermxTypography.title(palette.ink)
-                          .copyWith(fontSize: 24, letterSpacing: -.95),
+                      style: TermxTypography.title(palette.ink).copyWith(
+                        fontSize: 24,
+                        letterSpacing: -1.3,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-                  if (hasContent)
+                  if (hasContent && _overflowing)
                     IconButton(
                       icon: const Icon(Icons.search_rounded, size: 24),
                       tooltip: l10n.searchHosts,
                       onPressed: () => _setSearch(''),
                     ),
                   IconButton(
-                    icon: const Icon(Icons.tune_rounded, size: 22),
+                    icon: const LineIcon(Glyph.sliders, size: 20),
                     tooltip: l10n.settings,
                     onPressed: () {
                       _clearSwipe();
@@ -793,22 +754,12 @@ class _HostListState extends State<HostList> {
                       );
                     },
                   ),
-                  if (hasContent) ...[
-                    const SizedBox(width: 6),
-                    IconButton.filled(
-                      style: IconButton.styleFrom(
-                        backgroundColor: palette.btnPrimaryBg,
-                        foregroundColor: palette.btnPrimaryInk,
-                        minimumSize: const Size.square(38),
-                        shape: const RoundedRectangleBorder(
-                          borderRadius: TermxRadius.brMd,
-                        ),
-                      ),
-                      icon: const Icon(Icons.add_rounded, size: 22),
-                      tooltip: l10n.addHost,
-                      onPressed: _saving ? null : _edit,
+                  if (hasContent)
+                    IconButton(
+                      icon: const LineIcon(Glyph.plus, size: 23),
+                      tooltip: l10n.newSession,
+                      onPressed: _saving ? null : _showLauncher,
                     ),
-                  ],
                 ],
               ),
       ),
@@ -831,7 +782,9 @@ class _HostListState extends State<HostList> {
     final sessions = <String, List<WorkspaceTabSnapshot>>{};
     for (final tab in tabs) {
       final host = byId.putIfAbsent(tab.host.id, () => tab.host);
-      if (!matches(host) && !tab.sessionLabel.toLowerCase().contains(query)) {
+      if (!matches(host) &&
+          !tab.sessionLabel.toLowerCase().contains(query) &&
+          !tab.kindLabel.toLowerCase().contains(query)) {
         continue;
       }
       final group = sessions.putIfAbsent(host.id, () => []);
@@ -847,10 +800,10 @@ class _HostListState extends State<HostList> {
         .where((h) => matches(h) || sessions.containsKey(h.id))
         .toList();
     int priority(HostProfile host) {
-      if (host.pinned) return 0;
       final group = sessions[host.id];
-      if (group == null) return 3;
-      return group.first.isActive ? 1 : 2;
+      if (group == null) return host.pinned ? 3 : 4;
+      if (group.first.isActive) return 0;
+      return host.pinned ? 1 : 2;
     }
 
     final index = {for (final (i, h) in visible.indexed) h.id: i};
@@ -869,140 +822,221 @@ class _HostListState extends State<HostList> {
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onTap: _clearSwipe,
-      child: NotificationListener<ScrollStartNotification>(
-        onNotification: (_) {
-          _clearSwipe();
+      child: NotificationListener<ScrollMetricsNotification>(
+        onNotification: (event) {
+          if (event.depth == 0 &&
+              _search == null &&
+              event.metrics.axis == Axis.vertical) {
+            final next = event.metrics.maxScrollExtent > 0;
+            if (next != _overflowing) setState(() => _overflowing = next);
+          }
           return false;
         },
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: TermxSizes.homeMaxW),
-            child: CustomScrollView(
-              key: _search == null ? const PageStorageKey('hosts') : null,
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              slivers: [
-                SliverPadding(
-                  padding: TermxSpacing.paneScrollPadding,
-                  sliver: SliverMainAxisGroup(
-                    slivers: [
-                      if (_search == null)
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: const EdgeInsets.only(left: 3, bottom: 4),
-                            child: Row(
-                              children: [
-                                Semantics(
-                                  header: true,
-                                  child: Text(
-                                    l10n.hosts,
-                                    style: TermxTypography.section(palette.ink),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  '${visible.length}',
-                                  style: TermxTypography.mono(
-                                    color: palette.ink3,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                                Expanded(
-                                  child: Align(
-                                    alignment: Alignment.centerRight,
-                                    child: _QuickConnectButton(
-                                      onTap: _saving ? null : _quickConnect,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      if (visible.isNotEmpty)
-                        SliverList.builder(
-                          itemCount: visible.length,
-                          itemBuilder: (context, i) {
-                            final host = visible[i];
-                            final group =
-                                sessions[host.id] ??
-                                const <WorkspaceTabSnapshot>[];
-                            return TermxListTileSurface(
-                              key: ValueKey(host.id),
-                              first: i == 0,
-                              last: i == visible.length - 1,
-                              indent: 16,
-                              child: Column(
+        child: NotificationListener<ScrollStartNotification>(
+          onNotification: (_) {
+            _clearSwipe();
+            return false;
+          },
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: TermxSizes.homeMaxW),
+              child: CustomScrollView(
+                key: _search == null ? const PageStorageKey('hosts') : null,
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                slivers: [
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(10, 12, 10, 30),
+                    sliver: SliverMainAxisGroup(
+                      slivers: [
+                        if (_search == null)
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              padding: const EdgeInsets.only(
+                                left: 12,
+                                right: 5,
+                              ),
+                              child: Row(
                                 children: [
-                                  _hostRow(host, group, palette, l10n),
-                                  if (group.isNotEmpty)
-                                    Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                        12,
-                                        0,
-                                        12,
-                                        12,
-                                      ),
-                                      child: Material(
-                                        color:
-                                            group.any((tab) => tab.isConnected)
-                                            ? palette.accentSoft
-                                            : palette.cardIdle,
-                                        borderRadius: TermxRadius.brSm,
-                                        clipBehavior: Clip.antiAlias,
-                                        child: Column(
-                                          children: [
-                                            for (final tab in group)
-                                              _SessionRow(
-                                                tab: tab,
-                                                onTap: () =>
-                                                    _openTab(tab.tabId),
-                                              ),
-                                          ],
+                                  if (tabs.isEmpty)
+                                    Text(
+                                      l10n.hosts,
+                                      style: TermxTypography.sub(palette.ink3),
+                                    )
+                                  else
+                                    Flexible(
+                                      child: Semantics(
+                                        label: l10n.switchWorkspace,
+                                        button: true,
+                                        child: InkWell(
+                                          borderRadius: TermxRadius.brSm,
+                                          onTap: () => _workspace.currentState
+                                              ?.showSwitcher(),
+                                          child: ConstrainedBox(
+                                            constraints: const BoxConstraints(
+                                              minHeight: 44,
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Flexible(
+                                                  child: Text(
+                                                    l10n.sessions,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TermxTypography.sub(
+                                                      palette.ink3,
+                                                    ),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 7),
+                                                Text(
+                                                  '${tabs.length}',
+                                                  style: TermxTypography.mono(
+                                                    color: palette.ink3,
+                                                    fontSize: 12,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 5),
+                                                LineIcon(
+                                                  Glyph.down,
+                                                  color: palette.ink3,
+                                                  size: 13,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ),
+                                  Expanded(
+                                    child: Align(
+                                      alignment: Alignment.centerRight,
+                                      child: _QuickConnectButton(
+                                        onTap: _saving ? null : _quickConnect,
+                                      ),
+                                    ),
+                                  ),
                                 ],
                               ),
-                            );
-                          },
-                        )
-                      else
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: const EdgeInsets.only(top: 44),
-                            child: Text(
-                              l10n.noMatches,
-                              textAlign: TextAlign.center,
-                              style: TermxTypography.body(palette.ink3),
                             ),
                           ),
-                        ),
-                      if (showGestureTip)
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: const EdgeInsets.only(
-                              top: TermxSpacing.stackGap,
-                            ),
-                            child: _HomeGestureTipBanner(
-                              onOpenGuide: () {
-                                _clearSwipe();
-                                unawaited(showGestureGuideSheet(context));
-                              },
-                              onDismiss: () {
-                                TermxFeedback.selection(context);
-                                _settings.setGestureTipDismissed(true);
-                              },
+                        if (visible.isNotEmpty)
+                          SliverList.builder(
+                            itemCount: visible.length,
+                            itemBuilder: (context, i) {
+                              final host = visible[i];
+                              final group =
+                                  sessions[host.id] ??
+                                  const <WorkspaceTabSnapshot>[];
+                              return Column(
+                                key: ValueKey(host.id),
+                                children: [
+                                  if (i > 0 &&
+                                      group.isEmpty &&
+                                      sessions.containsKey(visible[i - 1].id))
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        12,
+                                        22,
+                                        12,
+                                        7,
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Text(
+                                            l10n.otherHosts,
+                                            style: TermxTypography.sub(
+                                              palette.ink3,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 15),
+                                          Expanded(
+                                            child: Divider(
+                                              color: palette.hairline,
+                                              thickness: .8,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  _hostRow(host, group, palette, l10n),
+                                  for (final tab in group)
+                                    _sessionRow(tab, group.last == tab, l10n),
+                                  if (group.isNotEmpty)
+                                    const SizedBox(height: 9),
+                                ],
+                              );
+                            },
+                          )
+                        else
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 44),
+                              child: Text(
+                                l10n.noMatches,
+                                textAlign: TextAlign.center,
+                                style: TermxTypography.body(palette.ink3),
+                              ),
                             ),
                           ),
-                        ),
-                    ],
+                        if (showGestureTip)
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              padding: const EdgeInsets.only(
+                                top: TermxSpacing.stackGap,
+                              ),
+                              child: _HomeGestureTipBanner(
+                                onOpenGuide: () {
+                                  _clearSwipe();
+                                  unawaited(showGestureGuideSheet(context));
+                                },
+                                onDismiss: () {
+                                  TermxFeedback.selection(context);
+                                  _settings.setGestureTipDismissed(true);
+                                },
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _sessionRow(WorkspaceTabSnapshot tab, bool last, TermxL10n l10n) {
+    void close() {
+      _clearSwipe();
+      _workspace.currentState?.closeTabById(tab.tabId);
+    }
+
+    return SwipeableHostRow(
+      key: ValueKey(tab.tabId),
+      isSession: true,
+      isSwiped: _swipedHostId == tab.tabId,
+      hasAnySwipedRow: _swipedHostId != null,
+      onDismissAnySwipe: _clearSwipe,
+      onSwipeChanged: (open) =>
+          setState(() => _swipedHostId = open ? tab.tabId : null),
+      onAction: close,
+      onTapRow: () => _openTab(tab.tabId),
+      rightContent: IconButton(
+        tooltip: l10n.closeTab,
+        icon: LineIcon(
+          Glyph.close,
+          size: 16,
+          color: TermxPalette.of(context).outline,
+        ),
+        onPressed: close,
+      ),
+      leftContent: _SessionRow(tab: tab, last: last),
     );
   }
 
@@ -1012,7 +1046,7 @@ class _HostListState extends State<HostList> {
     TermxPalette palette,
     TermxL10n l10n,
   ) {
-    final isOpen = hostTabs.isNotEmpty;
+    final isOpen = hostTabs.any((tab) => !tab.isFile);
 
     final rightContent = Row(
       mainAxisSize: MainAxisSize.min,
@@ -1022,61 +1056,67 @@ class _HostListState extends State<HostList> {
             minimumSize: const Size.square(44),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
-          icon: Icon(Icons.folder_outlined, color: palette.ink3),
+          icon: LineIcon(Glyph.folder, size: 19, color: palette.ink2),
           tooltip: l10n.fileManager,
           onPressed: _saving ? null : () => _openHostSftp(host),
         ),
-        if (!host.isTemporary)
-          IconButton(
+        Builder(
+          builder: (anchor) => IconButton(
             style: IconButton.styleFrom(
               minimumSize: const Size.square(44),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
-            icon: Icon(Icons.more_horiz_rounded, color: palette.ink3),
+            icon: LineIcon(Glyph.dots, size: 18, color: palette.ink2),
             tooltip: l10n.swipeMore,
-            onPressed: _saving ? null : () => _showHostActionsSheet(host),
+            onPressed: _saving
+                ? null
+                : () => _showHostActionsSheet(host, anchor),
           ),
+        ),
       ],
     );
 
-    return SwipeableHostRow(
-      isSwiped: _swipedHostId == host.id,
-      hasAnySwipedRow: _swipedHostId != null,
-      onDismissAnySwipe: _clearSwipe,
-      enabled: !_saving,
-      onSwipeChanged: (opened) {
-        setState(() {
-          if (opened) {
-            _swipedHostId = host.id;
-          } else if (_swipedHostId == host.id) {
-            _swipedHostId = null;
-          }
-        });
-      },
-      onOpenMonitor: () => _openHostMonitor(host),
-      onOpenSftp: () => _openHostSftp(host),
-      onOpenMore: host.isTemporary ? null : () => _showHostActionsSheet(host),
-      onTapRow: () {
-        TermxFeedback.tap(context);
-        if (isOpen) {
-          _openTab(hostTabs.first.tabId);
-        } else {
+    return Builder(
+      builder: (origin) => SwipeableHostRow(
+        isSwiped: _swipedHostId == host.id,
+        hasAnySwipedRow: _swipedHostId != null,
+        onDismissAnySwipe: _clearSwipe,
+        enabled: !_saving,
+        onSwipeChanged: (opened) {
+          setState(() {
+            if (opened) {
+              _swipedHostId = host.id;
+            } else if (_swipedHostId == host.id) {
+              _swipedHostId = null;
+            }
+          });
+        },
+        onAction: () => _openHostMonitor(host),
+        onTapRow: () {
+          TermxFeedback.tap(context);
           _openHost(host);
-        }
-      },
-      onLongPressRow: host.isTemporary
-          ? null
-          : () {
-              if (_settings.settings.hapticFeedback) {
-                HapticFeedback.mediumImpact();
-              }
-              _showHostActionsSheet(host);
-            },
-      leftContent: Semantics(
-        label: isOpen ? l10n.switchWorkspace : l10n.connect,
-        child: HostIdentity(host: host),
+        },
+        onLongPressRow: () {
+          TermxFeedback.confirm(context);
+          _showHostActionsSheet(host, origin);
+        },
+        leftContent: Semantics(
+          label: isOpen ? l10n.switchWorkspace : l10n.connect,
+          child: Row(
+            children: [
+              HostGlyph(host: host, active: hostTabs.any((t) => t.isConnected)),
+              const SizedBox(width: 16),
+              Expanded(
+                child: HostIdentity(
+                  host: host,
+                  onCopyAddress: () => _copyHost(host),
+                ),
+              ),
+            ],
+          ),
+        ),
+        rightContent: rightContent,
       ),
-      rightContent: rightContent,
     );
   }
 }
@@ -1091,12 +1131,12 @@ class _QuickConnectButton extends StatelessWidget {
     final palette = TermxPalette.of(context);
     return TextButton.icon(
       style: TextButton.styleFrom(
-        foregroundColor: palette.accent,
+        foregroundColor: palette.ink2,
         minimumSize: const Size(44, 44),
         padding: const EdgeInsets.symmetric(horizontal: 6),
       ),
       onPressed: onTap,
-      icon: const Icon(Icons.bolt_rounded, size: 18),
+      icon: LineIcon(Glyph.bolt, size: 15, color: palette.accent),
       label: Text(
         context.l10n.quickConnect,
         maxLines: 1,
@@ -1107,71 +1147,100 @@ class _QuickConnectButton extends StatelessWidget {
 }
 
 class _SessionRow extends StatelessWidget {
-  const _SessionRow({required this.tab, required this.onTap});
+  const _SessionRow({required this.tab, required this.last});
   final WorkspaceTabSnapshot tab;
-  final VoidCallback onTap;
+  final bool last;
 
   @override
   Widget build(BuildContext context) {
     final p = TermxPalette.of(context);
-    final l10n = context.l10n;
-    final (status, color) = tab.isConnected
-        ? (l10n.connected, p.live)
+    final l = context.l10n;
+    final active = tab.isActive;
+    final type = tab.kindLabel;
+    final status = tab.isConnected
+        ? l.connected
         : tab.isConnecting
-        ? (l10n.sshStageConnecting, p.warn)
-        : (l10n.disconnected, p.ink3);
-    final output =
-        tab.isConnected &&
-        tab.latestLine != tab.host.address &&
-        tab.latestLine.isNotEmpty;
-    return InkWell(
-      onTap: onTap,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 44),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          child: Row(
-            children: [
-              Semantics(
-                label: output ? status : null,
-                child: TermxLiveDot(color: color, size: 7),
-              ),
-              const SizedBox(width: 9),
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth:
-                      MediaQuery.sizeOf(context).width.clamp(0, 600) * .32,
+        ? l.sshStageConnecting
+        : l.disconnected;
+    return Semantics(
+      label: status,
+      selected: active,
+      child: CustomPaint(
+        painter: _Branch(p.outline.withValues(alpha: .35), last),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 47),
+          child: Padding(
+            padding: const EdgeInsets.only(left: 56),
+            child: Row(
+              children: [
+                LineIcon(
+                  tab.isFile ? Glyph.folder : Glyph.shell,
+                  size: 17,
+                  color: active ? p.accent : p.ink3,
                 ),
-                child: Text(
-                  tab.sessionLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TermxTypography.mono(
-                    color: p.ink,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Text(
+                    tab.sessionLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TermxTypography.mono(
+                      fontSize: 14,
+                      color: active ? p.accent : p.ink,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  output ? tab.latestLine : status,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: output
-                      ? TermxTypography.mono(color: p.ink2, fontSize: 12)
-                      : TermxTypography.caption(p.ink3),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Icon(Icons.chevron_right_rounded, size: 17, color: p.ink3),
-            ],
+                if (tab.hasDraft) ...[
+                  const SizedBox(width: 5),
+                  TermxLiveDot(size: 6, color: p.accent),
+                ],
+                if (!tab.isConnected || type != tab.sessionLabel) ...[
+                  const SizedBox(width: 10),
+                  Text(
+                    tab.isConnected ? type : status,
+                    style: TermxTypography.caption(
+                      tab.isConnecting ? p.warn : p.ink3,
+                    ).copyWith(fontSize: 11.5),
+                  ),
+                ],
+              ],
+            ),
           ),
         ),
       ),
     );
   }
+}
+
+class _Branch extends CustomPainter {
+  const _Branch(this.color, this.last);
+  final Color color;
+  final bool last;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final y = size.height / 2;
+    final line = Path()
+      ..moveTo(26, 0)
+      ..lineTo(26, y - 8)
+      ..quadraticBezierTo(26, y, 34, y)
+      ..lineTo(43, y);
+    if (!last) {
+      line
+        ..moveTo(26, y - 8)
+        ..lineTo(26, size.height);
+    }
+    canvas.drawPath(
+      line,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..color = color
+        ..strokeWidth = .85,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_Branch old) => old.last != last || old.color != color;
 }
 
 class _EmptyHostState extends StatelessWidget {

@@ -424,6 +424,8 @@ class _FilePageState extends State<_FilePage> {
       },
       child: FileScaffold(
         title: entry.name,
+        hasDraft: () => _hasUnsavedChanges,
+        saving: () => _saving,
         subtitle: subtitle,
         onBack: _back,
         search: _searching ? _search(p, l10n) : null,

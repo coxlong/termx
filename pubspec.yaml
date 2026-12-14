@@ -26,6 +26,9 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   fonts:
+    - family: Geist
+      fonts:
+        - asset: assets/fonts/Geist.ttf
     - family: JetBrainsMono
       fonts:
         - asset: assets/fonts/JetBrainsMono-Regular.ttf

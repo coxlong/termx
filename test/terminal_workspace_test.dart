@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:termx/connection_credentials.dart';
 import 'package:termx/host_editor.dart';
+import 'package:termx/host_connections.dart';
 import 'package:termx/host_list.dart';
 import 'package:termx/host_store.dart';
 import 'package:termx/host_transfer.dart';
@@ -31,6 +32,8 @@ import 'package:termx/sftp/sftp_pane.dart';
 import 'package:termx/sftp/sftp_service.dart';
 import 'package:termx/ssh_connection.dart';
 import 'package:termx/terminal/extra_keys_bar.dart';
+import 'package:termx/terminal_page.dart';
+import 'package:termx/ui/session_header.dart';
 import 'package:termx/terminal/terminal_osc.dart';
 import 'package:termx/terminal/terminal_pane.dart';
 import 'package:termx/terminal/terminal_sheets.dart';
@@ -44,6 +47,7 @@ import 'package:termx/ui/common_widgets.dart';
 import 'package:xterm3/xterm.dart';
 
 part 'page_review.dart';
+part 'mixed_sessions.dart';
 
 class _HostStore implements HostStore {
   _HostStore(this.hosts);
@@ -79,10 +83,33 @@ class _HostStore implements HostStore {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _TestConnections extends HostConnections {
+  _TestConnections(this.lease, HostStore store)
+    : super(store: store, prompt: <T>(show) => show());
+  final SshClientLease lease;
+
+  @override
+  Future<void> connect(
+    BuildContext context,
+    HostProfile host,
+    SshConnection connection, {
+    bool allowPrompt = true,
+    bool forcePrompt = false,
+    bool reuse = true,
+    bool cacheCredentials = true,
+    ValueChanged<SshConnectStage>? onStage,
+  }) async {
+    connection.share(lease, host.sshTarget);
+  }
+}
+
 class _FakeSshClient implements SSHClient {
   Future<void> Function()? onPing;
   SSHRunResult Function(String command)? onRun;
   Future<SSHSession> Function()? onExecute;
+  final _done = Completer<void>();
+  @override
+  Future<void> get done => _done.future;
   bool _closed = false;
   int closeCount = 0;
 
@@ -92,6 +119,7 @@ class _FakeSshClient implements SSHClient {
   @override
   Future<void> close() async {
     closeCount++;
+    if (!_done.isCompleted) _done.complete();
     _closed = true;
   }
 
@@ -329,6 +357,7 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
 
 void main() {
   _pageReviewTests();
+  _mixedSessionTests();
   test('OSC metadata accepts remote paths and web links only', () {
     expect(terminalOscDirectory('file://server/srv/my%20app'), '/srv/my app');
     expect(terminalOscDirectory('/srv/my app'), '/srv/my app');
@@ -465,7 +494,7 @@ void main() {
             SftpPane(
               host: host,
               lease: null,
-              onBackToTerminal: () {},
+              onBack: () {},
               backendOverride: backend,
               requestedDirectory: (path: path, requestId: request),
             ),
@@ -628,12 +657,12 @@ void main() {
     expect(sandstone.background.computeLuminance(), greaterThan(0.8));
     expect(hojicha.background.computeLuminance(), lessThan(0.1));
     expect(seaMist.accent, TermxPalette.resolve(Brightness.light, TermxColorway.marine).accent);
-    expect(silver.accent, const Color(0xFF92B6FF));
+    expect(silver.accent, const Color(0xFFFF8959));
     expect(const AppSettings().colorway, TermxColorway.neutral);
     final light = TerminalPaletteId.adaptive.resolve(Brightness.light);
     final dark = TerminalPaletteId.adaptive.resolve(Brightness.dark);
-    expect(light.cursor, const Color(0xFF2159D6));
-    expect(dark.cursor, const Color(0xFF92B6FF));
+    expect(light.cursor, const Color(0xFFBD4817));
+    expect(dark.cursor, const Color(0xFFFF8959));
   });
 
   testWidgets('the host editor persists the tmux default', (tester) async {
@@ -662,8 +691,10 @@ void main() {
     final first = firstView.terminal;
     expect(find.text('termx'), findsOneWidget);
 
-    // Open a second tmux session directly via the top-bar '+' button.
-    await _tap(tester, find.byTooltip('新建会话'));
+    // A hold opens the host list. Only tmux asks for a session name.
+    await tester.longPress(find.byTooltip('新建 SSH'));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.bySemanticsLabel('alpha · 选择或新建 tmux'));
     expect(find.text('logs'), findsNothing);
     expect(find.text('build'), findsNothing);
     expect(find.text('monitor'), findsNothing);
@@ -689,14 +720,20 @@ void main() {
 
     // Close alpha / termx-2 from Switcher; alpha / termx and beta / SSH remain.
     await _tap(tester, find.text('termx'));
-    final chip = find.widgetWithText(TermxSessionChip, 'termx-2');
-    await _tap(tester, find.descendant(of: chip, matching: find.byIcon(Icons.close_rounded)));
+    final chip = find.widgetWithText(SessionListRow, 'termx-2');
+    await _tap(
+      tester,
+      find.descendant(of: chip, matching: find.byTooltip('关闭会话')),
+    );
     expect(find.text('termx-2'), findsNothing);
     expect(find.text('SSH'), findsOneWidget);
-    await _tap(tester, find.descendant(
-      of: find.byType(WorkspaceSwitcherSheet),
-      matching: find.byTooltip('关闭'),
-    ));
+    await _tap(
+      tester,
+      find.descendant(
+        of: find.byType(WorkspaceSwitcherSheet),
+        matching: find.byTooltip('关闭'),
+      ),
+    );
     expect(
       tester.widget<TerminalView>(find.byType(TerminalView)).terminal,
       first,
@@ -723,10 +760,10 @@ void main() {
       expect(find.text('语言'), findsOneWidget);
       expect(find.text('焙茶'), findsOneWidget);
       expect(find.text('海雾'), findsOneWidget);
-      expect(find.text('银盐'), findsOneWidget);
+      expect(find.text('炭黑'), findsOneWidget);
 
       for (final (name, family, mode) in [
-        ('白瓷', TermxColorway.neutral, ThemeMode.light),
+        ('暖白', TermxColorway.neutral, ThemeMode.light),
         ('焙茶', TermxColorway.earth, ThemeMode.dark),
         ('砂岩', TermxColorway.earth, ThemeMode.light),
         ('深潜', TermxColorway.marine, ThemeMode.dark),
@@ -748,7 +785,7 @@ void main() {
 
       // Switch to Silver
       await _tap(tester, find.text('深色'));
-      await _tap(tester, find.text('银盐'));
+      await _tap(tester, find.text('炭黑'));
       expect(settings.settings.themeMode, ThemeMode.dark);
       expect(settings.settings.colorway, TermxColorway.neutral);
       scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
@@ -764,7 +801,7 @@ void main() {
       expect(find.text('Appearance'), findsOneWidget);
       expect(find.text('Hojicha'), findsOneWidget);
       expect(find.text('Sea mist'), findsOneWidget);
-      expect(find.text('Silver'), findsOneWidget);
+      expect(find.text('Graphite'), findsOneWidget);
       expect(find.text('Terminal Theme'), findsOneWidget);
 
       await _tap(tester, find.byTooltip('Close'));
@@ -801,11 +838,11 @@ void main() {
     expect(find.byTooltip('显示键盘'), findsOneWidget);
     expect(find.byTooltip('收起快捷键'), findsNothing);
 
-    await _tap(tester, find.text('ESC'));
+    await _tap(tester, find.text('Esc'));
     await _tap(tester, find.byTooltip('上'));
-    await _tap(tester, find.text('CTRL'));
+    await _tap(tester, find.text('Ctrl'));
     expect(controller.ctrl, ModifierState.armed);
-    await _tap(tester, find.text('CTRL'));
+    await _tap(tester, find.text('Ctrl'));
     expect(controller.ctrl, ModifierState.locked);
 
     await _tap(tester, find.text('^C'));
@@ -838,7 +875,7 @@ void main() {
 
       expect(find.byType(TextField), findsNothing);
       expect(find.byType(FloatingActionButton), findsNothing);
-      expect(find.byTooltip('添加主机'), findsOneWidget);
+      expect(find.byTooltip('新建会话'), findsOneWidget);
       expect(find.text('临时连接'), findsOneWidget);
 
       final rowCenter = tester.getCenter(find.text('prod-api-01'));
@@ -848,7 +885,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('资源').hitTestable(), findsOneWidget);
-      expect(find.text('文件').hitTestable(), findsOneWidget);
+      expect(find.text('文件').hitTestable(), findsNothing);
     },
   );
 
@@ -916,6 +953,8 @@ eth0 14680064 4194304
     expect(second.hasCpu, isTrue);
     expect(second.hasNet, isTrue);
     expect(second.cpuPercent, 30);
+    expect(first.loadHistory, [.14]);
+    expect(second.loadHistory, [.14, .14]);
     expect(parentRemotePath('/srv/app/'), '/srv');
     expect(normalizeRemotePath('/srv/app/'), '/srv/app');
     expect(second.netDownMbps, closeTo(2.0, 0.05));
@@ -943,7 +982,7 @@ Darwin 24.1.0
     expect(nonLinux.diskPercent, 41);
   });
 
-  testWidgets('ServerMonitorSheet renders 2x2 Bento metrics cleanly without htop or status clutter', (
+  testWidgets('Server monitor shows load and compact resource metrics', (
     tester,
   ) async {
     const telemetry = ServerTelemetry(
@@ -967,7 +1006,6 @@ Darwin 24.1.0
         Scaffold(
           body: ServerMonitorSheet(
             host: _host('prod-sg'),
-            getLease: () => null,
             initialTelemetry: telemetry,
           ),
         ),
@@ -976,6 +1014,7 @@ Darwin 24.1.0
     await tester.pumpAndSettle();
 
     expect(find.text('CPU'), findsOneWidget);
+    expect(find.text('0.14'), findsOneWidget);
     expect(find.text('18%'), findsOneWidget);
     expect(find.text('内存'), findsOneWidget);
     expect(find.text('64%'), findsOneWidget);
@@ -1066,7 +1105,7 @@ Darwin 24.1.0
             body: SftpPane(
               host: _host('prod'),
               lease: null,
-              onBackToTerminal: () {},
+              onBack: () {},
               backendOverride: backend,
               pickLocalFileOverride: () async => PickedLocalFile(
                 name: 'local.txt',
@@ -1093,7 +1132,7 @@ Darwin 24.1.0
         ),
       );
       expect(canvasBoxes.first.color.a, 1.0);
-      expect(find.text('SFTP · 3 项'), findsOneWidget);
+      expect(find.text('3 项'), findsOneWidget);
       expect(find.text('config'), findsOneWidget);
       expect(find.text('docker-compose.yml'), findsOneWidget);
       expect(find.text('.git'), findsNothing);
@@ -1101,7 +1140,7 @@ Darwin 24.1.0
 
       // Eye toggle reveals dotfiles
       await _tap(tester, find.byTooltip('隐藏文件'));
-      expect(find.text('SFTP · 5 项'), findsOneWidget);
+      expect(find.text('5 项'), findsOneWidget);
       expect(find.text('.git'), findsOneWidget);
       expect(find.text('.env'), findsOneWidget);
 
@@ -1170,7 +1209,7 @@ Darwin 24.1.0
             host: _host('prod'),
             lease: null,
             backendOverride: backend,
-            onBackToTerminal: () {},
+            onBack: () {},
             saveDownloadedFileOverride: (file, suggestedName) async {
               expect(file.readAsStringSync(), 'data');
               savedName = suggestedName;
@@ -1231,7 +1270,7 @@ Darwin 24.1.0
             host: _host('prod'),
             lease: null,
             backendOverride: backend,
-            onBackToTerminal: () {},
+            onBack: () {},
           ),
         ),
       ),
@@ -1249,7 +1288,7 @@ Darwin 24.1.0
       tester.widget<TextField>(find.byType(TextField).last).controller!.text,
       'release notes',
     );
-    await _tap(tester, find.byIcon(Icons.arrow_back_rounded));
+    await _tap(tester, find.byTooltip('返回').last);
     await _tap(tester, find.text('放弃'));
     expect(find.byType(TextField), findsNothing);
     expect(backend.contents, isEmpty);
@@ -1261,7 +1300,7 @@ Darwin 24.1.0
     final backend = _FakeSftpBackend({'/srv/app':[item]}, unavailableDirectories: {'/missing'});
     final key = GlobalKey<SftpPaneState>();
     await tester.pumpWidget(_app(Scaffold(body: SftpPane(key: key, host: _host('alpha'), lease:null,
-      onBackToTerminal: () {}, backendOverride: backend))));
+      onBack: () {}, backendOverride: backend))));
     await tester.pumpAndSettle();
     Future<void> go(String path) async {
       await _tap(tester, find.byTooltip('前往目录'));
@@ -1284,7 +1323,7 @@ Darwin 24.1.0
   testWidgets('SFTP keeps new file contents after a name collision and retries in place', (tester) async {
     final backend = _FakeSftpBackend({}, contents: {'/srv/app/old.txt':'original'});
     await tester.pumpWidget(_app(Scaffold(body: SftpPane(host: _host('alpha'), lease: null,
-      onBackToTerminal: () {}, backendOverride: backend))));
+      onBack: () {}, backendOverride: backend))));
     await tester.pumpAndSettle();
     await _tap(tester, find.byTooltip('新建'));
     await _tap(tester, find.text('新建文本文件'));
@@ -1569,10 +1608,8 @@ Darwin 24.1.0
     );
   });
 
-  test('SSH command quotes each argument and puts options first', () {
-    final host = _host('alpha')
-        .copyWith(host: '2001:db8::1', port: 2222, username: "qa'user");
-    expect(host.sshCommand, "ssh -p 2222 -l 'qa'\"'\"'user' -- '2001:db8::1'");
+  test('POSIX argument escaping preserves embedded single quotes', () {
+    expect(quotePosixShellArgument("qa'user"), "'qa'\"'\"'user'");
   });
 
   testWidgets(
@@ -1665,19 +1702,12 @@ Darwin 24.1.0
       final client = _FakeSshClient();
       final lease = SshClientLease(client, target: target);
       final connection = SshConnection();
-      await expectLater(
-        connection.openOnLease(
-          lease: lease,
-          target: _host('bravo').sshTarget,
-          pty: const SSHPtyConfig(),
-        ),
+      expect(
+        () => connection.share(lease, _host('bravo').sshTarget),
         throwsStateError,
       );
-      await connection.openOnLease(
-        lease: lease,
-        target: target,
-        pty: const SSHPtyConfig(),
-      );
+      connection.share(lease, target);
+      await connection.openTerminal(pty: const SSHPtyConfig());
       client.onRun = (command) {
         expect(command, contains('#{session_id}'));
         final stdout = utf8.encode('\$3\t2\t0\twork\n');
@@ -1741,7 +1771,6 @@ Darwin 24.1.0
       _app(
         Scaffold(
           body: TmuxSessionDialog(
-            useTmux: true,
             localNames: const {},
             loadSessions: () async => ++loads == 1
                 ? [const TmuxSessionInfo(id: r'$3', name: 'work')]
@@ -1819,8 +1848,8 @@ Darwin 24.1.0
       await tester.dragFrom(Offset(260, rowY), const Offset(-180, 0));
       await tester.pumpAndSettle();
       expect(find.text('资源').hitTestable(), findsOneWidget);
-      expect(find.text('文件').hitTestable(), findsOneWidget);
-      expect(find.text('更多').hitTestable(), findsOneWidget);
+      expect(find.text('文件').hitTestable(), findsNothing);
+      expect(find.text('更多').hitTestable(), findsNothing);
 
       // Settings in zh -> switch to en -> verify zero overflow
       await _tap(tester, find.byTooltip('设置'));
@@ -1835,7 +1864,8 @@ Darwin 24.1.0
       await _tap(tester, find.text('Cancel'));
       await _tap(tester, find.byTooltip('More'));
       expect(find.text('New Session'), findsNothing);
-      expect(find.byTooltip('New Session'), findsOneWidget);
+      expect(find.byTooltip('New SSH'), findsOneWidget);
+      expect(find.text('New on another host'), findsOneWidget);
       expect(find.text('Monitor'), findsOneWidget);
       expect(find.text('Files'), findsNothing);
       expect(find.byTooltip('Files'), findsOneWidget);
@@ -2341,7 +2371,7 @@ docker0 99999999 99999999
       await _tap(tester, find.text('night-box'));
       await _tap(tester, find.text('取消'));
       await _tap(tester, find.byTooltip('更多'));
-      final moreCtx = tester.element(find.text('会话菜单'));
+      final moreCtx = tester.element(find.text('在其他主机上新建'));
       expect(Theme.of(moreCtx).brightness, Brightness.dark);
 
       // Opening Settings from inside dark terminal also stays dark
@@ -2576,8 +2606,8 @@ Host db-main
       await tester.pumpAndSettle();
 
       // First-time gesture tip is visible on Home and opens GestureGuideSheet
-      expect(find.text('左滑主机直达监控与文件，长按可编辑管理'), findsOneWidget);
-      await _tap(tester, find.text('左滑主机直达监控与文件，长按可编辑管理'));
+      expect(find.text('左滑主机查看负载，左滑会话可关闭'), findsOneWidget);
+      await _tap(tester, find.text('左滑主机查看负载，左滑会话可关闭'));
       expect(find.text('手势与操作速查'), findsOneWidget);
 
       // Sheet width is constrained to TermxSizes.sheetMaxW on wide tablet viewports
@@ -2589,7 +2619,7 @@ Host db-main
       // Dismissing the tip persists preference and hides banner
       await _tap(tester, find.byTooltip('不再提示'));
       expect(settings.settings.gestureTipDismissed, isTrue);
-      expect(find.text('左滑主机直达监控与文件，长按可编辑管理'), findsNothing);
+      expect(find.text('左滑主机查看负载，左滑会话可关闭'), findsNothing);
     },
   );
 }

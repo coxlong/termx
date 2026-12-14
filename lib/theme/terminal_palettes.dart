@@ -196,7 +196,7 @@ TermxTerminalChrome _adaptiveChrome(
   final palette = TermxPalette.resolve(brightness, colorway);
   return TermxTerminalChrome(
     brightness: brightness,
-    bg: palette.isDark ? palette.bg : palette.card,
+    bg: palette.bg,
     ink: palette.ink,
     muted: palette.ink3,
     user: palette.okInk,
@@ -204,8 +204,8 @@ TermxTerminalChrome _adaptiveChrome(
     warn: palette.warn,
     err: palette.danger,
     accent: palette.accent,
-    dock: palette.isDark ? palette.card : palette.bg,
-    key: palette.isDark ? palette.chipBg : palette.card,
+    dock: palette.bg,
+    key: palette.bg,
     dockActive: palette.accentSoft,
     line: palette.hairline,
     pillBg: palette.card,

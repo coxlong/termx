@@ -68,10 +68,10 @@ class TermxL10n {
   String get colorway => _t('应用主题', 'App theme');
   String colorwayLabel(TermxColorway family, Brightness brightness) =>
       switch ((family, brightness)) {
-        (TermxColorway.neutral, Brightness.dark) => _t('银盐', 'Silver'),
+        (TermxColorway.neutral, Brightness.dark) => _t('炭黑', 'Graphite'),
         (TermxColorway.marine, Brightness.dark) => _t('深潜', 'Abyss'),
         (TermxColorway.earth, Brightness.dark) => _t('焙茶', 'Hojicha'),
-        (TermxColorway.neutral, Brightness.light) => _t('白瓷', 'Porcelain'),
+        (TermxColorway.neutral, Brightness.light) => _t('暖白', 'Warm White'),
         (TermxColorway.marine, Brightness.light) => _t('海雾', 'Sea mist'),
         (TermxColorway.earth, Brightness.light) => _t('砂岩', 'Sandstone'),
       };
@@ -122,11 +122,11 @@ class TermxL10n {
     'Silent notification while connected to reduce drops',
   );
   String keepAliveNotificationTitle(int count) => _t(
-    '$count 个活跃 SSH 连接',
-    count == 1 ? '1 active SSH session' : '$count active SSH sessions',
+    '$count 个活跃会话',
+    count == 1 ? '1 active session' : '$count active sessions',
   );
   String get keepAliveNotificationBody =>
-      _t('点击返回 TermX 终端', 'Tap to return to TermX');
+      _t('点击返回 TermX', 'Tap to return to TermX');
 
   // Key Vault
   String get keyVault => _t('全局密钥库', 'Key Vault');
@@ -200,8 +200,8 @@ class TermxL10n {
   String get gestureGuideSubtitle =>
       _t('查看滑动、长按与缩放手势', 'Swipes, quick switches, and zoom tips');
   String get homeGestureTip => _t(
-    '左滑主机直达监控与文件，长按可编辑管理',
-    'Swipe a host left for Monitor & Files, long-press to edit',
+    '左滑主机查看负载，左滑会话可关闭',
+    'Swipe left on a host to monitor it or on a session to close it',
   );
   String get dismissTip => _t('不再提示', 'Dismiss tip');
   String get gestureSectionHome => _t('主页', 'Home');
@@ -209,15 +209,15 @@ class TermxL10n {
   String get gestureSectionSftp => _t('文件管理', 'SFTP Files');
   String get gestureHomeSwipe => _t('主机行左滑', 'Swipe Host Left');
   String get gestureHomeSwipeDesc =>
-      _t('直达资源监控、文件管理与更多操作', 'Quick-open Monitor, Files, or More');
+      _t('查看资源监控，左滑会话可关闭', 'Show Monitor. Swipe a session left to close it.');
   String get gestureHomeLongPress => _t('主机行长按', 'Long-Press Host');
   String get gestureHomeLongPressDesc => _t(
-    '编辑主机、置顶、复制命令或清除凭据',
-    'Edit, pin, copy SSH command, or clear credentials',
+    '长按名称管理主机，长按地址复制',
+    'Hold the name to manage the host or the address to copy it',
   );
   String get gestureTopbarTap => _t('轻点顶栏标题', 'Tap Session Title');
   String get gestureTopbarTapDesc =>
-      _t('查看主机和已打开的会话', 'Open cross-host session switcher');
+      _t('切换、关闭或新建会话', 'Open cross-host session switcher');
   String get gestureTopbarSwipe => _t('左右滑顶栏或正文', 'Swipe Header or Screen');
   String get gestureTopbarSwipeDesc => _t(
     '在会话间切换，屏幕边缘保留系统返回手势',
@@ -229,9 +229,11 @@ class TermxL10n {
   String get gesturePinchZoom => _t('双指捏合终端', 'Pinch Terminal');
   String get gesturePinchZoomDesc =>
       _t('实时调节终端字号', 'Resize terminal font size smoothly');
-  String get gestureSftpSwipe => _t('文件列表右滑', 'Swipe Files Right');
-  String get gestureSftpSwipeDesc =>
-      _t('从列表中间向右滑动，返回终端', 'Slide back to terminal from mid-screen');
+  String get gestureSftpSwipe => _t('左右滑动文件页标题', 'Swipe the Files Title');
+  String get gestureSftpSwipeDesc => _t(
+    '切换终端和文件会话，保留目录和草稿',
+    'Switch sessions without losing your folder or draft',
+  );
   String get gestureSftpLongPress => _t('长按文件或目录', 'Long-Press Item');
   String get gestureSftpLongPressDesc =>
       _t('下载、重命名、复制完整路径或删除', 'Download, rename, copy path, or delete');
@@ -254,16 +256,13 @@ class TermxL10n {
       _t('主机已更新，旧凭据清除失败', 'Host updated, old credentials kept');
   String get hostActionPin => _t('置顶主机', 'Pin Host');
   String get hostActionUnpin => _t('取消置顶', 'Unpin Host');
-  String get hostActionCopySsh => _t('复制 SSH 命令', 'Copy SSH Command');
+  String get security => _t('安全', 'Security');
+  String get openFiles => _t('打开文件管理', 'Open Files');
+  String get cancelTransferAndClose =>
+      _t('中止传输并关闭会话？', 'Stop transfer and close session?');
   String get hostActionForgetKey => _t('清除私钥', 'Forget Key');
   String get hostActionForgetPassword => _t('清除密码', 'Forget Password');
   String get hostActionForgetFingerprint => _t('清除主机指纹', 'Forget Fingerprint');
-  String copiedSshCommand(String address) =>
-      _t('已复制 $address 的 SSH 命令', 'Copied SSH command for $address');
-  String get confirmForgetKeyTitle =>
-      _t('清除已保存的私钥？', 'Forget saved private key?');
-  String get confirmForgetPasswordTitle =>
-      _t('清除已保存的密码？', 'Forget saved password?');
   String get forgetFingerprintDisconnects =>
       _t('现有连接将断开，重连需核对指纹', 'Open connections will close');
   String get confirmForgetFingerprintTitle =>
@@ -273,7 +272,7 @@ class TermxL10n {
   String activeConnectionsCount(int count) =>
       _t('$count 个连接', count == 1 ? '1 live' : '$count live');
   String get swipeMonitor => _t('资源', 'Monitor');
-  String get swipeFiles => _t('文件', 'Files');
+  String fileActions(String name) => _t('管理 $name', 'Manage $name');
   String get swipeMore => _t('更多', 'More');
 
   // Quick Connect & Host Editor
@@ -336,22 +335,30 @@ class TermxL10n {
       _t('私钥或口令无效', 'Invalid key or passphrase');
 
   // Tmux Dialog
-  String get useTmux => _t('使用 tmux', 'Use tmux');
-  String get useTmuxSubtitle =>
-      _t('断网重连可无损恢复运行中的任务', 'Keep running tasks alive across reconnects');
   String get createAndEnter => _t('创建并进入', 'Create & Open');
   String get sessionsLoadFailed => _t('无法获取会话列表', 'Could not list sessions');
   String windowsStatus(int count, {required bool attached}) => _t(
     attached ? '$count 窗口 · 已附加' : '$count 窗口 · 后台',
     attached ? '$count win · attached' : '$count win · detached',
   );
-  String get openPlainShell => _t('打开 SSH', 'Open SSH');
+  String get openLocally => _t('已打开', 'Open');
 
   // Terminal Workspace & Pane
   String get backToHosts => _t('返回主机', 'Hosts');
   String get switchWorkspace => _t('切换会话', 'Switch Session');
   String get terminalMenu => _t('更多', 'More');
   String get workspaceOptions => _t('会话菜单', 'Session Menu');
+  String get sessions => _t('会话', 'Sessions');
+  String get otherHosts => _t('其他主机', 'Other hosts');
+  String get currentHost => _t('当前', 'Current');
+  String get newLabel => _t('新建', 'New');
+  String get newElsewhere => _t('在其他主机上新建', 'New on another host');
+  String get copyAddress => _t('复制地址', 'Copy address');
+  String get gestureHoldPlus =>
+      _t('长按加号选择主机或会话类型', 'Hold plus to choose a host or session type');
+  String get newSsh => _t('新建 SSH', 'New SSH');
+  String get newFiles => _t('新建 SFTP', 'New SFTP');
+  String get chooseTmux => _t('选择或新建 tmux', 'Choose or start tmux');
   String get newSession => _t('新建会话', 'New Session');
   String get serverMonitor => _t('资源监控', 'Monitor');
   String get fileManager => _t('文件管理', 'Files');
@@ -424,9 +431,15 @@ class TermxL10n {
 
   // Server Monitor
   String get monitorNotConnected => _t('主机未连接', 'Host not connected');
-  String get monitorLoadFailed => _t('无法采集系统指标', 'Failed to read metrics');
+  String get monitorLoadFailed => _t(
+    '无法采集指标，请检查远程命令执行权限',
+    'Cannot read metrics. Check permission to run remote commands.',
+  );
   String get monitorRefreshFailed => _t('刷新失败', 'Refresh failed');
   String get monitorUptime => _t('运行', 'Up');
+  String get loadWindows =>
+      _t('平均负载 · 1 / 5 / 15 分钟', 'Load average · 1 / 5 / 15 min');
+  String get loadTrend => _t('最近采样 · 1 分钟负载', 'Recent samples · 1 min load');
   String get monitorLoad => _t('负载', 'Load');
   String get monitorCpu => 'CPU';
   String get monitorMemory => _t('内存', 'Memory');
@@ -434,7 +447,6 @@ class TermxL10n {
   String get monitorNetwork => _t('网络', 'Network');
 
   // SFTP & File Preview
-  String get backToTerminal => _t('返回终端', 'Terminal');
   String get sftpNotConnected => _t('主机未连接', 'Host not connected');
   String get sftpConnecting => _t('正在连接主机…', 'Connecting to host…');
   String get sftpLoadFailed => _t('无法打开 SFTP', 'Failed to open SFTP');
@@ -448,6 +460,7 @@ class TermxL10n {
   String sftpItemCount(int count) =>
       _t('$count 项', count == 1 ? '1 item' : '$count items');
   String get sortByName => _t('按名称', 'Name');
+  String get sizeLabel => _t('大小', 'Size');
   String get sortBySize => _t('按大小', 'Size');
   String get goToDirectory => _t('前往目录', 'Go to folder');
   String get toggleHiddenFiles => _t('隐藏文件', 'Hidden Files');
@@ -523,7 +536,8 @@ class TermxL10n {
   String get nextMatch => _t('下一个匹配项', 'Next match');
   String get previousMatch => _t('上一个匹配项', 'Previous match');
   String get copyContent => _t('复制内容', 'Copy content');
-  String get previewArchive => _t('归档文件需下载后解压', 'Download to extract this archive');
+  String get previewArchive =>
+      _t('归档文件需下载后解压', 'Download to extract this archive');
   String get paused => _t('已暂停', 'Paused');
   String get editing => _t('编辑中', 'Editing');
   String get confirmDiscardEditTitle =>

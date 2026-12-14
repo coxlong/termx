@@ -46,6 +46,11 @@ class _GestureGuideSheet extends StatelessWidget {
             header: l10n.gestureSectionTerminal,
             children: [
               _GuideRow(
+                icon: Icons.add_rounded,
+                title: l10n.newSsh,
+                description: l10n.gestureHoldPlus,
+              ),
+              _GuideRow(
                 icon: Icons.layers_rounded,
                 title: l10n.gestureTopbarTap,
                 description: l10n.gestureTopbarTapDesc,

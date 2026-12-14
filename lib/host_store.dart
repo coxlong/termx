@@ -146,6 +146,7 @@ class HostProfile {
   bool get isTemporary => id.startsWith('quick-');
   String get endpoint => host.contains(':') ? '[$host]:$port' : '$host:$port';
   String get address => '$username@$endpoint';
+  String get displayAddress => port == 22 ? '$username@$host' : address;
   SshTarget get sshTarget => (username: username, host: host, port: port);
 
   bool hasSameConnectionAs(HostProfile other) =>
@@ -153,9 +154,6 @@ class HostProfile {
       authMethod == other.authMethod &&
       keyId == other.keyId;
 
-  String get sshCommand =>
-      'ssh -p $port '
-      '-l ${quotePosixShellArgument(username)} -- ${quotePosixShellArgument(host)}';
   String get effectiveTmuxSession {
     final trimmed = defaultTmuxSession.trim();
     return trimmed.isEmpty ? 'termx' : trimmed;

@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n/termx_l10n.dart';
 import '../sftp/sftp_service.dart';
 import '../theme/termx_theme.dart';
+import 'line_icon.dart';
 
 /// Root scope propagating the user's global haptic-feedback preference.
 class TermxHapticsScope extends InheritedWidget {
@@ -257,12 +258,15 @@ void _removeActiveToast() {
   entry?.remove();
 }
 
-/// Unified modal bottom sheet with a dimmed backdrop and themed surface.
+/// Action panels open near their trigger. Forms use a scrollable bottom sheet.
 Future<T?> showTermxSheet<T>(
   BuildContext context, {
   required WidgetBuilder builder,
   bool isDismissible = true,
   bool enableDrag = true,
+  bool floating = false,
+  bool compact = false,
+  Rect? anchor,
   Brightness? brightnessOverride,
 }) {
   final scope = TermxSheetBrightnessScope.maybeOf(context);
@@ -279,6 +283,74 @@ Future<T?> showTermxSheet<T>(
             : TermxTheme.light(resolvedColorway))
       : null;
 
+  Widget content() {
+    final body = Builder(builder: builder);
+    if (themeOverride == null || resolvedBrightness == null) return body;
+    return TermxSheetBrightnessScope(
+      brightness: resolvedBrightness,
+      colorway: resolvedColorway,
+      child: Theme(data: themeOverride, child: body),
+    );
+  }
+
+  if (floating) {
+    final topInset = MediaQuery.paddingOf(context).top;
+    return showGeneralDialog<T>(
+      context: context,
+      barrierDismissible: isDismissible,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      barrierColor: effectivePalette.scrim,
+      transitionDuration: reduceMotion
+          ? Duration.zero
+          : const Duration(milliseconds: 165),
+      transitionBuilder: (_, animation, _, child) {
+        final curve = animation.drive(CurveTween(curve: Curves.easeOutCubic));
+        return FadeTransition(
+          opacity: curve,
+          child: ScaleTransition(
+            alignment: compact ? Alignment.topRight : Alignment.topCenter,
+            scale: Tween(begin: .975, end: 1.0).animate(curve),
+            child: child,
+          ),
+        );
+      },
+      pageBuilder: (ctx, _, _) => SafeArea(
+        minimum: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+        child: Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+          child: LayoutBuilder(
+            builder: (ctx, bounds) {
+              final h = bounds.maxHeight;
+              final bar = h < 390 ? 5.0 : 50.0;
+              final top = anchor == null ? bar : anchor.bottom - topInset;
+              final above = anchor != null && h - top < math.min(390, h / 2);
+              final gap = above ? h - top + anchor.height : top;
+              final edge = (gap.clamp(
+                0.0,
+                math.max(0, h - math.min(390.0, h * .60)),
+              )).toDouble();
+              return Padding(
+                padding: EdgeInsets.only(
+                  top: above ? 0 : edge,
+                  bottom: above ? edge : 0,
+                ),
+                child: Align(
+                  alignment: Alignment(
+                    compact && bounds.maxWidth < 640 ? 1 : 0,
+                    above ? 1 : -1,
+                  ),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: compact ? 306 : 434),
+                    child: _FloatingPanel(child: content()),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: true,
@@ -296,18 +368,16 @@ Future<T?> showTermxSheet<T>(
             curve: TermxMotion.ease,
             reverseCurve: TermxMotion.ease,
           ),
-    builder: (sheetContext) {
-      Widget content = Builder(builder: builder);
-      if (themeOverride != null && resolvedBrightness != null) {
-        content = TermxSheetBrightnessScope(
-          brightness: resolvedBrightness,
-          colorway: resolvedColorway,
-          child: Theme(data: themeOverride, child: content),
-        );
-      }
-      return content;
-    },
+    builder: (_) => content(),
   );
+}
+
+class _FloatingPanel extends InheritedWidget {
+  const _FloatingPanel({required super.child});
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_FloatingPanel>() != null;
+  @override
+  bool updateShouldNotify(_FloatingPanel oldWidget) => false;
 }
 
 /// Consistent sculpted confirmation bottom sheet replacing raw AlertDialog.
@@ -737,47 +807,41 @@ class TermxLogoMark extends StatelessWidget {
     final palette = TermxPalette.of(context);
     return CustomPaint(
       size: Size.square(size),
-      painter: _PromptMark(palette.ink, palette.accent),
+      painter: _PromptMark(palette.brand),
     );
   }
 }
 
 class _PromptMark extends CustomPainter {
-  const _PromptMark(this.ink, this.accent);
-
-  final Color ink;
-  final Color accent;
-
+  const _PromptMark(this.color);
+  final Color color;
   @override
   void paint(Canvas canvas, Size size) {
     canvas.scale(size.width / 64, size.height / 64);
-    final prompt = Path()
-      ..moveTo(3, 10)
-      ..lineTo(23, 10)
-      ..lineTo(42, 32)
-      ..lineTo(23, 54)
-      ..lineTo(3, 54)
-      ..lineTo(22, 32)
-      ..close();
-    final cursor = Path()
-      ..moveTo(48, 10)
-      ..lineTo(64, 10)
-      ..lineTo(49, 28)
-      ..lineTo(44, 28)
-      ..lineTo(38, 22)
+    final mark = Path()
+      ..moveTo(2, 9)
+      ..lineTo(20, 9)
+      ..lineTo(41, 32)
+      ..lineTo(20, 55)
+      ..lineTo(2, 55)
+      ..lineTo(23, 32)
       ..close()
-      ..moveTo(42, 42)
-      ..lineTo(62, 42)
-      ..lineTo(62, 54)
-      ..lineTo(32, 54)
+      ..moveTo(46, 9)
+      ..lineTo(64, 9)
+      ..lineTo(49, 27)
+      ..lineTo(45, 27)
+      ..lineTo(37, 18)
+      ..close()
+      ..moveTo(41, 43)
+      ..lineTo(62, 43)
+      ..lineTo(62, 55)
+      ..lineTo(31, 55)
       ..close();
-    canvas.drawPath(prompt, Paint()..color = ink);
-    canvas.drawPath(cursor, Paint()..color = accent);
+    canvas.drawPath(mark, Paint()..color = color);
   }
 
   @override
-  bool shouldRepaint(_PromptMark oldDelegate) =>
-      oldDelegate.ink != ink || oldDelegate.accent != accent;
+  bool shouldRepaint(_PromptMark oldDelegate) => oldDelegate.color != color;
 }
 
 /// Top grab handle shared by every bottom sheet.
@@ -924,6 +988,103 @@ class TermxSheetFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
+    if (_FloatingPanel.of(context)) {
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: palette.floatShadow,
+        ),
+        child: Material(
+          color: palette.card,
+          surfaceTintColor: Colors.transparent,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: BorderSide(
+              color: palette.ink.withValues(alpha: .055),
+              width: .75,
+            ),
+          ),
+          child: LayoutBuilder(
+            builder: (ctx, bounds) {
+              final pin = bounds.maxHeight > 245;
+              final heading = Padding(
+                padding: const EdgeInsets.fromLTRB(18, 9, 5, 3),
+                child: Row(
+                  children: [
+                    if (titleLeading != null) ...[
+                      titleLeading!,
+                      const SizedBox(width: 8),
+                    ],
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TermxTypography.section(palette.ink)
+                                .copyWith(fontSize: 17, letterSpacing: -.45),
+                          ),
+                          if (subtitle case final text? when text.isNotEmpty)
+                            Text(
+                              text,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TermxTypography.mono(
+                                color: palette.ink3,
+                                fontSize: 11.5,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    ?trailing,
+                    _SheetCloseButton(
+                      onTap: closeEnabled
+                          ? (onClose ?? () => Navigator.pop(context))
+                          : null,
+                    ),
+                  ],
+                ),
+              );
+              final bottom = footer == null
+                  ? null
+                  : Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+                      child: footer,
+                    );
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (pin) heading,
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (!pin) heading,
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(8, 0, 8, 9),
+                            child: child,
+                          ),
+                          if (!pin && bottom != null) bottom,
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (pin && bottom != null) bottom,
+                ],
+              );
+            },
+          ),
+        ),
+      );
+    }
     final mq = MediaQuery.of(context);
     final bottomInset = mq.viewInsets.bottom + mq.padding.bottom;
     final height = mq.size.height * (mq.viewInsets.bottom > 0 ? .96 : .88);
@@ -944,103 +1105,106 @@ class TermxSheetFrame extends StatelessWidget {
           border: Border(top: BorderSide(color: palette.hairline)),
           boxShadow: palette.floatShadow,
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const SizedBox(height: TermxSpacing.s25),
-            const SheetDragHandle(),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                TermxSpacing.pagePx,
-                TermxSpacing.s3,
-                TermxSpacing.pagePx,
-                TermxSpacing.s3,
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
-                          children: [
-                            if (titleLeading != null) ...[
-                              titleLeading!,
-                              const SizedBox(width: TermxSpacing.s2),
+        child: Material(
+          type: MaterialType.transparency,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: TermxSpacing.s25),
+              const SheetDragHandle(),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  TermxSpacing.pagePx,
+                  TermxSpacing.s3,
+                  TermxSpacing.pagePx,
+                  TermxSpacing.s3,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Row(
+                            children: [
+                              if (titleLeading != null) ...[
+                                titleLeading!,
+                                const SizedBox(width: TermxSpacing.s2),
+                              ],
+                              Expanded(
+                                child: Text(
+                                  title,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TermxTypography.title(palette.ink),
+                                ),
+                              ),
                             ],
-                            Expanded(
-                              child: Text(
-                                title,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: TermxTypography.title(palette.ink),
+                          ),
+                          if (subtitle != null && subtitle!.isNotEmpty) ...[
+                            const SizedBox(height: TermxSpacing.s05),
+                            Text(
+                              subtitle!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TermxTypography.sub(
+                                palette.ink3,
+                                weight: FontWeight.w400,
                               ),
                             ),
                           ],
-                        ),
-                        if (subtitle != null && subtitle!.isNotEmpty) ...[
-                          const SizedBox(height: TermxSpacing.s05),
-                          Text(
-                            subtitle!,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TermxTypography.sub(
-                              palette.ink3,
-                              weight: FontWeight.w400,
-                            ),
-                          ),
                         ],
-                      ],
-                    ),
-                  ),
-                  if (trailing != null) ...[
-                    const SizedBox(width: TermxSpacing.s2),
-                    trailing!,
-                  ],
-                  const SizedBox(width: TermxSpacing.s2),
-                  _SheetCloseButton(
-                    onTap: closeEnabled
-                        ? (onClose ?? () => Navigator.of(context).pop())
-                        : null,
-                  ),
-                ],
-              ),
-            ),
-            Flexible(
-              child: SingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(
-                  TermxSpacing.pagePx,
-                  0,
-                  TermxSpacing.pagePx,
-                  pinned ? 2 : TermxSpacing.s5 + bottomInset,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    child,
-                    if (footer != null && !pinned)
-                      Padding(
-                        padding: const EdgeInsets.only(top: TermxSpacing.s4),
-                        child: footer,
                       ),
+                    ),
+                    if (trailing != null) ...[
+                      const SizedBox(width: TermxSpacing.s2),
+                      trailing!,
+                    ],
+                    const SizedBox(width: TermxSpacing.s2),
+                    _SheetCloseButton(
+                      onTap: closeEnabled
+                          ? (onClose ?? () => Navigator.of(context).pop())
+                          : null,
+                    ),
                   ],
                 ),
               ),
-            ),
-            if (pinned)
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  TermxSpacing.pagePx,
-                  14,
-                  TermxSpacing.pagePx,
-                  TermxSpacing.s4 + bottomInset,
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(
+                    TermxSpacing.pagePx,
+                    0,
+                    TermxSpacing.pagePx,
+                    pinned ? 2 : TermxSpacing.s5 + bottomInset,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      child,
+                      if (footer != null && !pinned)
+                        Padding(
+                          padding: const EdgeInsets.only(top: TermxSpacing.s4),
+                          child: footer,
+                        ),
+                    ],
+                  ),
                 ),
-                child: footer,
               ),
-          ],
+              if (pinned)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    TermxSpacing.pagePx,
+                    14,
+                    TermxSpacing.pagePx,
+                    TermxSpacing.s4 + bottomInset,
+                  ),
+                  child: footer,
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -1064,7 +1228,7 @@ class _SheetCloseButton extends StatelessWidget {
         child: Opacity(
           opacity: enabled ? 1.0 : TermxOpacity.disabled,
           child: Material(
-            color: palette.btnBg,
+            color: Colors.transparent,
             shape: const CircleBorder(),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
@@ -1077,10 +1241,8 @@ class _SheetCloseButton extends StatelessWidget {
               child: SizedBox(
                 width: TermxSizes.touchMin,
                 height: TermxSizes.touchMin,
-                child: Icon(
-                  Icons.close_rounded,
-                  size: TermxSizes.iconMd,
-                  color: palette.ink2,
+                child: Center(
+                  child: LineIcon(Glyph.close, size: 18, color: palette.ink2),
                 ),
               ),
             ),
@@ -1101,6 +1263,13 @@ class TermxSettingsGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
+    if (_FloatingPanel.of(context) && header == null) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      );
+    }
     final card = TermxCard(
       color: palette.sheetGroup,
       radius: TermxRadius.brLg,
@@ -1165,13 +1334,14 @@ class TermxSettingsRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = TermxPalette.of(context);
+    final floating = _FloatingPanel.of(context);
     final labelColor = destructive ? palette.danger : palette.ink;
     final content = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: TermxSizes.cta),
       child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: TermxSpacing.cardP,
-          vertical: TermxSpacing.s3,
+        padding: EdgeInsets.symmetric(
+          horizontal: floating ? 11 : TermxSpacing.cardP,
+          vertical: floating ? 8 : TermxSpacing.s3,
         ),
         child: Row(
           children: [
@@ -1195,10 +1365,17 @@ class TermxSettingsRow extends StatelessWidget {
                     const SizedBox(height: TermxSpacing.s05),
                     Text(
                       subtitle!,
-                      style: TermxTypography.sub(
-                        palette.ink3,
-                        weight: FontWeight.w400,
-                      ),
+                      maxLines: floating ? 1 : null,
+                      overflow: floating ? TextOverflow.ellipsis : null,
+                      style: floating
+                          ? TermxTypography.mono(
+                              color: palette.ink3,
+                              fontSize: 11.5,
+                            )
+                          : TermxTypography.sub(
+                              palette.ink3,
+                              weight: FontWeight.w400,
+                            ),
                     ),
                   ],
                 ],
@@ -1665,136 +1842,6 @@ class TermxSpringSwitch extends StatelessWidget {
                   ),
                 ),
               ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Shared session pill chip used on Home host rows & Terminal Switcher sheet.
-class TermxSessionChip extends StatelessWidget {
-  const TermxSessionChip({
-    super.key,
-    required this.label,
-    required this.isConnected,
-    required this.onTap,
-    this.isConnecting = false,
-    this.isActive = false,
-    this.onClose,
-  });
-
-  final String label;
-  final bool isConnected;
-  final bool isConnecting;
-  final bool isActive;
-  final VoidCallback onTap;
-  final VoidCallback? onClose;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = TermxPalette.of(context);
-    final l10n = context.l10n;
-    final fg = isActive
-        ? palette.accent
-        : (isConnected ? palette.ink : palette.ink2);
-    final dotColor = isConnected
-        ? palette.live
-        : (isConnecting ? palette.warn : palette.ink3);
-
-    return TermxPressable(
-      pressedScale: 0.95,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 168),
-        child: Container(
-          height: TermxSizes.circleBtn,
-          decoration: BoxDecoration(
-            color: isActive ? palette.accentSoft : palette.chipBg,
-            border: isActive ? Border.all(color: palette.accent) : null,
-            borderRadius: TermxRadius.brSm,
-          ),
-          child: Material(
-            color: Colors.transparent,
-            borderRadius: TermxRadius.brSm,
-            clipBehavior: Clip.antiAlias,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: InkWell(
-                    onTap: () {
-                      TermxFeedback.selection(context);
-                      onTap();
-                    },
-                    child: Padding(
-                      padding: EdgeInsets.only(
-                        left: TermxSpacing.s25,
-                        right: onClose != null
-                            ? TermxSpacing.s15
-                            : TermxSpacing.s25,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: isActive && !isConnected
-                                ? TermxSizes.dotSm + 2
-                                : TermxSizes.dotSm,
-                            height: isActive && !isConnected
-                                ? TermxSizes.dotSm + 2
-                                : TermxSizes.dotSm,
-                            decoration: BoxDecoration(
-                              color: dotColor,
-                              shape: BoxShape.circle,
-                              border: isActive && !isConnected
-                                  ? Border.all(
-                                      color: palette.accent,
-                                      width: 1.5,
-                                    )
-                                  : null,
-                            ),
-                          ),
-                          const SizedBox(width: TermxSpacing.s15),
-                          Flexible(
-                            child: Text(
-                              label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TermxTypography.mono(
-                                fontSize: TermxTypography.codeSize,
-                                fontWeight: (isConnected || isActive)
-                                    ? FontWeight.w600
-                                    : FontWeight.w500,
-                                color: fg,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                if (onClose != null)
-                  Tooltip(
-                    message: l10n.closeTab,
-                    child: InkWell(
-                      onTap: () {
-                        TermxFeedback.tap(context);
-                        onClose!();
-                      },
-                      child: SizedBox(
-                        width: TermxSizes.circleBtn,
-                        height: TermxSizes.circleBtn,
-                        child: Icon(
-                          Icons.close_rounded,
-                          size: TermxSizes.iconXs,
-                          color: fg,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
             ),
           ),
         ),

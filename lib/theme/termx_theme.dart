@@ -38,6 +38,11 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
 
   bool get isDark => brightness == Brightness.dark;
   Color get ink2 => Color.lerp(ink3, ink, .46)!;
+  Color get brand => colorway != TermxColorway.neutral
+      ? accent
+      : isDark
+      ? const Color(0xFFFF8046)
+      : const Color(0xFFE45B25);
   Color get outline => Color.lerp(ink3, bg, .23)!;
   Color get placeholder => ink3;
   Color get cardIdle => Color.lerp(card, ink, isDark ? .05 : .045)!;
@@ -46,8 +51,8 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
   Color get sheetInput => card;
   Color get chipBg => Color.lerp(card, ink, isDark ? .075 : .055)!;
   Color get btnBg => card;
-  Color get btnPrimaryBg => accent;
-  Color get btnPrimaryInk => isDark ? bg : Colors.white;
+  Color get btnPrimaryBg => ink;
+  Color get btnPrimaryInk => bg;
   Color get segBg => cardIdle;
   Color get segThumb => isDark ? Color.lerp(card, ink, .14)! : card;
   Color get toggleOff => Color.lerp(card, ink3, isDark ? .38 : .32)!;
@@ -55,8 +60,7 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
   Color get onDanger => bg;
   Color get toastAct => bg;
   Color get cardRingColor => hairline.withValues(alpha: .72);
-  Color get scrim =>
-      const Color(0xFF050B16).withValues(alpha: isDark ? .58 : .33);
+  Color get scrim => Colors.black.withValues(alpha: isDark ? .48 : .19);
   Color get floatShadowColor =>
       Colors.black.withValues(alpha: isDark ? .4 : .12);
   Color get accentSoft => Color.lerp(card, accent, isDark ? .14 : .085)!;
@@ -92,16 +96,16 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
         (Brightness.dark, TermxColorway.neutral) => const TermxPalette._(
           brightness: Brightness.dark,
           colorway: TermxColorway.neutral,
-          bg: Color(0xFF0E1117),
-          card: Color(0xFF181D26),
-          hairline: Color(0xFF292F3B),
-          ink: Color(0xFFF2F5FC),
-          ink3: Color(0xFFA0ABBD),
-          accent: Color(0xFF92B6FF),
-          path: Color(0xFF88B5FF),
-          live: Color(0xFF5AD5AC),
-          warn: Color(0xFFFCC16B),
-          danger: Color(0xFFFF858F),
+          bg: Color(0xFF151515),
+          card: Color(0xFF222220),
+          hairline: Color(0xFF292927),
+          ink: Color(0xFFF4F2ED),
+          ink3: Color(0xFFA29F9A),
+          accent: Color(0xFFFF8959),
+          path: Color(0xFFA6BCCE),
+          live: Color(0xFF9CC8AC),
+          warn: Color(0xFFF0C384),
+          danger: Color(0xFFFF8F84),
         ),
         (Brightness.dark, TermxColorway.marine) => const TermxPalette._(
           brightness: Brightness.dark,
@@ -134,16 +138,16 @@ class TermxPalette extends ThemeExtension<TermxPalette> {
         (Brightness.light, TermxColorway.neutral) => const TermxPalette._(
           brightness: Brightness.light,
           colorway: TermxColorway.neutral,
-          bg: Color(0xFFF4F6FA),
-          card: Color(0xFFFFFFFF),
-          hairline: Color(0xFFE4E8F0),
-          ink: Color(0xFF141D2D),
-          ink3: Color(0xFF5C697E),
-          accent: Color(0xFF2159D6),
-          path: Color(0xFF244EB5),
-          live: Color(0xFF087453),
-          warn: Color(0xFF945403),
-          danger: Color(0xFFC02F44),
+          bg: Color(0xFFFBFAF7),
+          card: Color(0xFFFFFEFA),
+          hairline: Color(0xFFE7E5E1),
+          ink: Color(0xFF1D1D1B),
+          ink3: Color(0xFF6A6963),
+          accent: Color(0xFFBD4817),
+          path: Color(0xFF3E6681),
+          live: Color(0xFF317558),
+          warn: Color(0xFF895216),
+          danger: Color(0xFFB52F28),
         ),
         (Brightness.light, TermxColorway.earth) => const TermxPalette._(
           brightness: Brightness.light,
@@ -274,6 +278,7 @@ class TermxTheme {
 
     return ThemeData(
       useMaterial3: true,
+      fontFamily: 'Geist',
       fontFamilyFallback: TermxTypography.sansFallback,
       brightness: brightness,
       colorScheme: colorScheme,

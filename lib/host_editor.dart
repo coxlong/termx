@@ -17,6 +17,7 @@ class HostEditorResult {
     this.privateKeyToSave,
     this.forgetSavedPrivateKey = false,
     this.forgetSavedPassword = false,
+    this.forgetFingerprint = false,
   });
 
   final HostProfile profile;
@@ -26,12 +27,15 @@ class HostEditorResult {
   final String? privateKeyToSave;
   final bool forgetSavedPrivateKey;
   final bool forgetSavedPassword;
+  final bool forgetFingerprint;
 }
 
 /// Unified sculpted bottom sheet for Add Host, Edit Host, and Quick Connect.
 Future<HostEditorResult?> showHostEditorSheet(
   BuildContext context, {
   HostProfile? host,
+  bool hasFingerprint = false,
+  bool hasMemoryCredentials = false,
   bool hasSavedPrivateKey = false,
   bool hasSavedPassword = false,
   bool defaultUseTmux = false,
@@ -41,6 +45,8 @@ Future<HostEditorResult?> showHostEditorSheet(
   context,
   builder: (_) => HostEditorSheet(
     host: host,
+    hasFingerprint: hasFingerprint,
+    hasMemoryCredentials: hasMemoryCredentials,
     hasSavedPrivateKey: hasSavedPrivateKey,
     hasSavedPassword: hasSavedPassword,
     defaultUseTmux: defaultUseTmux,
@@ -53,6 +59,8 @@ class HostEditorSheet extends StatefulWidget {
   const HostEditorSheet({
     super.key,
     this.host,
+    this.hasFingerprint = false,
+    this.hasMemoryCredentials = false,
     this.hasSavedPrivateKey = false,
     this.hasSavedPassword = false,
     this.defaultUseTmux = false,
@@ -61,6 +69,8 @@ class HostEditorSheet extends StatefulWidget {
   });
 
   final HostProfile? host;
+  final bool hasFingerprint;
+  final bool hasMemoryCredentials;
   final bool hasSavedPrivateKey;
   final bool hasSavedPassword;
   final bool defaultUseTmux;
@@ -101,6 +111,7 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
 
   bool _forgetSavedKey = false;
   bool _forgetSavedPassword = false;
+  bool _forgetFingerprint = false;
   bool _obscurePassword = true;
   bool _keyValid = false;
   bool _keyEncrypted = false;
@@ -220,6 +231,7 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
             : null,
         forgetSavedPrivateKey: _forgetSavedKey,
         forgetSavedPassword: _forgetSavedPassword,
+        forgetFingerprint: _forgetFingerprint && !_targetChanged,
       ),
     );
   }
@@ -316,6 +328,11 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
         : l10n.keyInvalid;
 
     final targetChanged = _targetChanged;
+    final canClear =
+        widget.hasMemoryCredentials &&
+        !widget.hasSavedPassword &&
+        !widget.hasSavedPrivateKey &&
+        widget.host?.keyId == null;
     final effectiveHasSavedKey =
         _hasSavedKey && !_forgetSavedKey && !targetChanged;
     final effectiveHasSavedPassword =
@@ -721,6 +738,46 @@ class _HostEditorSheetState extends State<HostEditorSheet> {
               ),
             ],
           ),
+          if (_isEdit &&
+              !targetChanged &&
+              (widget.hasFingerprint || canClear)) ...[
+            const SizedBox(height: TermxSpacing.stackGap),
+            TermxSettingsGroup(
+              header: l10n.security,
+              children: [
+                if (canClear)
+                  TermxSettingsRow(
+                    label: _auth == AuthMethod.password
+                        ? l10n.hostActionForgetPassword
+                        : l10n.hostActionForgetKey,
+                    leading: const Icon(Icons.lock_reset_rounded, size: 18),
+                    trailing: TermxSpringSwitch(
+                      value: _forgetSavedKey || _forgetSavedPassword,
+                      onChanged: (value) => setState(() {
+                        _forgetSavedKey =
+                            value && _auth == AuthMethod.privateKey;
+                        _forgetSavedPassword =
+                            value && _auth == AuthMethod.password;
+                      }),
+                    ),
+                  ),
+                if (widget.hasFingerprint)
+                  TermxSettingsRow(
+                    label: l10n.hostActionForgetFingerprint,
+                    subtitle: l10n.forgetFingerprintDisconnects,
+                    leading: const Icon(Icons.fingerprint_rounded, size: 18),
+                    onTap: () => setState(
+                      () => _forgetFingerprint = !_forgetFingerprint,
+                    ),
+                    trailing: TermxSpringSwitch(
+                      value: _forgetFingerprint,
+                      onChanged: (value) =>
+                          setState(() => _forgetFingerprint = value),
+                    ),
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     );

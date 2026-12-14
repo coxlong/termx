@@ -273,12 +273,12 @@ class SshConnection {
   bool get isConnected =>
       !_closed && _session != null && _lease?.isAlive == true;
 
-  Future<void> open({
+  bool get isClosed => _closed;
+
+  /// Authenticate a transport without requesting a PTY or a shell.
+  Future<void> authenticate({
     required HostProfile host,
     required Future<bool> Function(String type, String fingerprint) verifyHost,
-    required SSHPtyConfig pty,
-    String? tmuxSession,
-    bool enableTmuxMouse = true,
     String? password,
     List<SSHKeyPair>? keys,
     void Function(SshConnectStage stage)? onStage,
@@ -329,56 +329,47 @@ class SshConnection {
     );
     final lease = SshClientLease(client, target: host.sshTarget);
     _lease = lease;
-    await client.authenticated;
-    if (_closed) return;
-    await _openChannel(
-      client,
-      pty: pty,
-      tmuxSession: tmuxSession,
-      enableTmuxMouse: enableTmuxMouse,
-      enableOscPassthrough: host.remoteNotifications,
-      onStage: onStage,
-    );
+    try {
+      await client.authenticated;
+    } catch (_) {
+      if (identical(_lease, lease)) {
+        _lease = null;
+        await lease.release();
+      }
+      rethrow;
+    }
   }
 
-  Future<void> openOnLease({
-    required SshClientLease lease,
-    required SshTarget target,
+  /// Every consumer owns exactly one reference, even if it never opens a PTY.
+  void share(SshClientLease transport, SshTarget target) {
+    if (_closed ||
+        _lease != null ||
+        transport.target != target ||
+        !transport.retain()) {
+      throw StateError('Cannot share this SSH transport');
+    }
+    _lease = transport;
+  }
+
+  Future<void> openTerminal({
     required SSHPtyConfig pty,
     String? tmuxSession,
     bool enableTmuxMouse = true,
     bool enableOscPassthrough = false,
     void Function(SshConnectStage stage)? onStage,
   }) async {
-    if (_closed) return;
-    if (_lease != null) {
-      throw StateError('SSH connection is already open');
+    final client = lease?.client;
+    if (_closed || client == null || _session != null) {
+      throw StateError('No available authenticated transport');
     }
-    if (lease.target != target) {
-      throw StateError('SSH transport belongs to a different target');
-    }
-    if (!lease.retain()) {
-      throw StateError('SSH transport is closed');
-    }
-    _lease = lease;
-    if (_closed) {
-      await lease.release();
-      _lease = null;
-      return;
-    }
-    try {
-      await _openChannel(
-        lease.client,
-        pty: pty,
-        tmuxSession: tmuxSession,
-        enableTmuxMouse: enableTmuxMouse,
-        enableOscPassthrough: enableOscPassthrough,
-        onStage: onStage,
-      );
-    } on TimeoutException {
-      lease.markDead();
-      rethrow;
-    }
+    await _openChannel(
+      client,
+      pty: pty,
+      tmuxSession: tmuxSession,
+      enableTmuxMouse: enableTmuxMouse,
+      enableOscPassthrough: enableOscPassthrough,
+      onStage: onStage,
+    );
   }
 
   Future<void> _openChannel(
@@ -420,7 +411,7 @@ class SshConnection {
 
   Future<SSHRunResult> _runTmux(String command) async {
     final client = _lease?.client;
-    if (client == null || !isConnected) {
+    if (client == null || lease == null || _closed) {
       throw StateError('SSH connection is closed');
     }
     final request = SshCommand(client, command);
@@ -518,16 +509,18 @@ class SshConnection {
     final subs = <StreamSubscription<String>>[];
     Future<void> pipe(Stream<Uint8List> stream) {
       final done = Completer<void>();
-      final sub = decoder.bind(stream).listen(
-        write,
-        onDone: () {
-          if (!done.isCompleted) done.complete();
-        },
-        onError: (Object error, StackTrace stack) {
-          if (!done.isCompleted) done.completeError(error, stack);
-        },
-        cancelOnError: true,
-      );
+      final sub = decoder
+          .bind(stream)
+          .listen(
+            write,
+            onDone: () {
+              if (!done.isCompleted) done.complete();
+            },
+            onError: (Object error, StackTrace stack) {
+              if (!done.isCompleted) done.completeError(error, stack);
+            },
+            cancelOnError: true,
+          );
       subs.add(sub);
       return done.future;
     }

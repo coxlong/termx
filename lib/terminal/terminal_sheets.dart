@@ -5,104 +5,108 @@ import '../host_store.dart';
 import '../l10n/termx_l10n.dart';
 import '../theme/termx_theme.dart';
 import '../ui/common_widgets.dart';
-import '../ui/workspace_art.dart';
+import '../ui/line_icon.dart';
 
 /// Immutable summary of an open tab for the Cross-Host × Session Switcher Sheet.
 class SwitcherTabItem {
   const SwitcherTabItem({
     required this.tabId,
+    this.hasDraft = false,
     required this.host,
     required this.sessionLabel,
     required this.isActive,
     required this.isConnected,
     this.isConnecting = false,
+    required this.type,
+    required this.isFile,
   });
 
   final String tabId;
+  final bool hasDraft;
   final HostProfile host;
   final String sessionLabel;
+  final String type;
+  final bool isFile;
   final bool isActive;
   final bool isConnected;
   final bool isConnecting;
 }
 
-/// Cross-Host × Session Switcher Sheet (opened via topbar center pill).
+/// Only open sessions appear here. The host picker lives in the new-session sheet.
 class WorkspaceSwitcherSheet extends StatelessWidget {
   const WorkspaceSwitcherSheet({
     super.key,
-    required this.hosts,
     required this.tabs,
     required this.onSelectTab,
     required this.onCloseTab,
-    required this.onNewSessionForHost,
-    required this.onConnectIdleHost,
-    this.onAddHost,
+    required this.onNewSession,
   });
 
-  final List<HostProfile> hosts;
   final List<SwitcherTabItem> tabs;
   final ValueChanged<String> onSelectTab;
   final ValueChanged<String> onCloseTab;
-  final ValueChanged<HostProfile> onNewSessionForHost;
-  final ValueChanged<HostProfile> onConnectIdleHost;
-  final VoidCallback? onAddHost;
+  final VoidCallback onNewSession;
 
   @override
   Widget build(BuildContext context) {
-    final palette = TermxPalette.of(context);
+    final p = TermxPalette.of(context);
     final l10n = context.l10n;
-
-    final tabsByHost = <String, List<SwitcherTabItem>>{};
-    final hostById = <String, HostProfile>{};
-    for (final h in hosts) {
-      hostById[h.id] = h;
+    final groups = <String, List<SwitcherTabItem>>{};
+    final active = tabs.where((t) => t.isActive).firstOrNull;
+    if (active != null) groups[active.host.id] = [];
+    for (final tab in tabs) {
+      groups.putIfAbsent(tab.host.id, () => []).add(tab);
     }
-    for (final t in tabs) {
-      hostById.putIfAbsent(t.host.id, () => t.host);
-      tabsByHost.putIfAbsent(t.host.id, () => []).add(t);
-    }
-
-    final orderedHosts = <HostProfile>[
-      for (final id in tabsByHost.keys) hostById[id]!,
-      for (final h in hosts)
-        if (!tabsByHost.containsKey(h.id)) h,
-    ];
-
     return TermxSheetFrame(
       title: l10n.switchWorkspace,
+      trailing: IconButton(
+        tooltip: l10n.newSession,
+        onPressed: onNewSession,
+        icon: LineIcon(Glyph.plus, color: p.accent),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (orderedHosts.isEmpty)
-            TermxCard(
-              color: palette.sheetGroup,
-              padding: TermxSpacing.cardPadding,
-              child: Center(
-                child: Text(
-                  l10n.noOpenSessions,
-                  style: TermxTypography.sub(palette.ink3),
-                ),
+          for (final group in groups.values) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(11, 8, 10, 6),
+              child: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      group.first.host.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TermxTypography.caption(p.ink2),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      group.first.host.displayAddress,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TermxTypography.mono(
+                        color: p.ink3,
+                        fontSize: 11.5,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            )
-          else
-            for (var i = 0; i < orderedHosts.length; i++) ...[
-              if (i > 0) const SizedBox(height: TermxSpacing.stackGap),
-              _SwitcherHostCard(
-                host: orderedHosts[i],
-                tabs: tabsByHost[orderedHosts[i].id] ?? const [],
-                onSelectTab: onSelectTab,
-                onCloseTab: onCloseTab,
-                onNewSession: () => onNewSessionForHost(orderedHosts[i]),
-                onConnectIdle: () => onConnectIdleHost(orderedHosts[i]),
-              ),
-            ],
-          if (onAddHost != null) ...[
-            const SizedBox(height: TermxSpacing.stackGap),
-            TermxSecondaryButton(
-              label: l10n.addHost,
-              icon: Icons.add_rounded,
-              onPressed: onAddHost,
             ),
+            TermxSettingsGroup(
+              children: [
+                for (final tab in group)
+                  SessionListRow(
+                    key: ValueKey(tab.tabId),
+                    tab: tab,
+                    onTap: () => onSelectTab(tab.tabId),
+                    onClose: () => onCloseTab(tab.tabId),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 14),
           ],
         ],
       ),
@@ -110,119 +114,78 @@ class WorkspaceSwitcherSheet extends StatelessWidget {
   }
 }
 
-class _SwitcherHostCard extends StatelessWidget {
-  const _SwitcherHostCard({
-    required this.host,
-    required this.tabs,
-    required this.onSelectTab,
-    required this.onCloseTab,
-    required this.onNewSession,
-    required this.onConnectIdle,
+class SessionListRow extends StatelessWidget {
+  const SessionListRow({
+    super.key,
+    required this.tab,
+    required this.onTap,
+    required this.onClose,
   });
-
-  final HostProfile host;
-  final List<SwitcherTabItem> tabs;
-  final ValueChanged<String> onSelectTab;
-  final ValueChanged<String> onCloseTab;
-  final VoidCallback onNewSession;
-  final VoidCallback onConnectIdle;
+  final SwitcherTabItem tab;
+  final VoidCallback onTap;
+  final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) {
-    final palette = TermxPalette.of(context);
-    final l10n = context.l10n;
-    final hasLive = tabs.any((t) => t.isConnected);
-
-    final header = HostIdentity(
-      host: host,
-      status: hasLive
-          ? palette.live
-          : tabs.any((t) => t.isConnecting)
-          ? palette.warn
-          : null,
-    );
-
-    if (tabs.isEmpty) {
-      return TermxCard(
-        child: InkWell(
-          onTap: () {
-            TermxFeedback.tap(context);
-            onConnectIdle();
-          },
-          child: Padding(
-            padding: TermxSpacing.compactCardPadding,
-            child: Row(
-              children: [
-                Expanded(child: header),
-                const SizedBox(width: 8),
-                Text(
-                  l10n.connect,
-                  style: TermxTypography.sub(
-                    palette.accent,
-                    weight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                Icon(
-                  Icons.arrow_outward_rounded,
-                  color: palette.accent,
-                  size: 17,
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
-    return TermxCard(
-      padding: TermxSpacing.compactCardPadding,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    final p = TermxPalette.of(context);
+    final color = tab.isActive ? p.accent : p.ink;
+    final file = tab.isFile;
+    return Material(
+      borderRadius: TermxRadius.brMd,
+      clipBehavior: Clip.antiAlias,
+      color: tab.isActive
+          ? Color.lerp(p.card, p.accent, .085)
+          : Colors.transparent,
+      child: Row(
         children: [
-          header,
-          const SizedBox(height: TermxSpacing.s3),
-          Wrap(
-            spacing: TermxSpacing.s15,
-            runSpacing: TermxSpacing.s15,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              for (final tab in tabs)
-                TermxSessionChip(
-                  label: tab.sessionLabel,
-                  isConnected: tab.isConnected,
-                  isConnecting: tab.isConnecting,
-                  isActive: tab.isActive,
-                  onTap: () => onSelectTab(tab.tabId),
-                  onClose: () => onCloseTab(tab.tabId),
-                ),
-              Tooltip(
-                message: l10n.newSession,
-                child: TermxPressable(
-                  pressedScale: 0.90,
-                  child: Material(
-                    color: palette.accentSoft,
-                    shape: const CircleBorder(),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      onTap: () {
-                        TermxFeedback.tap(context);
-                        onNewSession();
-                      },
-                      child: SizedBox(
-                        width: TermxSizes.circleBtn,
-                        height: TermxSizes.circleBtn,
-                        child: Icon(
-                          Icons.add_rounded,
-                          size: TermxSizes.iconSm,
-                          color: palette.accent,
+          Expanded(
+            child: InkWell(
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 14, 6, 14),
+                child: Row(
+                  children: [
+                    if (!tab.isConnected) ...[
+                      TermxLiveDot(
+                        size: 6,
+                        color: tab.isConnecting ? p.warn : p.ink3,
+                      ),
+                      const SizedBox(width: 5),
+                    ],
+                    LineIcon(
+                      file ? Glyph.folder : Glyph.shell,
+                      size: 17,
+                      color: tab.isActive ? p.accent : p.ink3,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        tab.sessionLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TermxTypography.mono(
+                          color: color,
+                          fontSize: 14,
+                          fontWeight: tab.isActive
+                              ? FontWeight.w600
+                              : FontWeight.w500,
                         ),
                       ),
                     ),
-                  ),
+                    if (tab.hasDraft) TermxLiveDot(size: 6, color: p.accent),
+                    if (tab.type != tab.sessionLabel) ...[
+                      const SizedBox(width: 8),
+                      Text(tab.type, style: TermxTypography.caption(p.ink3)),
+                    ],
+                  ],
                 ),
               ),
-            ],
+            ),
+          ),
+          IconButton(
+            tooltip: context.l10n.closeTab,
+            onPressed: onClose,
+            icon: LineIcon(Glyph.close, size: 16, color: p.ink3),
           ),
         ],
       ),
@@ -300,7 +263,7 @@ class _SessionActionsSheetState extends State<SessionActionsSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (hasTmux) ...[
+          if (hasTmux && widget.isConnected) ...[
             TermxSettingsGroup(
               children: [
                 TermxShake(
@@ -324,7 +287,7 @@ class _SessionActionsSheetState extends State<SessionActionsSheet> {
             const SizedBox(height: TermxSpacing.stackGap),
             TermxPrimaryButton(
               label: l10n.saveSessionName,
-              onPressed: widget.isConnected ? _saveName : null,
+              onPressed: _saveName,
             ),
             const SizedBox(height: TermxSpacing.stackGap),
           ],

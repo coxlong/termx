@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../host_connections.dart';
 import '../host_store.dart';
 import '../l10n/termx_l10n.dart';
 import '../ssh_connection.dart';
@@ -10,21 +11,20 @@ import '../theme/termx_theme.dart';
 import '../ui/common_widgets.dart';
 import 'server_monitor_service.dart';
 
-/// Opens the Glass Server Monitor bottom sheet over the active terminal.
+/// The probe borrows an SSH connection only for the lifetime of the sheet.
 Future<void> showServerMonitorSheet(
   BuildContext context, {
   required HostProfile host,
-  required SshClientLease? Function() getLease,
-  VoidCallback? onReconnect,
+  HostConnections? connections,
   ServerTelemetry? initialTelemetry,
   Brightness? brightnessOverride,
 }) => showTermxSheet<void>(
   context,
+  floating: true,
   brightnessOverride: brightnessOverride,
   builder: (_) => ServerMonitorSheet(
     host: host,
-    getLease: getLease,
-    onReconnect: onReconnect,
+    connections: connections,
     initialTelemetry: initialTelemetry,
   ),
 );
@@ -33,14 +33,12 @@ class ServerMonitorSheet extends StatefulWidget {
   const ServerMonitorSheet({
     super.key,
     required this.host,
-    required this.getLease,
-    this.onReconnect,
+    this.connections,
     this.initialTelemetry,
-  });
+  }) : assert(connections != null || initialTelemetry != null);
 
   final HostProfile host;
-  final SshClientLease? Function() getLease;
-  final VoidCallback? onReconnect;
+  final HostConnections? connections;
   final ServerTelemetry? initialTelemetry;
 
   @override
@@ -49,6 +47,50 @@ class ServerMonitorSheet extends StatefulWidget {
 
 class _ServerMonitorSheetState extends State<ServerMonitorSheet>
     with WidgetsBindingObserver {
+  SshConnection? _connection;
+  String? _loginError;
+  bool _loggingIn = false;
+  SshClientLease? get _lease => _connection?.lease;
+  bool _paused = false;
+
+  Future<void> _connect() async {
+    if (_loggingIn || !mounted) return;
+    final pool = widget.connections!;
+    _stopPolling();
+    _service?.close();
+    _connection?.close().ignore();
+    final connection = _connection = pool.create();
+    setState(() {
+      _loginError = null;
+      _telemetry = null;
+      _loggingIn = _loading = true;
+      _notConnected = _pollFailed = false;
+    });
+    try {
+      await pool.connect(
+        context,
+        widget.host,
+        connection,
+        cacheCredentials: false,
+      );
+      if (!mounted || _connection != connection) return;
+      _loggingIn = false;
+      if (!_paused) _startPolling();
+    } catch (error) {
+      if (!mounted || _connection != connection) return;
+      connection.close().ignore();
+      if (error is LoginFailure && error.cancelled) {
+        if (ModalRoute.isCurrentOf(context) == true) Navigator.pop(context);
+        return;
+      }
+      setState(() {
+        _loginError = HostConnections.describe(context.l10n, error);
+        _loggingIn = _loading = false;
+        _notConnected = true;
+      });
+    }
+  }
+
   ServerMonitorService? _service;
   SshClientLease? _boundLease;
   ServerTelemetry? _telemetry;
@@ -67,8 +109,10 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet>
     WidgetsBinding.instance.addObserver(this);
     _telemetry = widget.initialTelemetry;
     _loading = _telemetry == null;
-    if (_telemetry == null) {
-      _startPolling();
+    if (widget.connections != null) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => unawaited(_connect()),
+      );
     }
   }
 
@@ -90,21 +134,23 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (widget.initialTelemetry != null) return;
+    if (widget.connections == null) return;
     if (state == AppLifecycleState.resumed) {
-      if (_timer == null) _startPolling();
+      _paused = false;
+      if (_timer == null && !_loggingIn && _loginError == null) _startPolling();
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
+      _paused = true;
       _stopPolling();
     }
   }
 
   Future<void> _poll({bool manual = false}) async {
-    if (_polling) return;
-    final lease = widget.getLease();
+    if (_polling || _paused || !mounted) return;
+    final lease = _lease;
     if (lease == null || !lease.isAlive) {
-      if (!mounted) return;
+      _stopPolling();
       if (!_notConnected || _loading || _refreshing || _pollFailed) {
         setState(() {
           _loading = false;
@@ -131,7 +177,7 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet>
     }
     try {
       final sample = await _service!.fetchSample();
-      if (!mounted || !identical(widget.getLease(), lease)) return;
+      if (!mounted || !identical(_lease, lease)) return;
       setState(() {
         _telemetry = sample;
         _notConnected = false;
@@ -139,7 +185,9 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet>
         _loading = false;
         _refreshing = false;
       });
-      if (!_scheduledDeltaPoll && (!sample.hasCpu || !sample.hasNet)) {
+      if (_timer != null &&
+          !_scheduledDeltaPoll &&
+          (!sample.hasCpu || !sample.hasNet)) {
         _scheduledDeltaPoll = true;
         _deltaTimer = Timer(
           const Duration(milliseconds: 600),
@@ -148,7 +196,7 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet>
       }
     } catch (_) {
       if (!mounted) return;
-      final disconnected = widget.getLease()?.isAlive != true;
+      final disconnected = _lease?.isAlive != true;
       setState(() {
         _loading = false;
         _refreshing = false;
@@ -165,6 +213,7 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet>
     WidgetsBinding.instance.removeObserver(this);
     _stopPolling();
     _service?.close();
+    _connection?.close().ignore();
     super.dispose();
   }
 
@@ -175,14 +224,8 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet>
     final data = _telemetry;
 
     return TermxSheetFrame(
-      titleLeading: TermxLiveDot(
-        tone: _notConnected
-            ? TermxDotTone.warn
-            : (_pollFailed ? TermxDotTone.danger : TermxDotTone.live),
-      ),
       title: widget.host.name,
-      subtitle: widget.host.address,
-      trailing: widget.initialTelemetry == null
+      trailing: widget.initialTelemetry == null && data != null
           ? Tooltip(
               message: l10n.refresh,
               child: TermxPressable(
@@ -272,19 +315,18 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet>
             radius: TermxRadius.brLg,
             padding: TermxSpacing.cardPadding,
             child: Text(
-              _notConnected ? l10n.monitorNotConnected : l10n.monitorLoadFailed,
+              _notConnected
+                  ? _loginError ?? l10n.monitorNotConnected
+                  : l10n.monitorLoadFailed,
               style: TermxTypography.sub(palette.ink2),
             ),
           ),
-          if (_notConnected && widget.onReconnect != null) ...[
+          if (_notConnected) ...[
             const SizedBox(height: TermxSpacing.stackGap),
             TermxPrimaryButton(
               label: l10n.reconnect,
               icon: Icons.refresh_rounded,
-              onPressed: () {
-                Navigator.of(context).pop();
-                widget.onReconnect?.call();
-              },
+              onPressed: _connect,
             ),
           ] else if (!_notConnected) ...[
             const SizedBox(height: TermxSpacing.stackGap),
@@ -298,6 +340,7 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet>
       );
     }
 
+    final load = data.loadAverage.trim().split(RegExp(r'[,\s]+'));
     final cpuMax = math.max(
       40.0,
       math.min(100.0, data.cpuHistory.fold<double>(0, math.max) * 1.45),
@@ -339,7 +382,7 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet>
                     ),
                   ),
                 ),
-                if (_notConnected && widget.onReconnect != null) ...[
+                if (_notConnected) ...[
                   const SizedBox(width: TermxSpacing.s2),
                   TermxPressable(
                     pressedScale: 0.93,
@@ -350,8 +393,7 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet>
                       child: InkWell(
                         onTap: () {
                           TermxFeedback.tap(context);
-                          Navigator.of(context).pop();
-                          widget.onReconnect?.call();
+                          unawaited(_connect());
                         },
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
@@ -375,218 +417,203 @@ class _ServerMonitorSheetState extends State<ServerMonitorSheet>
           ),
           const SizedBox(height: TermxSpacing.stackGap),
         ],
-        TermxCard(
-          padding: TermxSpacing.compactCardPadding,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(11, 5, 11, 9),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      data.osName,
-                      style: TermxTypography.body(
+              Text(
+                l10n.loadWindows,
+                style: TermxTypography.caption(palette.ink3),
+              ),
+              const SizedBox(height: 3),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Text(
+                      load.first,
+                      style: TermxTypography.title(
                         palette.ink,
-                        weight: FontWeight.w600,
-                      ),
+                        weight: FontWeight.w500,
+                      ).copyWith(fontSize: 36, letterSpacing: -1.8),
                     ),
+                    for (final sample in load.skip(1)) ...[
+                      const SizedBox(width: 17),
+                      Text(
+                        sample,
+                        style: TermxTypography.mono(
+                          color: palette.ink3,
+                          fontSize: 15,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (data.loadHistory.length > 1) ...[
+                const SizedBox(height: 15),
+                SizedBox(
+                  height: 74,
+                  child: _Sparkline(
+                    values: data.loadHistory,
+                    maxValue: math.max(
+                      .1,
+                      data.loadHistory.reduce(math.max) * 1.1,
+                    ),
+                    color: palette.accent,
                   ),
-                  const SizedBox(width: 10),
-                  Text(
-                    '${l10n.monitorUptime} ${data.uptimeLabel}',
-                    style: TermxTypography.sub(palette.ink2),
-                  ),
-                ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  l10n.loadTrend,
+                  style: TermxTypography.caption(palette.ink3)
+                      .copyWith(fontSize: 11),
+                ),
+              ],
+              const SizedBox(height: 21),
+              LayoutBuilder(
+                builder: (ctx, bounds) {
+                  final columns =
+                      bounds.maxWidth / MediaQuery.textScalerOf(ctx).scale(1) <
+                          310
+                      ? 2
+                      : 4;
+                  final metrics = [
+                    (
+                      l10n.monitorCpu,
+                      data.hasCpu ? '${data.cpuPercent}%' : '—',
+                    ),
+                    (
+                      l10n.monitorMemory,
+                      data.hasMem ? '${data.memPercent}%' : '—',
+                    ),
+                    (
+                      l10n.monitorDisk,
+                      data.hasDisk ? '${data.diskPercent}%' : '—',
+                    ),
+                    (
+                      l10n.monitorNetwork,
+                      data.hasNet ? '↓ ${formatRate(data.netDownMbps)}' : '—',
+                    ),
+                  ];
+                  return Wrap(
+                    runSpacing: 12,
+                    children: [
+                      for (final (label, value) in metrics)
+                        SizedBox(
+                          width: bounds.maxWidth / columns,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                label,
+                                style: TermxTypography.caption(palette.ink3),
+                              ),
+                              const SizedBox(height: 5),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  value,
+                                  style: TermxTypography.mono(
+                                    color: palette.ink,
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  );
+                },
               ),
               const SizedBox(height: 8),
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  Text(
-                    l10n.monitorLoad,
-                    style: TermxTypography.sub(palette.ink3),
+              Theme(
+                data: Theme.of(context)
+                    .copyWith(dividerColor: Colors.transparent),
+                child: ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: EdgeInsets.zero,
+                  title: Text(
+                    '${data.osName} · ${l10n.monitorUptime} ${data.uptimeLabel}',
+                    style: TermxTypography.caption(palette.ink2),
                   ),
-                  Text(
-                    data.loadAverage,
-                    style: TermxTypography.mono(
-                      fontSize: 13,
-                      color: palette.ink,
-                      tabular: true,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: TermxSpacing.stackGap),
-        IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: _MonitorCard(
-                  label: l10n.monitorCpu,
-                  value: data.hasCpu ? '${data.cpuPercent}%' : '—',
-                  subLabel: data.coresLabel,
-                  visual: _Sparkline(
-                    values: data.cpuHistory,
-                    maxValue: cpuMax,
-                    color: palette.accent,
-                  ),
-                ),
-              ),
-              const SizedBox(width: TermxSpacing.itemGap),
-              Expanded(
-                child: _MonitorCard(
-                  label: l10n.monitorMemory,
-                  value: data.hasMem ? '${data.memPercent}%' : '—',
-                  subLabel: data.memSubLabel,
-                  visual: _ProgressBar(
-                    fraction: data.hasMem ? data.memPercent / 100.0 : 0,
-                    color: palette.live,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: TermxSpacing.itemGap),
-        IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: _MonitorCard(
-                  label: l10n.monitorDisk,
-                  value: data.hasDisk ? '${data.diskPercent}%' : '—',
-                  subLabel: data.diskSubLabel,
-                  visual: _ProgressBar(
-                    fraction: data.hasDisk ? data.diskPercent / 100.0 : 0,
-                    color: palette.accent,
-                  ),
-                ),
-              ),
-              const SizedBox(width: TermxSpacing.itemGap),
-              Expanded(
-                child: _MonitorCard(
-                  label: l10n.monitorNetwork,
-                  value: data.hasNet ? '↓${formatRate(data.netDownMbps)}' : '—',
-                  compactValue: true,
-                  subLabel: data.netSubLabel,
-                  visual: _Sparkline(
-                    values: data.netHistory,
-                    maxValue: netMax,
-                    color: palette.live,
-                  ),
+                  children: [
+                    for (final (label, detail) in [
+                      (l10n.monitorCpu, data.coresLabel),
+                      (l10n.monitorMemory, data.memSubLabel),
+                      (l10n.monitorDisk, data.diskSubLabel),
+                      (l10n.monitorNetwork, data.netSubLabel),
+                    ])
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Row(
+                          children: [
+                            Text(
+                              label,
+                              style: TermxTypography.caption(palette.ink3),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Text(
+                                detail,
+                                textAlign: TextAlign.right,
+                                style: TermxTypography.mono(
+                                  color: palette.ink2,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (data.hasNet)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          '↑ ${formatRate(data.netUpMbps)}',
+                          style: TermxTypography.mono(
+                            color: palette.ink2,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                    if (data.cpuHistory.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        l10n.monitorCpu,
+                        style: TermxTypography.caption(palette.ink3),
+                      ),
+                      _Sparkline(
+                        values: data.cpuHistory,
+                        maxValue: cpuMax,
+                        color: palette.accent,
+                      ),
+                    ],
+                    if (data.netHistory.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        '${l10n.monitorNetwork} ↓↑',
+                        style: TermxTypography.caption(palette.ink3),
+                      ),
+                      _Sparkline(
+                        values: data.netHistory,
+                        maxValue: netMax,
+                        color: palette.path,
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ],
           ),
         ),
       ],
-    );
-  }
-}
-
-class _MonitorCard extends StatelessWidget {
-  const _MonitorCard({
-    required this.label,
-    required this.value,
-    required this.subLabel,
-    required this.visual,
-    this.compactValue = false,
-  });
-
-  final String label;
-  final String value;
-  final String subLabel;
-  final Widget visual;
-  final bool compactValue;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = TermxPalette.of(context);
-    return TermxCard(
-      color: palette.sheetGroup,
-      radius: TermxRadius.brLg,
-      padding: TermxSpacing.compactCardPadding,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(label, style: TermxTypography.sub(palette.ink3)),
-          const SizedBox(height: 4),
-          SizedBox(
-            height: 29,
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                value,
-                maxLines: 1,
-                style: TermxTypography.mono(
-                  fontSize: compactValue ? 20 : 24,
-                  fontWeight: FontWeight.w600,
-                  color: palette.ink,
-                  tabular: true,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: TermxSpacing.s25),
-          Expanded(
-            child: Align(alignment: Alignment.centerLeft, child: visual),
-          ),
-          const SizedBox(height: TermxSpacing.s25),
-          Text(
-            subLabel,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TermxTypography.mono(
-              fontSize: TermxTypography.metaSize,
-              color: palette.ink3,
-              tabular: true,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ProgressBar extends StatelessWidget {
-  const _ProgressBar({required this.fraction, required this.color});
-
-  final double fraction;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = TermxPalette.of(context);
-    return Container(
-      height: TermxSizes.meterTrackH,
-      decoration: BoxDecoration(
-        color: palette.chipBg,
-        borderRadius: TermxRadius.brPill,
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: AnimatedFractionallySizedBox(
-          duration: TermxMotion.of(context, TermxMotion.bar),
-          curve: TermxMotion.ease,
-          widthFactor: fraction.clamp(0.0, 1.0),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: color,
-              borderRadius: TermxRadius.brPill,
-            ),
-            child: const SizedBox.expand(),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -758,7 +785,12 @@ class _SparklinePainter extends CustomPainter {
 
     canvas.drawPath(
       areaPath,
-      Paint()..color = color.withValues(alpha: TermxOpacity.glass),
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [color.withValues(alpha: .26), color.withValues(alpha: 0)],
+        ).createShader(Offset.zero & size),
     );
     canvas.drawPath(
       linePath,

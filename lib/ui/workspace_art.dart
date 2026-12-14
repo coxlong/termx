@@ -4,10 +4,10 @@ import '../host_store.dart';
 import '../theme/termx_theme.dart';
 
 class HostIdentity extends StatelessWidget {
-  const HostIdentity({super.key, required this.host, this.status});
+  const HostIdentity({super.key, required this.host, this.onCopyAddress});
 
   final HostProfile host;
-  final Color? status;
+  final VoidCallback? onCopyAddress;
 
   @override
   Widget build(BuildContext context) {
@@ -18,23 +18,16 @@ class HostIdentity extends StatelessWidget {
       children: [
         Row(
           children: [
-            if (status != null) ...[
-              Container(
-                width: 7,
-                height: 7,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: status,
-                ),
-              ),
-              const SizedBox(width: 7),
-            ],
             Flexible(
               child: Text(
                 host.name,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TermxTypography.section(palette.ink),
+                style: TermxTypography.section(palette.ink).copyWith(
+                  fontSize: 18,
+                  letterSpacing: -.55,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
             if (host.isTemporary) ...[
@@ -52,13 +45,13 @@ class HostIdentity extends StatelessWidget {
           ],
         ),
         const SizedBox(height: TermxSpacing.s05),
-        Text(
-          host.address,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TermxTypography.mono(
-            fontSize: TermxTypography.codeSize,
-            color: palette.ink3,
+        GestureDetector(
+          onLongPress: onCopyAddress,
+          child: Text(
+            host.displayAddress,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TermxTypography.mono(fontSize: 12.5, color: palette.ink3),
           ),
         ),
       ],
@@ -164,4 +157,235 @@ class _TerminalIllustration extends CustomPainter {
 
   @override
   bool shouldRepaint(_TerminalIllustration oldDelegate) => oldDelegate.p != p;
+}
+
+enum _Device { server, database, laptop, storage, cube }
+
+class HostGlyph extends StatelessWidget {
+  const HostGlyph({super.key, required this.host, required this.active});
+  final HostProfile host;
+  final bool active;
+
+  _Device get _device {
+    final words = host.name.toLowerCase().split(RegExp('[^a-z0-9]+'));
+    if (words.any(
+      {
+        'db',
+        'mysql',
+        'pgsql',
+        'postgres',
+        'postgresql',
+        'redis',
+        'mongo',
+        'database',
+      }.contains,
+    )) {
+      return _Device.database;
+    }
+    if (words.any({'nas', 'backup', 'storage', 'disk'}.contains)) {
+      return _Device.storage;
+    }
+    if (words.any(
+      {'laptop', 'mac', 'macbook', 'dev', 'local', 'desktop'}.contains,
+    )) {
+      return _Device.laptop;
+    }
+    if (words.any(
+      {'ci', 'build', 'docker', 'container', 'worker', 'runner'}.contains,
+    )) {
+      return _Device.cube;
+    }
+    return _Device.server;
+  }
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    size: const Size.square(29),
+    painter: _Hardware(TermxPalette.of(context), _device, active),
+  );
+}
+
+class _Hardware extends CustomPainter {
+  const _Hardware(this.p, this.type, this.active);
+  final TermxPalette p;
+  final _Device type;
+  final bool active;
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 32);
+    final color = active ? p.ink2 : p.ink3;
+    final pen = Paint()
+      ..style = PaintingStyle.stroke
+      ..color = color
+      ..strokeWidth = 1.3
+      ..strokeJoin = StrokeJoin.round
+      ..strokeCap = StrokeCap.round;
+    void face(Path path, double shade) {
+      canvas.drawPath(path, Paint()..color = Color.lerp(p.bg, color, shade)!);
+      canvas.drawPath(path, pen);
+    }
+
+    void light(double x, double y) => canvas.drawCircle(
+      Offset(x, y),
+      1.25,
+      Paint()..color = active ? p.brand : color,
+    );
+    void layer(double top) {
+      canvas.save();
+      canvas.translate(0, top);
+      face(
+        Path()
+          ..moveTo(3, 10.5)
+          ..lineTo(16, 4)
+          ..lineTo(29, 10.5)
+          ..lineTo(29, 15.2)
+          ..lineTo(16, 22)
+          ..lineTo(3, 15.2)
+          ..close(),
+        .065,
+      );
+      face(
+        Path()
+          ..moveTo(3, 10.5)
+          ..lineTo(16, 4)
+          ..lineTo(29, 10.5)
+          ..lineTo(16, 17.2)
+          ..close(),
+        .23,
+      );
+      face(
+        Path()
+          ..moveTo(16, 17.2)
+          ..lineTo(29, 10.5)
+          ..lineTo(29, 15.2)
+          ..lineTo(16, 22)
+          ..close(),
+        .16,
+      );
+      light(6.5, 14.6);
+      canvas.drawLine(const Offset(20, 17.5), const Offset(25, 15), pen);
+      canvas.restore();
+    }
+
+    switch (type) {
+      case _Device.server:
+        layer(7.5);
+        layer(-1);
+      case _Device.cube:
+        face(
+          Path()
+            ..moveTo(4, 9)
+            ..lineTo(16, 3)
+            ..lineTo(28, 9)
+            ..lineTo(28, 23)
+            ..lineTo(16, 29)
+            ..lineTo(4, 23)
+            ..close(),
+          .03,
+        );
+        face(
+          Path()
+            ..moveTo(4, 9)
+            ..lineTo(16, 15.5)
+            ..lineTo(28, 9)
+            ..lineTo(16, 3)
+            ..close(),
+          .24,
+        );
+        face(
+          Path()
+            ..moveTo(16, 15.5)
+            ..lineTo(16, 29)
+            ..lineTo(28, 23)
+            ..lineTo(28, 9)
+            ..close(),
+          .12,
+        );
+        canvas.drawPath(
+          Path()
+            ..moveTo(10, 6)
+            ..lineTo(22, 12.5)
+            ..lineTo(22, 18),
+          pen,
+        );
+        light(7.5, 20.8);
+      case _Device.database:
+        face(
+          Path()
+            ..moveTo(5, 8)
+            ..cubicTo(5, 1.5, 27, 1.5, 27, 8)
+            ..lineTo(27, 24)
+            ..cubicTo(27, 30.5, 5, 30.5, 5, 24)
+            ..close(),
+          .06,
+        );
+        face(Path()..addOval(const Rect.fromLTWH(5, 3.2, 22, 9.6)), .17);
+        canvas.drawPath(
+          Path()
+            ..moveTo(5, 16)
+            ..cubicTo(5, 22.5, 27, 22.5, 27, 16),
+          pen,
+        );
+        light(9, 15.6);
+        light(9, 23.4);
+      case _Device.laptop:
+        face(
+          Path()..addRRect(
+            RRect.fromRectAndRadius(
+              const Rect.fromLTWH(5, 6, 22, 18),
+              const Radius.circular(2),
+            ),
+          ),
+          .1,
+        );
+        face(
+          Path()
+            ..moveTo(2, 22)
+            ..lineTo(13, 22)
+            ..lineTo(14, 23)
+            ..lineTo(18, 23)
+            ..lineTo(19, 22)
+            ..lineTo(30, 22)
+            ..quadraticBezierTo(30, 26, 26, 26)
+            ..lineTo(6, 26)
+            ..quadraticBezierTo(2, 26, 2, 22)
+            ..close(),
+          .26,
+        );
+        canvas.drawPath(
+          Path()
+            ..moveTo(10, 11)
+            ..lineTo(13, 14)
+            ..lineTo(10, 17)
+            ..moveTo(15, 17)
+            ..lineTo(20, 17),
+          pen,
+        );
+      case _Device.storage:
+        face(
+          Path()..addRRect(
+            RRect.fromRectAndRadius(
+              const Rect.fromLTWH(3, 14, 26, 13),
+              const Radius.circular(2),
+            ),
+          ),
+          .05,
+        );
+        face(
+          Path()
+            ..moveTo(3, 14.5)
+            ..lineTo(8, 5)
+            ..lineTo(24, 5)
+            ..lineTo(29, 14.5)
+            ..close(),
+          .17,
+        );
+        canvas.drawLine(const Offset(8, 21), const Offset(17.5, 21), pen);
+        light(24, 21);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Hardware old) =>
+      old.p != p || old.type != type || old.active != active;
 }

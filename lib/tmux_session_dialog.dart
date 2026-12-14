@@ -5,25 +5,24 @@ import 'l10n/termx_l10n.dart';
 import 'ssh_connection.dart';
 import 'theme/termx_theme.dart';
 import 'ui/common_widgets.dart';
+import 'ui/line_icon.dart';
 
 const defaultTmuxSession = 'termx';
-typedef TmuxSessionSelection = ({String? name});
 
-Future<TmuxSessionSelection?> showTmuxSessionSheet(
+Future<String?> showTmuxSessionSheet(
   BuildContext context, {
-  required bool useTmux,
   required Set<String> localNames,
   String? hostLabel,
   String baseSessionName = defaultTmuxSession,
   Future<List<TmuxSessionInfo>> Function()? loadSessions,
   Future<void> Function(String id)? onKillSession,
   Brightness? brightnessOverride,
-}) => showTermxSheet<TmuxSessionSelection>(
+}) => showTermxSheet<String>(
   context,
+  floating: true,
   brightnessOverride: brightnessOverride,
   builder: (_) => TmuxSessionDialog(
     hostLabel: hostLabel,
-    useTmux: useTmux,
     localNames: localNames,
     baseSessionName: baseSessionName,
     loadSessions: loadSessions,
@@ -34,7 +33,6 @@ Future<TmuxSessionSelection?> showTmuxSessionSheet(
 class TmuxSessionDialog extends StatefulWidget {
   const TmuxSessionDialog({
     super.key,
-    required this.useTmux,
     required this.localNames,
     this.hostLabel,
     this.baseSessionName = defaultTmuxSession,
@@ -42,7 +40,6 @@ class TmuxSessionDialog extends StatefulWidget {
     this.onKillSession,
   });
 
-  final bool useTmux;
   final Set<String> localNames;
   final String? hostLabel;
   final String baseSessionName;
@@ -55,7 +52,6 @@ class TmuxSessionDialog extends StatefulWidget {
 
 class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
   final _name = TextEditingController();
-  late bool _useTmux = widget.useTmux;
   Future<List<TmuxSessionInfo>>? _sessions;
   bool _killingSession = false;
   String? _error;
@@ -64,7 +60,7 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
   @override
   void initState() {
     super.initState();
-    if (_useTmux) _sessions = widget.loadSessions?.call();
+    _sessions = widget.loadSessions?.call();
   }
 
   @override
@@ -85,7 +81,7 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
     return '$base-$suffix';
   }
 
-  void _open(String? name) => Navigator.pop(context, (name: name));
+  void _open(String name) => Navigator.pop(context, name);
 
   Future<void> _killSession(TmuxSessionInfo session) async {
     final onKill = widget.onKillSession;
@@ -128,10 +124,6 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
         final suggested = _suggestName(allNames);
 
         void submit() {
-          if (!_useTmux) {
-            _open(null);
-            return;
-          }
           final err = validateTmuxSessionName(_name.text, l10n: l10n);
           if (err != null) {
             TermxFeedback.destructive(context);
@@ -146,59 +138,37 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
         }
 
         return TermxSheetFrame(
-          title: l10n.newSession,
-          subtitle: widget.hostLabel,
+          title: widget.hostLabel == null
+              ? 'tmux'
+              : 'tmux · ${widget.hostLabel}',
           footer: TermxPrimaryButton(
-            label: _useTmux ? l10n.createAndEnter : l10n.openPlainShell,
+            label: l10n.createAndEnter,
             onPressed: submit,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              TermxSettingsGroup(
-                children: [
-                  TermxSettingsRow(
-                    label: l10n.useTmux,
-                    subtitle: l10n.useTmuxSubtitle,
-                    onTap: () {
-                      TermxFeedback.selection(context);
-                      setState(() {
-                        _useTmux = !_useTmux;
-                        if (_useTmux) _sessions ??= widget.loadSessions?.call();
-                      });
+              ClipRRect(
+                borderRadius: TermxRadius.brMd,
+                child: TermxShake(
+                  trigger: _errorShake,
+                  child: TermxFormField(
+                    autofocus: true,
+                    label: l10n.quickSessionName,
+                    controller: _name,
+                    hintText: suggested,
+                    errorText: _error,
+                    mono: true,
+                    textInputAction: TextInputAction.done,
+                    onChanged: (_) {
+                      if (_error != null) setState(() => _error = null);
                     },
-                    trailing: TermxSpringSwitch(
-                      value: _useTmux,
-                      onChanged: (value) => setState(() {
-                        _useTmux = value;
-                        if (value) _sessions ??= widget.loadSessions?.call();
-                      }),
-                    ),
+                    onSubmitted: (_) => submit(),
                   ),
-                  TermxAnimatedReveal(
-                    visible: _useTmux,
-                    showTopDivider: true,
-                    child: TermxShake(
-                      trigger: _errorShake,
-                      child: TermxFormField(
-                        label: l10n.quickSessionName,
-                        controller: _name,
-                        hintText: suggested,
-                        errorText: _error,
-                        mono: true,
-                        textInputAction: TextInputAction.done,
-                        onChanged: (_) {
-                          if (_error != null) setState(() => _error = null);
-                        },
-                        onSubmitted: (_) => submit(),
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
-              if (_useTmux &&
-                  snapshot.connectionState == ConnectionState.waiting) ...[
+              if (snapshot.connectionState == ConnectionState.waiting) ...[
                 const SizedBox(height: TermxSpacing.stackGap),
                 ClipRRect(
                   borderRadius: TermxRadius.brPill,
@@ -208,7 +178,7 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
                   ),
                 ),
               ],
-              if (_useTmux && snapshot.hasError)
+              if (snapshot.hasError)
                 Padding(
                   padding: const EdgeInsets.only(top: TermxSpacing.s2),
                   child: Text(
@@ -217,7 +187,7 @@ class _TmuxSessionDialogState extends State<TmuxSessionDialog> {
                   ),
                 ),
               TermxAnimatedReveal(
-                visible: _useTmux && allNames.isNotEmpty,
+                visible: allNames.isNotEmpty,
                 child: Padding(
                   padding: const EdgeInsets.only(top: TermxSpacing.stackGap),
                   child: TermxSettingsGroup(
@@ -283,8 +253,10 @@ class _TmuxSessionRow extends StatelessWidget {
           ),
           child: Row(
             children: [
-              TermxLiveDot(
-                tone: isOpenLocally ? TermxDotTone.live : TermxDotTone.idle,
+              LineIcon(
+                Glyph.shell,
+                size: 17,
+                color: isOpenLocally ? palette.accent : palette.ink3,
               ),
               const SizedBox(width: TermxSpacing.s25),
               Expanded(
@@ -314,6 +286,11 @@ class _TmuxSessionRow extends StatelessWidget {
                   ],
                 ),
               ),
+              if (isOpenLocally)
+                Text(
+                  l10n.openLocally,
+                  style: TermxTypography.caption(palette.ink3),
+                ),
               if (onKill != null)
                 Tooltip(
                   message: l10n.killRemoteTmux,

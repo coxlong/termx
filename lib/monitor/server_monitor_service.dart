@@ -24,12 +24,13 @@ class _RawCounters {
   final int txBytes;
 }
 
-/// Pure-SSH server health snapshot displayed in the Glass Monitor Sheet.
+/// Server health snapshot, including recent one-minute load readings.
 class ServerTelemetry {
   const ServerTelemetry({
     required this.osName,
     required this.uptimeLabel,
     required this.loadAverage,
+    this.loadHistory = const [],
     required this.cpuPercent,
     required this.cpuHistory,
     required this.coresLabel,
@@ -50,6 +51,7 @@ class ServerTelemetry {
   final String osName;
   final String uptimeLabel;
   final String loadAverage;
+  final List<double> loadHistory;
   final int cpuPercent;
   final List<double> cpuHistory;
   final String coresLabel;
@@ -76,6 +78,7 @@ const String serverMonitorProbeCommand =
 class ServerMonitorParser {
   final Stopwatch _clock = Stopwatch()..start();
   _RawCounters? _previous;
+  final List<double> _loadHistory = [];
   final List<double> _cpuHistory = [];
   final List<double> _netHistory = [];
 
@@ -100,6 +103,14 @@ class ServerMonitorParser {
     final loadAverage = loadParts.length >= 3
         ? '${loadParts[0]} ${loadParts[1]} ${loadParts[2]}'
         : '—';
+
+    final load = loadParts.length < 3 ? null : double.tryParse(loadParts.first);
+    if (load != null && load.isFinite && load >= 0) {
+      _loadHistory.add(load);
+      if (_loadHistory.length > 60) _loadHistory.removeAt(0);
+    } else {
+      _loadHistory.clear();
+    }
 
     final (cpuTotal, cpuIdle, hasCpuStat) = _parseCpuLine(
       sections['CPU'] ?? '',
@@ -180,6 +191,7 @@ class ServerMonitorParser {
       osName: osName,
       uptimeLabel: uptimeLabel,
       loadAverage: loadAverage,
+      loadHistory: List.unmodifiable(_loadHistory),
       cpuPercent: cpuPercent,
       cpuHistory: _cpuHistory.length == 1
           ? [_cpuHistory.first, _cpuHistory.first]
